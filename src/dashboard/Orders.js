@@ -1,0 +1,118 @@
+import { useState } from 'react';
+import { updateOrderStatus, updateBookingStatus } from '../backend';
+import { Empty, toast } from '../components/Ui';
+import { money, date, shortDate } from '../lib/format';
+
+const ORDER_FLOW = ['pending', 'confirmed', 'completed', 'cancelled'];
+const RENT_FLOW = ['pending', 'confirmed', 'active', 'returned', 'cancelled'];
+
+const TONE = {
+  pending: 'amber', confirmed: 'accent', completed: 'green',
+  active: 'violet', returned: 'green', cancelled: 'grey',
+};
+
+/**
+ * Sales orders and rental bookings are the same table with different columns,
+ * so one component renders both — `kind` picks the shape.
+ */
+export default function Orders({ kind, rows, reload }) {
+  const [busy, setBusy] = useState(null);
+  const rent = kind === 'rent';
+  const flow = rent ? RENT_FLOW : ORDER_FLOW;
+
+  const setStatus = async (id, status) => {
+    setBusy(id);
+    try {
+      if (rent) await updateBookingStatus(id, status);
+      else await updateOrderStatus(id, status);
+      await reload();
+      toast(`Marked ${status}`, 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    setBusy(null);
+  };
+
+  const revenue = rows
+    .filter((r) => ['completed', 'returned', 'active', 'confirmed'].includes(r.status))
+    .reduce((sum, r) => sum + Number(rent ? r.total : r.amount), 0);
+
+  return (
+    <div className="sec">
+      <div className="sec-hd">
+        <div>
+          <div className="sec-h">{rent ? 'Rental bookings' : 'Sales orders'}</div>
+          <div className="sec-s">
+            {rows.length} {rent ? 'booking' : 'order'}{rows.length !== 1 ? 's' : ''} · {money(revenue)} booked
+          </div>
+        </div>
+      </div>
+
+      {rows.length === 0 ? (
+        <Empty
+          icon={rent ? '🗓️' : '🧾'}
+          title={rent ? 'No bookings yet' : 'No orders yet'}
+          message={rent
+            ? 'When someone reserves a vehicle on your storefront, it lands here.'
+            : 'When someone buys from your storefront, the order lands here.'}
+        />
+      ) : (
+        <div className="sec-bd flush">
+          <div className="tbl-wrap" style={{ border: 'none', borderRadius: 0 }}>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Customer</th>
+                  <th>Vehicle</th>
+                  {rent ? <th>Dates</th> : <th>Placed</th>}
+                  <th>{rent ? 'Total' : 'Amount'}</th>
+                  <th>Status</th>
+                  <th style={{ width: 150 }}>Move to</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{r.customerName}</div>
+                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.customerEmail}</div>
+                    </td>
+                    <td>{r.vehicleName}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {rent
+                        ? <>
+                            <div>{shortDate(r.from)} → {shortDate(r.to)}</div>
+                            <div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.days} day{r.days !== 1 ? 's' : ''}</div>
+                          </>
+                        : date(r.createdAt)}
+                    </td>
+                    <td className="mono" style={{ fontWeight: 650 }}>{money(rent ? r.total : r.amount)}</td>
+                    <td>
+                      <span className={`pill pill-${TONE[r.status] || 'grey'}`} style={{ textTransform: 'capitalize' }}>
+                        {r.status}
+                      </span>
+                    </td>
+                    <td>
+                      <select
+                        className="input"
+                        style={{ padding: '6px 26px 6px 9px', fontSize: 12.5 }}
+                        value={r.status}
+                        disabled={busy === r.id}
+                        onChange={(e) => setStatus(r.id, e.target.value)}
+                        aria-label={`Status for ${r.customerName}`}
+                      >
+                        {flow.map((s) => (
+                          <option key={s} value={s} style={{ textTransform: 'capitalize' }}>{s}</option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

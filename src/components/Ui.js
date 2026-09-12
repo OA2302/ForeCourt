@@ -1,0 +1,148 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { IClose } from './Icons';
+
+/* ── Toast ───────────────────────────────────────────────────────────────── */
+let push = () => {};
+export const toast = (message, kind = 'info') => push({ id: Date.now() + Math.random(), message, kind });
+
+export function ToastHost() {
+  const [items, setItems] = useState([]);
+  useEffect(() => {
+    push = (t) => {
+      setItems((p) => [...p, t]);
+      setTimeout(() => setItems((p) => p.filter((x) => x.id !== t.id)), 3800);
+    };
+    return () => { push = () => {}; };
+  }, []);
+  if (!items.length) return null;
+  return (
+    <div className="toasts">
+      {items.map((t) => (
+        <div key={t.id} className={`toast toast-${t.kind}`} role="status">
+          <span>{t.message}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ── Modal ───────────────────────────────────────────────────────────────── */
+export function Modal({ title, subtitle, onClose, children, footer, wide }) {
+  useEffect(() => {
+    const h = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', h);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', h); document.body.style.overflow = prev; };
+  }, [onClose]);
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="modal" style={wide ? { maxWidth: 720 } : undefined} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-hd">
+          <div>
+            <div className="modal-title">{title}</div>
+            {subtitle && <div className="modal-sub">{subtitle}</div>}
+          </div>
+          <button className="x-btn" onClick={onClose} aria-label="Close"><IClose /></button>
+        </div>
+        <div className="modal-bd">{children}</div>
+        {footer && <div className="modal-ft">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+/* ── Confirm ─────────────────────────────────────────────────────────────── */
+export function Confirm({ title, message, confirmLabel = 'Delete', onConfirm, onCancel }) {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try { await onConfirm(); } finally { setBusy(false); }
+  };
+  return (
+    <Modal
+      title={title}
+      onClose={onCancel}
+      footer={
+        <>
+          <button className="btn btn-ghost grow" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button className="btn btn-danger grow" onClick={run} disabled={busy}>
+            {busy ? <span className="spinner" style={{ width: 14, height: 14 }} /> : confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <p style={{ fontSize: 14, color: 'var(--ink-2)' }}>{message}</p>
+    </Modal>
+  );
+}
+
+/* ── Small pieces ────────────────────────────────────────────────────────── */
+export const Spinner = ({ size = 20 }) => <span className="spinner" style={{ width: size, height: size }} />;
+
+export const Loading = ({ label = 'Loading…' }) => (
+  <div className="empty"><Spinner size={24} /><div className="empty-msg" style={{ marginTop: 10 }}>{label}</div></div>
+);
+
+export const Empty = ({ icon = '📭', title, message, action }) => (
+  <div className="empty">
+    <div className="empty-icon">{icon}</div>
+    <div className="empty-title">{title}</div>
+    {message && <div className="empty-msg">{message}</div>}
+    {action && <div style={{ marginTop: 14 }}>{action}</div>}
+  </div>
+);
+
+export function Field({ label, error, hint, children }) {
+  return (
+    <div className="field">
+      {label && <label className="label">{label}</label>}
+      {children}
+      {error ? <span className="err">{error}</span> : hint ? <span className="hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+/** Text/number input bound to a form object — kept out of render so it never remounts. */
+export function Input({ form, set, name, label, type = 'text', placeholder, hint, errors = {}, disabled, ...rest }) {
+  return (
+    <Field label={label} error={errors[name]} hint={hint}>
+      <input
+        className={`input${errors[name] ? ' bad' : ''}`}
+        type={type}
+        value={form[name] ?? ''}
+        onChange={(e) => set(name, type === 'number' ? e.target.value : e.target.value)}
+        placeholder={placeholder}
+        disabled={disabled}
+        {...rest}
+      />
+    </Field>
+  );
+}
+
+export function Select({ form, set, name, label, options, hint, errors = {}, disabled }) {
+  return (
+    <Field label={label} error={errors[name]} hint={hint}>
+      <select className="input" value={form[name] ?? ''} onChange={(e) => set(name, e.target.value)} disabled={disabled}>
+        {options.map((o) => {
+          const value = typeof o === 'string' ? o : o.value;
+          const text = typeof o === 'string' ? o : o.label;
+          return <option key={value} value={value}>{text}</option>;
+        })}
+      </select>
+    </Field>
+  );
+}
+
+/** Debounced callback that stays stable across renders. */
+export function useDebounced(fn, ms = 400) {
+  const timer = useRef(null);
+  const latest = useRef(fn);
+  latest.current = fn;
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return useCallback((...args) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => latest.current(...args), ms);
+  }, [ms]);
+}

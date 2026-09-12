@@ -1,0 +1,48 @@
+import * as demo from './demo';
+import * as sb from './supabaseAdapter';
+
+/**
+ * One backend facade for the whole app. Supabase when it is configured,
+ * the localStorage demo store otherwise — every screen imports from here and
+ * neither knows nor cares which is live.
+ */
+
+export const LIVE = sb.isConfigured;
+const api = LIVE ? sb : demo;
+
+export const backendName = LIVE ? 'Supabase' : 'Demo';
+
+export const listDealerships   = (...a) => api.listDealerships(...a);
+export const getDealership     = (...a) => api.getDealership(...a);
+export const createDealership  = (...a) => api.createDealership(...a);
+export const updateDealership  = (...a) => api.updateDealership(...a);
+export const deleteDealership  = (...a) => api.deleteDealership(...a);
+export const slugAvailable     = (...a) => api.slugAvailable(...a);
+
+export const listVehicles      = (...a) => api.listVehicles(...a);
+export const getVehicle        = (...a) => api.getVehicle(...a);
+export const addVehicle        = (...a) => api.addVehicle(...a);
+export const updateVehicle     = (...a) => api.updateVehicle(...a);
+export const deleteVehicle     = (...a) => api.deleteVehicle(...a);
+
+export const listOrders        = (...a) => api.listOrders(...a);
+export const createOrder       = (...a) => api.createOrder(...a);
+export const updateOrderStatus = (...a) => api.updateOrderStatus(...a);
+
+export const listBookings      = (...a) => api.listBookings(...a);
+export const createBooking     = (...a) => api.createBooking(...a);
+export const updateBookingStatus = (...a) => api.updateBookingStatus(...a);
+
+export const getSession        = () => api.getSession();
+export const signOut           = () => api.signOut();
+
+/** Demo-only affordances; no-ops (or throws) against a real backend. */
+export const signInAsDealer    = (...a) =>
+  LIVE ? Promise.reject(new Error('Use email sign-in with Supabase configured')) : demo.signInAsDealer(...a);
+export const signInAsPlatform  = (...a) =>
+  LIVE ? Promise.reject(new Error('Use email sign-in with Supabase configured')) : demo.signInAsPlatform(...a);
+export const resetDemo         = () => { if (!LIVE) demo.resetDemo(); };
+
+export const loadSession = () => (LIVE ? sb.loadSession() : Promise.resolve(demo.getSession()));
+
+export { PLANS } from './seed';

@@ -1,0 +1,211 @@
+import { useState, useMemo } from 'react';
+import { addVehicle, updateVehicle, deleteVehicle } from '../backend';
+import { Empty, Confirm, toast } from '../components/Ui';
+import { ISearch, IEdit, ITrash, IBolt, IPlus } from '../components/Icons';
+import { money, miles } from '../lib/format';
+import { isOut } from '../components/Availability';
+import VehicleForm from './VehicleForm';
+
+export default function Inventory({ dealership, vehicles, reload }) {
+  const [editing, setEditing] = useState(null);   // vehicle | 'new' | null
+  const [confirm, setConfirm] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState('all');
+
+  const modes = dealership.modes;
+
+  const shown = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return vehicles.filter((v) => {
+      const hit = !term || v.name.toLowerCase().includes(term) || (v.brand || '').toLowerCase().includes(term);
+      const out = isOut(v);
+      const pass =
+        filter === 'all' ? true
+        : filter === 'live' ? !out
+        : filter === 'out' ? out
+        : filter === 'featured' ? v.featured
+        : filter === 'demand' ? v.highDemand && !out
+        : true;
+      return hit && pass;
+    });
+  }, [vehicles, q, filter]);
+
+  const save = async (data) => {
+    if (editing === 'new') {
+      await addVehicle({ ...data, dealershipId: dealership.id });
+      toast('Vehicle added', 'success');
+    } else {
+      await updateVehicle(editing.id, data);
+      toast('Vehicle updated', 'success');
+    }
+    setEditing(null);
+    reload();
+  };
+
+  const patch = async (id, changes, message) => {
+    setBusyId(id);
+    try {
+      await updateVehicle(id, changes);
+      await reload();
+      if (message) toast(message, 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    setBusyId(null);
+  };
+
+  const remove = async (v) => {
+    await deleteVehicle(v.id);
+    toast(`${v.name} removed`, 'info');
+    setConfirm(null);
+    reload();
+  };
+
+  if (editing) {
+    return (
+      <div className="sec">
+        <div className="sec-hd">
+          <div>
+            <div className="sec-h">{editing === 'new' ? 'Add a vehicle' : `Edit ${editing.name}`}</div>
+            <div className="sec-s">{editing === 'new' ? 'It goes live on your storefront as soon as you save.' : 'Changes appear on the storefront immediately.'}</div>
+          </div>
+          <button className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}>← Back</button>
+        </div>
+        <div className="sec-bd">
+          <VehicleForm
+            initial={editing === 'new' ? null : editing}
+            modes={modes}
+            onSave={save}
+            onCancel={() => setEditing(null)}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const live = vehicles.filter((v) => !isOut(v)).length;
+
+  return (
+    <>
+      <div className="sec">
+        <div className="sec-hd">
+          <div>
+            <div className="sec-h">Inventory</div>
+            <div className="sec-s">{vehicles.length} listing{vehicles.length !== 1 ? 's' : ''} · {live} available · {vehicles.length - live} out</div>
+          </div>
+          <button className="btn btn-primary btn-sm" onClick={() => setEditing('new')}><IPlus />Add vehicle</button>
+        </div>
+
+        <div className="toolbar">
+          <div className="search-box">
+            <ISearch />
+            <input className="input" placeholder="Search your inventory…" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <select className="input" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter">
+            <option value="all">All listings</option>
+            <option value="live">Available</option>
+            <option value="out">Out of stock</option>
+            <option value="featured">Featured</option>
+            <option value="demand">High demand</option>
+          </select>
+        </div>
+
+        {shown.length === 0 ? (
+          <Empty
+            icon="🚗"
+            title={vehicles.length === 0 ? 'No listings yet' : 'Nothing matches'}
+            message={vehicles.length === 0
+              ? 'Add your first vehicle and it appears on your storefront straight away.'
+              : 'Try a different search or filter.'}
+            action={vehicles.length === 0
+              ? <button className="btn btn-primary" onClick={() => setEditing('new')}>Add a vehicle</button>
+              : <button className="btn btn-ghost" onClick={() => { setQ(''); setFilter('all'); }}>Clear filters</button>}
+          />
+        ) : (
+          <div className="inv-grid">
+            {shown.map((v) => {
+              const out = isOut(v);
+              const busy = busyId === v.id;
+              return (
+                <div key={v.id} className={`inv-card${out ? ' out' : ''}`}>
+                  <div className="inv-shot">
+                    {v.images?.[0]
+                      ? <img src={v.images[0]} alt={v.name} loading="lazy" />
+                      : <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><span className="empty-icon">🚗</span></div>}
+                    <div className="inv-tags">
+                      {v.featured && <span className="pill pill-accent">Featured</span>}
+                      {v.highDemand && !out && <span className="pill pill-amber">High demand</span>}
+                      <span className={`pill ${out ? 'pill-red' : 'pill-green'}`} style={{ marginLeft: 'auto' }}>
+                        {out ? 'Out' : 'Live'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="inv-bd">
+                    <div>
+                      <div className="inv-name">{v.name}</div>
+                      <div className="inv-meta">{v.year} · {v.bodyType} · {miles(v.mileage)}</div>
+                    </div>
+
+                    <div className="inv-prices">
+                      {v.price > 0 && (
+                        <div>
+                          <div className="inv-price-k">Sale</div>
+                          <div className="inv-price-v mono">{money(v.price)}</div>
+                        </div>
+                      )}
+                      {v.dailyRate > 0 && (
+                        <div>
+                          <div className="inv-price-k">Per day</div>
+                          <div className="inv-price-v mono">{money(v.dailyRate)}</div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="spread" style={{ marginTop: 'auto' }}>
+                      <span className="inv-price-k">Stock</span>
+                      <div className="stepper">
+                        <button className="step-btn" disabled={busy || v.stock <= 0}
+                          onClick={() => patch(v.id, { stock: Math.max(0, v.stock - 1) })} aria-label="Decrease stock">−</button>
+                        <span className="step-v mono">{v.stock}</span>
+                        <button className="step-btn" disabled={busy}
+                          onClick={() => patch(v.id, { stock: v.stock + 1 })} aria-label="Increase stock">+</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="inv-acts">
+                    <button className="btn btn-ghost btn-sm grow" onClick={() => setEditing(v)}><IEdit />Edit</button>
+                    <button
+                      className={`mini star${v.featured ? ' on' : ''}`}
+                      onClick={() => patch(v.id, { featured: !v.featured }, v.featured ? 'Unfeatured' : 'Featured on storefront')}
+                      disabled={busy}
+                      title={v.featured ? 'Remove from featured' : 'Feature on storefront'}
+                    >★</button>
+                    <button
+                      className={`mini${v.highDemand ? ' on' : ''}`}
+                      onClick={() => patch(v.id, { highDemand: !v.highDemand }, v.highDemand ? 'Shoppers see “Available”' : 'Shoppers see the urgency tag')}
+                      disabled={busy}
+                      title={v.highDemand ? 'Stop showing the urgency tag' : 'Mark as high demand'}
+                    ><IBolt /></button>
+                    <button className="mini danger" onClick={() => setConfirm(v)} disabled={busy} title="Delete listing"><ITrash /></button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {confirm && (
+        <Confirm
+          title={`Delete ${confirm.name}?`}
+          message="The listing disappears from your storefront right away. Past orders keep their record of it."
+          onConfirm={() => remove(confirm)}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+    </>
+  );
+}

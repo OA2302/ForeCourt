@@ -1,0 +1,191 @@
+/* ═══════════════════════════════════════════════════════════════
+   TENANT STOREFRONT — the page a dealership's customers see
+═══════════════════════════════════════════════════════════════ */
+
+.store{min-height:100vh;display:flex;flex-direction:column}
+
+/* ── Store nav ───────────────────────────────────────────────── */
+.store-nav{
+  position:sticky;top:0;z-index:60;height:var(--nav-h);
+  background:rgba(255,255,255,0.88);backdrop-filter:blur(12px) saturate(1.4);
+  border-bottom:1px solid var(--border);
+}
+.store-nav-in{height:100%;display:flex;align-items:center;gap:18px}
+.store-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.store-logo{
+  width:36px;height:36px;border-radius:10px;flex-shrink:0;
+  display:grid;place-items:center;font-size:18px;
+  background:var(--accent-soft);border:1px solid var(--accent-line);
+}
+.store-brand-name{font-size:15.5px;font-weight:700;letter-spacing:-0.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.store-brand-city{font-size:11.5px;color:var(--muted);margin-top:-2px}
+.store-nav-links{display:flex;gap:4px;margin-left:auto}
+.store-nav-link{
+  padding:7px 12px;border-radius:var(--r-xs);font-size:13.5px;font-weight:500;
+  color:var(--muted);transition:background .15s,color .15s;
+}
+.store-nav-link:hover{background:var(--surface-2);color:var(--ink)}
+.store-nav-link.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+.icon-pill{
+  position:relative;width:36px;height:36px;border-radius:var(--r-sm);
+  display:grid;place-items:center;color:var(--muted);
+  border:1px solid var(--border);background:var(--surface);transition:all .15s;
+}
+.icon-pill:hover{border-color:var(--border-strong);color:var(--ink)}
+.icon-pill.on{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
+.count-dot{
+  position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;
+  border-radius:99px;background:var(--accent);color:var(--accent-ink);
+  font-size:10px;font-weight:800;display:grid;place-items:center;border:2px solid var(--surface);
+}
+
+/* ── Hero ────────────────────────────────────────────────────── */
+.store-hero{
+  padding:54px 0 40px;
+  background:
+    radial-gradient(120% 90% at 88% -10%, var(--accent-soft) 0%, transparent 58%),
+    linear-gradient(180deg,var(--surface) 0%,var(--bg) 100%);
+  border-bottom:1px solid var(--border);
+}
+.store-hero h1{font-size:clamp(30px,4.6vw,46px);font-weight:760;max-width:17ch;margin:12px 0 0}
+.store-hero-sub{font-size:16px;color:var(--muted);max-width:58ch;margin-top:14px;line-height:1.62}
+.store-hero-meta{display:flex;flex-wrap:wrap;gap:22px;margin-top:26px}
+.hero-stat-n{font-size:23px;font-weight:750;letter-spacing:-0.03em}
+.hero-stat-l{font-size:12px;color:var(--muted);margin-top:1px}
+
+/* ── Mode switch (Buy / Rent) ────────────────────────────────── */
+.mode-switch{
+  display:inline-flex;gap:3px;padding:3px;border-radius:var(--r-sm);
+  background:var(--surface-2);border:1px solid var(--border);
+}
+.mode-btn{
+  padding:7px 16px;border-radius:var(--r-xs);font-size:13px;font-weight:600;
+  color:var(--muted);transition:all .15s;
+}
+.mode-btn.on{background:var(--surface);color:var(--accent);box-shadow:var(--sh-sm)}
+
+/* ── Filter bar ──────────────────────────────────────────────── */
+.filters{
+  position:sticky;top:var(--nav-h);z-index:50;
+  background:rgba(248,248,246,0.93);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);padding:14px 0;
+}
+.filters-in{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.search-box{position:relative;flex:1;min-width:210px}
+.search-box svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
+.search-box .input{padding-left:36px}
+.filters .input{width:auto;min-width:132px}
+
+/* ── Vehicle grid ────────────────────────────────────────────── */
+.v-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));
+  gap:20px;padding:28px 0 56px;
+}
+.v-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r);
+  overflow:hidden;display:flex;flex-direction:column;
+  transition:border-color .2s,box-shadow .2s,transform .2s;
+}
+.v-card:hover{border-color:var(--border-strong);box-shadow:var(--sh-md);transform:translateY(-2px)}
+.v-card.out{opacity:.78}
+.v-shot{position:relative;aspect-ratio:16/10;background:var(--surface-2);overflow:hidden}
+.v-shot img{width:100%;height:100%;object-fit:cover;transition:transform .45s cubic-bezier(.2,.8,.3,1)}
+.v-card:hover .v-shot img{transform:scale(1.045)}
+.v-card.out .v-shot img{filter:grayscale(.55)}
+.v-shot-tags{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:6px;flex-wrap:wrap}
+.tag{
+  padding:3px 9px;border-radius:var(--r-full);font-size:10.5px;font-weight:700;
+  background:rgba(255,255,255,0.94);backdrop-filter:blur(6px);
+  color:var(--ink-2);border:1px solid rgba(0,0,0,0.06);box-shadow:var(--sh-sm);
+}
+.tag-featured{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.v-fav{
+  position:absolute;bottom:10px;right:10px;width:31px;height:31px;border-radius:50%;
+  display:grid;place-items:center;color:var(--muted);
+  background:rgba(255,255,255,0.94);backdrop-filter:blur(6px);
+  border:1px solid rgba(0,0,0,0.06);box-shadow:var(--sh-sm);transition:all .16s;
+}
+.v-fav:hover{color:var(--red);transform:scale(1.08)}
+.v-fav.on{color:var(--red)}
+.v-body{padding:15px 16px 16px;display:flex;flex-direction:column;flex:1;gap:9px}
+.v-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.v-name{font-size:15.5px;font-weight:680;letter-spacing:-0.02em;line-height:1.3}
+.v-sub{font-size:12px;color:var(--muted);margin-top:2px}
+.v-price{font-size:17px;font-weight:750;letter-spacing:-0.03em;white-space:nowrap;text-align:right}
+.v-price small{display:block;font-size:11px;font-weight:500;color:var(--muted);letter-spacing:0}
+.v-specs{display:flex;flex-wrap:wrap;gap:11px}
+.v-spec{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted)}
+.v-spec svg{width:13px;height:13px;color:var(--faint);flex-shrink:0}
+.v-foot{display:flex;gap:8px;margin-top:auto;padding-top:4px}
+
+/* ── Detail drawer ───────────────────────────────────────────── */
+.detail-scrim{position:fixed;inset:0;z-index:150;background:rgba(21,23,28,0.4);backdrop-filter:blur(3px);animation:fade .18s ease}
+.detail{
+  position:fixed;top:0;right:0;bottom:0;z-index:151;width:min(560px,100%);
+  background:var(--surface);box-shadow:var(--sh-lg);
+  display:flex;flex-direction:column;animation:slideIn .26s cubic-bezier(.2,.8,.3,1);
+}
+@keyframes slideIn{from{transform:translateX(100%)}to{transform:none}}
+.detail-gal{position:relative;aspect-ratio:16/10;background:var(--surface-2);flex-shrink:0}
+.detail-gal img{width:100%;height:100%;object-fit:cover}
+.detail-x{
+  position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:50%;
+  display:grid;place-items:center;background:rgba(255,255,255,0.94);
+  backdrop-filter:blur(6px);box-shadow:var(--sh);color:var(--ink);transition:transform .15s;
+}
+.detail-x:hover{transform:scale(1.06)}
+.gal-arrow{
+  position:absolute;top:50%;transform:translateY(-50%);width:32px;height:32px;border-radius:50%;
+  display:grid;place-items:center;background:rgba(255,255,255,0.92);backdrop-filter:blur(6px);
+  box-shadow:var(--sh);color:var(--ink);font-size:17px;line-height:1;
+}
+.gal-prev{left:12px}.gal-next{right:12px}
+.gal-dots{position:absolute;bottom:12px;left:0;right:0;display:flex;justify-content:center;gap:5px}
+.gal-dot{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.6);transition:all .2s}
+.gal-dot.on{background:#fff;width:18px;border-radius:99px}
+.detail-body{flex:1;overflow-y:auto;padding:22px}
+.detail-name{font-size:23px;font-weight:730;letter-spacing:-0.03em;margin-top:12px}
+.detail-price{font-size:29px;font-weight:770;letter-spacing:-0.035em;margin:14px 0 4px;color:var(--accent)}
+.detail-price small{font-size:14px;font-weight:500;color:var(--muted);letter-spacing:0}
+.detail-desc{font-size:14px;color:var(--ink-2);line-height:1.65;margin-top:14px}
+.spec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;margin-top:20px}
+.spec-cell{background:var(--surface);padding:12px 14px}
+.spec-k{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.spec-v{font-size:14px;font-weight:600;margin-top:3px}
+.feat-list{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.feat{
+  display:inline-flex;align-items:center;gap:6px;padding:5px 11px;
+  border-radius:var(--r-full);background:var(--surface-2);border:1px solid var(--border);
+  font-size:12.5px;color:var(--ink-2);
+}
+.feat svg{width:12px;height:12px;color:var(--green)}
+.detail-foot{padding:16px 22px;border-top:1px solid var(--border);background:var(--surface-2);display:flex;gap:9px;flex-shrink:0}
+.block-h{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-top:24px}
+
+/* ── Rent date picker ────────────────────────────────────────── */
+.rent-dates{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rent-calc{
+  margin-top:16px;padding:14px 16px;border-radius:var(--r);
+  background:var(--surface-2);border:1px solid var(--border);
+}
+.calc-row{display:flex;justify-content:space-between;font-size:13.5px;padding:5px 0;color:var(--ink-2)}
+.calc-row.total{
+  font-size:17px;font-weight:730;color:var(--ink);letter-spacing:-0.02em;
+  border-top:1px solid var(--border);margin-top:7px;padding-top:11px;
+}
+
+/* ── Store footer ────────────────────────────────────────────── */
+.store-foot{margin-top:auto;border-top:1px solid var(--border);background:var(--surface);padding:34px 0}
+.store-foot-in{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.powered{
+  display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:var(--r-full);
+  background:var(--surface-2);border:1px solid var(--border);font-size:12px;
+}
+
+@media(max-width:680px){
+  .store-nav-links{display:none}
+  .store-hero{padding:36px 0 30px}
+  .v-grid{grid-template-columns:1fr;gap:16px}
+  .rent-dates{grid-template-columns:1fr}
+  .detail{width:100%}
+}

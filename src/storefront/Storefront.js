@@ -1,0 +1,278 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { getDealership, listVehicles } from '../backend';
+import { Link } from '../lib/router';
+import { Loading, Empty, toast } from '../components/Ui';
+import { ISearch, IHeart, IStore } from '../components/Icons';
+import { compactMoney } from '../lib/format';
+import { isOut } from '../components/Availability';
+import useBrand from './useBrand';
+import VehicleCard from './VehicleCard';
+import VehicleDetail from './VehicleDetail';
+import CheckoutModal from './CheckoutModal';
+
+const SORTS = [
+  { value: 'featured', label: 'Featured first' },
+  { value: 'price-asc', label: 'Price: low to high' },
+  { value: 'price-desc', label: 'Price: high to low' },
+  { value: 'year-desc', label: 'Newest year' },
+  { value: 'miles-asc', label: 'Lowest mileage' },
+];
+
+export default function Storefront({ slug }) {
+  const [dealership, setDealership] = useState(null);
+  const [vehicles, setVehicles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [missing, setMissing] = useState(false);
+
+  const [mode, setMode] = useState('sale');
+  const [q, setQ] = useState('');
+  const [body, setBody] = useState('');
+  const [sort, setSort] = useState('featured');
+  const [favs, setFavs] = useState(() => new Set());
+  const [showFavsOnly, setShowFavsOnly] = useState(false);
+
+  const [detail, setDetail] = useState(null);
+  const [checkout, setCheckout] = useState(null);
+
+  useBrand(dealership);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const d = await getDealership(slug);
+    if (!d) { setMissing(true); setLoading(false); return; }
+    setDealership(d);
+    setMode(d.modes.sale ? 'sale' : 'rent');
+    setVehicles(await listVehicles(d.id));
+    setLoading(false);
+  }, [slug]);
+
+  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (dealership) document.title = `${dealership.name} · Forecourt`;
+  }, [dealership]);
+
+  const toggleFav = useCallback((id) => {
+    setFavs((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+
+  // A vehicle belongs in rent view only if it has a daily rate, and in sale
+  // view only if it has a price — a dealership that does both usually has
+  // some cars in one column and some in the other.
+  const inMode = useCallback(
+    (v) => (mode === 'rent' ? Number(v.dailyRate) > 0 : Number(v.price) > 0),
+    [mode]
+  );
+
+  const bodyTypes = useMemo(
+    () => [...new Set(vehicles.filter(inMode).map((v) => v.bodyType))].sort(),
+    [vehicles, inMode]
+  );
+
+  const shown = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    let rows = vehicles.filter(inMode).filter((v) => {
+      const hitsSearch = !term
+        || v.name.toLowerCase().includes(term)
+        || v.brand.toLowerCase().includes(term)
+        || v.bodyType.toLowerCase().includes(term);
+      const hitsBody = !body || v.bodyType === body;
+      const hitsFav = !showFavsOnly || favs.has(v.id);
+      return hitsSearch && hitsBody && hitsFav;
+    });
+
+    const priceOf = (v) => Number(mode === 'rent' ? v.dailyRate : v.price) || 0;
+    const by = {
+      'price-asc': (a, b) => priceOf(a) - priceOf(b),
+      'price-desc': (a, b) => priceOf(b) - priceOf(a),
+      'year-desc': (a, b) => b.year - a.year,
+      'miles-asc': (a, b) => (a.mileage || 0) - (b.mileage || 0),
+      featured: (a, b) => Number(b.featured) - Number(a.featured),
+    }[sort];
+    rows = [...rows].sort(by);
+
+    // Whatever the sort, anything unavailable sinks to the bottom.
+    return rows.sort((a, b) => Number(isOut(a)) - Number(isOut(b)));
+  }, [vehicles, inMode, q, body, sort, showFavsOnly, favs, mode]);
+
+  const priceRange = useMemo(() => {
+    const live = vehicles.filter(inMode).filter((v) => !isOut(v));
+    if (!live.length) return null;
+    const values = live.map((v) => Number(mode === 'rent' ? v.dailyRate : v.price) || 0);
+    return Math.min(...values);
+  }, [vehicles, inMode, mode]);
+
+  if (loading) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Opening storefront…" /></div>;
+
+  if (missing) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+        <Empty
+          icon="🔍"
+          title="No dealership at that address"
+          message={`Nothing is published at /d/${slug}. It may have been renamed or closed.`}
+          action={<Link to="/" className="btn btn-primary">Back to Forecourt</Link>}
+        />
+      </div>
+    );
+  }
+
+  const both = dealership.modes.sale && dealership.modes.rent;
+  const rentOnly = !dealership.modes.sale && dealership.modes.rent;
+
+  return (
+    <div className="store">
+      {/* ── Nav ─────────────────────────────────────────────── */}
+      <header className="store-nav">
+        <div className="wrap store-nav-in">
+          <div className="store-brand">
+            <div className="store-logo">{dealership.logo}</div>
+            <div style={{ minWidth: 0 }}>
+              <div className="store-brand-name">{dealership.name}</div>
+              <div className="store-brand-city">{dealership.city}</div>
+            </div>
+          </div>
+
+          <nav className="store-nav-links">
+            <a className="store-nav-link on" href="#inventory">Inventory</a>
+            <a className="store-nav-link" href={`mailto:${dealership.email}`}>Contact</a>
+          </nav>
+
+          <button
+            className={`icon-pill${showFavsOnly ? ' on' : ''}`}
+            onClick={() => setShowFavsOnly((v) => !v)}
+            aria-pressed={showFavsOnly}
+            title={showFavsOnly ? 'Show everything' : 'Show saved only'}
+          >
+            <IHeart filled={favs.size > 0} />
+            {favs.size > 0 && <span className="count-dot">{favs.size}</span>}
+          </button>
+        </div>
+      </header>
+
+      {/* ── Hero ────────────────────────────────────────────── */}
+      <section className="store-hero">
+        <div className="wrap">
+          <div className="eyebrow">{rentOnly ? 'Vehicle rental' : both ? 'Buy or rent' : 'Used car sales'}</div>
+          <h1>{dealership.name}</h1>
+          <p className="store-hero-sub">{dealership.tagline}</p>
+
+          <div className="store-hero-meta">
+            <div>
+              <div className="hero-stat-n mono">{vehicles.filter((v) => !isOut(v)).length}</div>
+              <div className="hero-stat-l">{rentOnly ? 'In the fleet' : 'In stock'}</div>
+            </div>
+            {priceRange != null && (
+              <div>
+                <div className="hero-stat-n mono">{compactMoney(priceRange)}{mode === 'rent' ? '/day' : ''}</div>
+                <div className="hero-stat-l">Starting from</div>
+              </div>
+            )}
+            <div>
+              <div className="hero-stat-n">{dealership.phone}</div>
+              <div className="hero-stat-l">Call the desk</div>
+            </div>
+          </div>
+
+          {both && (
+            <div className="mode-switch" style={{ marginTop: 26 }}>
+              <button className={`mode-btn${mode === 'sale' ? ' on' : ''}`} onClick={() => { setMode('sale'); setBody(''); }}>Buy</button>
+              <button className={`mode-btn${mode === 'rent' ? ' on' : ''}`} onClick={() => { setMode('rent'); setBody(''); }}>Rent</button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ── Filters ─────────────────────────────────────────── */}
+      <div className="filters" id="inventory">
+        <div className="wrap filters-in">
+          <div className="search-box">
+            <ISearch />
+            <input className="input" placeholder="Search make, model or body style…" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <select className="input" value={body} onChange={(e) => setBody(e.target.value)} aria-label="Body type">
+            <option value="">All body types</option>
+            {bodyTypes.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+          <select className="input" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
+            {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {/* ── Grid ────────────────────────────────────────────── */}
+      <main className="wrap" style={{ flex: 1 }}>
+        {shown.length === 0 ? (
+          <Empty
+            icon={showFavsOnly ? '💙' : '🔎'}
+            title={showFavsOnly ? 'Nothing saved yet' : 'No matches'}
+            message={showFavsOnly
+              ? 'Tap the heart on a vehicle to keep it here.'
+              : 'Try a different search, or clear the body-type filter.'}
+            action={(q || body || showFavsOnly) && (
+              <button className="btn btn-ghost" onClick={() => { setQ(''); setBody(''); setShowFavsOnly(false); }}>
+                Clear filters
+              </button>
+            )}
+          />
+        ) : (
+          <div className="v-grid">
+            {shown.map((v) => (
+              <VehicleCard
+                key={v.id}
+                vehicle={v}
+                mode={mode}
+                isFav={favs.has(v.id)}
+                onFav={toggleFav}
+                onOpen={setDetail}
+                onAct={setCheckout}
+              />
+            ))}
+          </div>
+        )}
+      </main>
+
+      {/* ── Footer ──────────────────────────────────────────── */}
+      <footer className="store-foot">
+        <div className="wrap store-foot-in">
+          <div>
+            <div style={{ fontWeight: 650, color: 'var(--ink)' }}>{dealership.name}</div>
+            <div style={{ marginTop: 4 }}>{dealership.city}</div>
+            <div>{dealership.email} · {dealership.phone}</div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+            <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
+          </div>
+        </div>
+      </footer>
+
+      {detail && (
+        <VehicleDetail
+          vehicle={detail}
+          mode={mode}
+          isFav={favs.has(detail.id)}
+          onFav={toggleFav}
+          onAct={(v) => { setDetail(null); setCheckout(v); }}
+          onClose={() => setDetail(null)}
+        />
+      )}
+
+      {checkout && (
+        <CheckoutModal
+          vehicle={checkout}
+          dealership={dealership}
+          mode={mode}
+          onClose={() => setCheckout(null)}
+          onDone={() => {
+            load();
+            toast(mode === 'rent' ? 'Booking request sent' : 'Order placed', 'success');
+          }}
+        />
+      )}
+    </div>
+  );
+}

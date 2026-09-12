@@ -1,0 +1,141 @@
+/* ═══════════════════════════════════════════════════════════════
+   MARKETING SITE — Forecourt's own front door
+═══════════════════════════════════════════════════════════════ */
+
+.mk{min-height:100vh;display:flex;flex-direction:column}
+
+.mk-nav{
+  position:sticky;top:0;z-index:60;height:var(--nav-h);
+  background:rgba(248,248,246,0.86);backdrop-filter:blur(12px) saturate(1.4);
+  border-bottom:1px solid var(--border);
+}
+.mk-nav-in{height:100%;display:flex;align-items:center;gap:12px}
+.mk-logo{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:750;letter-spacing:-0.03em}
+.mk-logo-mark{
+  width:28px;height:28px;border-radius:8px;display:grid;place-items:center;
+  background:var(--accent);color:var(--accent-ink);
+}
+.mk-logo-mark svg{width:16px;height:16px}
+.mk-nav-links{display:flex;gap:2px;margin-left:26px}
+.mk-nav-a{padding:7px 12px;border-radius:var(--r-xs);font-size:13.5px;font-weight:500;color:var(--muted);transition:all .15s}
+.mk-nav-a:hover{color:var(--ink);background:var(--surface-2)}
+.mk-nav-cta{margin-left:auto;display:flex;gap:8px;align-items:center}
+
+/* ── Hero ────────────────────────────────────────────────────── */
+.mk-hero{
+  padding:76px 0 68px;text-align:center;
+  background:
+    radial-gradient(70% 58% at 50% -8%, var(--accent-soft) 0%, transparent 62%),
+    linear-gradient(180deg,var(--surface) 0%,var(--bg) 74%);
+  border-bottom:1px solid var(--border);
+}
+.mk-hero h1{
+  font-size:clamp(34px,5.6vw,60px);font-weight:780;letter-spacing:-0.04em;
+  max-width:16ch;margin:16px auto 0;
+}
+.mk-hero h1 em{font-style:normal;color:var(--accent)}
+.mk-hero-sub{font-size:17px;color:var(--muted);max-width:56ch;margin:20px auto 0;line-height:1.62}
+.mk-hero-cta{display:flex;gap:11px;justify-content:center;flex-wrap:wrap;margin-top:30px}
+.mk-hero-note{font-size:12.5px;color:var(--faint);margin-top:14px}
+.mk-badge{
+  display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:var(--r-full);
+  background:var(--surface);border:1px solid var(--border);box-shadow:var(--sh-sm);
+  font-size:12.5px;font-weight:600;color:var(--ink-2);
+}
+
+/* ── Section rhythm ──────────────────────────────────────────── */
+.mk-sec{padding:68px 0}
+.mk-sec.alt{background:var(--surface);border-block:1px solid var(--border)}
+.mk-sec-hd{text-align:center;max-width:62ch;margin:0 auto 42px}
+.mk-sec-hd .sec-sub{margin-left:auto;margin-right:auto}
+
+/* ── Feature grid ────────────────────────────────────────────── */
+.feat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(258px,1fr));gap:18px}
+.feat-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r);
+  padding:22px;box-shadow:var(--sh-sm);transition:box-shadow .2s,transform .2s,border-color .2s;
+}
+.mk-sec.alt .feat-card{background:var(--bg)}
+.feat-card:hover{box-shadow:var(--sh-md);transform:translateY(-2px);border-color:var(--border-strong)}
+.feat-ic{
+  width:36px;height:36px;border-radius:10px;display:grid;place-items:center;
+  background:var(--accent-soft);color:var(--accent);margin-bottom:14px;
+}
+.feat-ic svg{width:18px;height:18px}
+.feat-h{font-size:15.5px;font-weight:680;letter-spacing:-0.02em}
+.feat-p{font-size:13.5px;color:var(--muted);margin-top:7px;line-height:1.6}
+
+/* ── Steps ───────────────────────────────────────────────────── */
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(218px,1fr));gap:26px}
+.step-n{
+  width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
+  background:var(--accent);color:var(--accent-ink);font-size:13px;font-weight:750;margin-bottom:13px;
+}
+.step-h{font-size:15px;font-weight:680;letter-spacing:-0.018em}
+.step-p{font-size:13.5px;color:var(--muted);margin-top:6px;line-height:1.6}
+
+/* ── Live storefront cards ───────────────────────────────────── */
+.store-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(272px,1fr));gap:18px}
+.store-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r);
+  padding:20px;box-shadow:var(--sh-sm);display:flex;flex-direction:column;gap:12px;
+  transition:box-shadow .2s,transform .2s,border-color .2s;
+}
+.mk-sec.alt .store-card{background:var(--bg)}
+.store-card:hover{box-shadow:var(--sh-md);transform:translateY(-2px)}
+.store-card-top{display:flex;align-items:center;gap:11px}
+.store-card-mark{
+  width:40px;height:40px;border-radius:11px;display:grid;place-items:center;font-size:19px;flex-shrink:0;
+}
+.store-card-name{font-size:15px;font-weight:690;letter-spacing:-0.02em}
+.store-card-city{font-size:12px;color:var(--muted)}
+.store-card-tag{font-size:13px;color:var(--muted);line-height:1.55;flex:1}
+.store-card-ft{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--border)}
+
+/* ── Pricing ─────────────────────────────────────────────────── */
+.price-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(248px,1fr));gap:18px;align-items:start}
+.price-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
+  padding:26px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--sh-sm);position:relative;
+}
+.price-card.hot{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft),var(--sh-md)}
+.price-flag{
+  position:absolute;top:-11px;left:50%;transform:translateX(-50%);
+  padding:4px 13px;border-radius:var(--r-full);background:var(--accent);color:var(--accent-ink);
+  font-size:11px;font-weight:750;letter-spacing:.02em;white-space:nowrap;
+}
+.price-n{font-size:15px;font-weight:700}
+.price-v{font-size:38px;font-weight:780;letter-spacing:-0.04em;line-height:1}
+.price-v span{font-size:14px;font-weight:500;color:var(--muted);letter-spacing:0}
+
+/* ── CTA band ────────────────────────────────────────────────── */
+.cta-band{
+  border-radius:var(--r-lg);padding:48px 32px;text-align:center;
+  background:linear-gradient(135deg,var(--ink) 0%,#262b36 100%);color:#fff;
+}
+.cta-band h2{font-size:clamp(24px,3.4vw,34px);font-weight:750;letter-spacing:-0.035em;max-width:20ch;margin:0 auto}
+.cta-band p{font-size:15px;color:rgba(255,255,255,.72);max-width:52ch;margin:14px auto 0;line-height:1.6}
+.cta-band .btn-primary{background:#fff;color:var(--ink)}
+.cta-band .btn-primary:hover{background:#f0f0ee;filter:none}
+
+/* ── Footer ──────────────────────────────────────────────────── */
+.mk-foot{margin-top:auto;border-top:1px solid var(--border);background:var(--surface);padding:34px 0}
+.mk-foot-in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted)}
+
+/* ── Demo-mode banner ────────────────────────────────────────── */
+.demo-bar{
+  background:var(--ink);color:rgba(255,255,255,.9);font-size:12.5px;
+  padding:8px 0;text-align:center;
+}
+.demo-bar strong{color:#fff}
+.demo-bar button{
+  margin-left:10px;color:#fff;text-decoration:underline;text-underline-offset:2px;
+  font-size:12.5px;font-weight:600;
+}
+
+@media(max-width:680px){
+  .mk-nav-links{display:none}
+  .mk-hero{padding:50px 0 44px}
+  .mk-sec{padding:48px 0}
+  .cta-band{padding:36px 22px}
+}

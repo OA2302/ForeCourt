@@ -1,0 +1,137 @@
+import { useState, useEffect, useCallback } from 'react';
+import { getDealership, listVehicles, listOrders, listBookings, signOut } from '../backend';
+import { navigate, Link } from '../lib/router';
+import { Loading, Empty, toast } from '../components/Ui';
+import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose } from '../components/Icons';
+import useBrand from '../storefront/useBrand';
+import Overview from './Overview';
+import Inventory from './Inventory';
+import Orders from './Orders';
+import StoreSettings from './StoreSettings';
+import Billing from './Billing';
+
+const TITLES = {
+  overview: 'Overview', inventory: 'Inventory', orders: 'Sales orders',
+  rentals: 'Rental bookings', storefront: 'Storefront', billing: 'Plan & billing',
+};
+
+export default function Dashboard({ session, tab, onSignOut }) {
+  const [dealership, setDealership] = useState(null);
+  const [vehicles, setVehicles] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useBrand(dealership);
+
+  const load = useCallback(async () => {
+    const d = await getDealership(session.dealershipId);
+    if (!d) { setLoading(false); return; }
+    const [v, o, b] = await Promise.all([
+      listVehicles(d.id), listOrders(d.id), listBookings(d.id),
+    ]);
+    setDealership(d); setVehicles(v); setOrders(o); setBookings(b);
+    setLoading(false);
+  }, [session.dealershipId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    document.title = dealership ? `${TITLES[tab] || 'Dashboard'} · ${dealership.name}` : 'Forecourt';
+  }, [tab, dealership]);
+
+  const go = (t) => { navigate(`/dashboard/${t}`); setMenuOpen(false); };
+
+  const leave = async () => {
+    await signOut();
+    onSignOut();
+    navigate('/');
+    toast('Signed out', 'info');
+  };
+
+  if (loading) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Loading your dashboard…" /></div>;
+
+  if (!dealership) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+        <Empty icon="🏚️" title="That dealership is gone"
+          message="The account you were signed into no longer exists."
+          action={<button className="btn btn-primary" onClick={leave}>Back to Forecourt</button>} />
+      </div>
+    );
+  }
+
+  const pendingOrders = orders.filter((o) => o.status === 'pending').length;
+  const pendingRentals = bookings.filter((b) => b.status === 'pending').length;
+
+  const nav = [
+    { id: 'overview', label: 'Overview', icon: <IChart /> },
+    { id: 'inventory', label: 'Inventory', icon: <ICar />, count: vehicles.length },
+    dealership.modes.sale && { id: 'orders', label: 'Sales orders', icon: <ITag />, count: pendingOrders || null },
+    dealership.modes.rent && { id: 'rentals', label: 'Rentals', icon: <IKey />, count: pendingRentals || null },
+  ].filter(Boolean);
+
+  const settingsNav = [
+    { id: 'storefront', label: 'Storefront', icon: <IStore /> },
+    { id: 'billing', label: 'Plan & billing', icon: <ICard /> },
+  ];
+
+  const body = {
+    overview: <Overview dealership={dealership} vehicles={vehicles} orders={orders} bookings={bookings} onGo={go} />,
+    inventory: <Inventory dealership={dealership} vehicles={vehicles} reload={load} />,
+    orders: <Orders kind="sale" rows={orders} reload={load} />,
+    rentals: <Orders kind="rent" rows={bookings} reload={load} />,
+    storefront: <StoreSettings dealership={dealership} reload={load} />,
+    billing: <Billing dealership={dealership} vehicles={vehicles} reload={load} />,
+  }[tab] || <Empty icon="🧭" title="Nothing here" message="Pick a section from the sidebar." />;
+
+  const Item = ({ item }) => (
+    <button className={`side-link${tab === item.id ? ' on' : ''}`} onClick={() => go(item.id)}>
+      {item.icon}{item.label}
+      {item.count ? <span className="side-count">{item.count}</span> : null}
+    </button>
+  );
+
+  return (
+    <div className="dash">
+      {menuOpen && <div className="detail-scrim" onClick={() => setMenuOpen(false)} />}
+
+      <aside className={`side${menuOpen ? ' open' : ''}`}>
+        <div className="side-hd">
+          <div className="side-store">
+            <div className="side-mark">{dealership.logo}</div>
+            <div style={{ minWidth: 0 }}>
+              <div className="side-name">{dealership.name}</div>
+              <div className="side-plan">{dealership.plan} plan</div>
+            </div>
+          </div>
+        </div>
+
+        <nav className="side-nav">
+          <div className="side-sec">Operations</div>
+          {nav.map((item) => <Item key={item.id} item={item} />)}
+          <div className="side-sec">Settings</div>
+          {settingsNav.map((item) => <Item key={item.id} item={item} />)}
+        </nav>
+
+        <div className="side-ft">
+          <Link to={`/d/${dealership.slug}`} className="side-link"><IExternal />View storefront</Link>
+          <button className="side-link" onClick={leave}><ILogout />Sign out</button>
+        </div>
+      </aside>
+
+      <div className="dash-main">
+        <header className="dash-top">
+          <button className="mini side-toggle" onClick={() => setMenuOpen((v) => !v)} aria-label="Toggle menu">
+            {menuOpen ? <IClose /> : <IMenu />}
+          </button>
+          <div className="dash-title">{TITLES[tab] || 'Dashboard'}</div>
+          <div style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--muted)' }}>{session.name}</div>
+        </header>
+
+        <div className="dash-body">{body}</div>
+      </div>
+    </div>
+  );
+}
