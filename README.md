@@ -136,6 +136,15 @@ or Supabase → Authentication → Users → Add user), then in the SQL editor:
 select public.grant_platform_admin('you@example.com');
 ```
 
+That call trusts the SQL editor because it connects as `postgres`. If your
+editor runs as something else and it refuses you, write the row directly:
+
+```sql
+insert into public.memberships (user_id, dealership_id, role)
+select id, null, 'platform' from auth.users where email = 'you@example.com'
+on conflict (user_id) do update set role = 'platform', dealership_id = null;
+```
+
 After that, admins add each other from **/platform → Platform staff**. Granting
 an address that has no account yet is held as an invite and applies the moment
 they sign up. From the console, *Open* on any tenant puts an admin inside that
