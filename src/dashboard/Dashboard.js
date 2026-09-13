@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { getDealership, listVehicles, listOrders, listBookings, signOut } from '../backend';
 import { navigate, Link } from '../lib/router';
 import { Loading, Empty, toast } from '../components/Ui';
-import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose } from '../components/Icons';
+import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield } from '../components/Icons';
+import Mark from '../components/Mark';
 import useBrand from '../storefront/useBrand';
 import Overview from './Overview';
 import Inventory from './Inventory';
@@ -43,7 +44,10 @@ export default function Dashboard({ session, tab, onSignOut }) {
 
   const go = (t) => { navigate(`/dashboard/${t}`); setMenuOpen(false); };
 
+  // Platform staff stand in this dashboard on a tenant's behalf; leaving sends
+  // them back to the console rather than signing them out of Forecourt.
   const leave = async () => {
+    if (session.admin) { onSignOut(); navigate('/platform'); return; }
     await signOut();
     onSignOut();
     navigate('/');
@@ -100,7 +104,7 @@ export default function Dashboard({ session, tab, onSignOut }) {
       <aside className={`side${menuOpen ? ' open' : ''}`}>
         <div className="side-hd">
           <div className="side-store">
-            <div className="side-mark">{dealership.logo}</div>
+            <Mark dealership={dealership} className="side-mark" />
             <div style={{ minWidth: 0 }}>
               <div className="side-name">{dealership.name}</div>
               <div className="side-plan">{dealership.plan} plan</div>
@@ -117,11 +121,21 @@ export default function Dashboard({ session, tab, onSignOut }) {
 
         <div className="side-ft">
           <Link to={`/d/${dealership.slug}`} className="side-link"><IExternal />View storefront</Link>
-          <button className="side-link" onClick={leave}><ILogout />Sign out</button>
+          <button className="side-link" onClick={leave}>
+            <ILogout />{session.admin ? 'Back to console' : 'Sign out'}
+          </button>
         </div>
       </aside>
 
       <div className="dash-main">
+        {session.admin && (
+          <div className="admin-bar">
+            <IShield />
+            <span>You are in <strong>{dealership.name}</strong> as Forecourt staff. Changes you make are theirs.</span>
+            <button className="btn btn-sm" onClick={leave}>Back to console</button>
+          </div>
+        )}
+
         <header className="dash-top">
           <button className="mini side-toggle" onClick={() => setMenuOpen((v) => !v)} aria-label="Toggle menu">
             {menuOpen ? <IClose /> : <IMenu />}

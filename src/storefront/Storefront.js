@@ -3,6 +3,7 @@ import { getDealership, listVehicles } from '../backend';
 import { Link } from '../lib/router';
 import { Loading, Empty, toast } from '../components/Ui';
 import { ISearch, IHeart, IStore } from '../components/Icons';
+import Mark from '../components/Mark';
 import { compactMoney } from '../lib/format';
 import { isOut } from '../components/Availability';
 import useBrand from './useBrand';
@@ -130,7 +131,7 @@ export default function Storefront({ slug }) {
       <header className="store-nav">
         <div className="wrap store-nav-in">
           <div className="store-brand">
-            <div className="store-logo">{dealership.logo}</div>
+            <Mark dealership={dealership} className="store-logo" />
             <div style={{ minWidth: 0 }}>
               <div className="store-brand-name">{dealership.name}</div>
               <div className="store-brand-city">{dealership.city}</div>

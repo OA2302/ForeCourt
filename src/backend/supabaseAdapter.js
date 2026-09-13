@@ -3,18 +3,21 @@ import { createClient } from '@supabase/supabase-js';
 /**
  * Supabase adapter — the same surface as demo.js, backed by Postgres.
  * Activated automatically when REACT_APP_SUPABASE_URL / _ANON_KEY are set.
- * Run schema.sql once against your project first; it creates the tables and
- * the row-level security policies that keep one dealership out of another's data.
+ * Run schema.sql once against your project first; it creates the tables, the
+ * row-level security policies that keep one dealership out of another's data,
+ * and the `brand` storage bucket that holds uploaded logos.
  */
 
 const url = process.env.REACT_APP_SUPABASE_URL;
-const key = process.env.REACT_APP_SUPABASE_ANON_KEY;
+const key = process.env.REACT_APP_SUPABASE_ANON_KEY || process.env.REACT_APP_SUPABASE_PUBLISHABLE_KEY;
 
 export const isConfigured = Boolean(url && key);
 
 export const supabase = isConfigured
   ? createClient(url, key, { auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true } })
   : null;
+
+const BRAND_BUCKET = 'brand';
 
 const fail = (label) => (error) => { throw new Error(`${label}: ${error.message}`); };
 
@@ -82,10 +85,16 @@ export async function getDealership(idOrSlug) {
   return toDealership(data);
 }
 
+/**
+ * The tenant row and the membership row that grants access to it have to
+ * appear together, so this goes through create_dealership() in Postgres rather
+ * than a direct insert — which RLS refuses from the client on purpose.
+ */
 export async function createDealership(d) {
-  const { data, error } = await supabase.from('dealerships').insert(fromDealership(d)).select().single();
+  const { data, error } = await supabase.rpc('create_dealership', { payload: fromDealership(d) });
   if (error) fail('createDealership')(error);
-  return toDealership(data);
+  cachedSession = null;
+  return toDealership(Array.isArray(data) ? data[0] : data);
 }
 
 export async function updateDealership(id, patch) {
@@ -110,6 +119,29 @@ export async function slugAvailable(slug, exceptId) {
   const { data, error } = await q;
   if (error) fail('slugAvailable')(error);
   return (data || []).length === 0;
+}
+
+// ── Brand assets ───────────────────────────────────────────────────────────
+// Logos live in a public bucket under <dealership_id>/…, so the same tenant
+// rule that guards the tables guards the files.
+export async function uploadLogo(dealershipId, file) {
+  const ext = (file.name?.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+  const path = `${dealershipId}/logo-${Date.now()}.${ext}`;
+  const { error } = await supabase.storage.from(BRAND_BUCKET).upload(path, file, {
+    cacheControl: '31536000', upsert: true, contentType: file.type || undefined,
+  });
+  if (error) fail('uploadLogo')(error);
+  const { data } = supabase.storage.from(BRAND_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+/** Best-effort cleanup of a logo we uploaded earlier; ignores anything else. */
+export async function removeLogo(logoUrl) {
+  const marker = `/storage/v1/object/public/${BRAND_BUCKET}/`;
+  const at = String(logoUrl || '').indexOf(marker);
+  if (at === -1) return;
+  const path = decodeURIComponent(String(logoUrl).slice(at + marker.length).split('?')[0]);
+  await supabase.storage.from(BRAND_BUCKET).remove([path]);
 }
 
 // ── Vehicles ───────────────────────────────────────────────────────────────
@@ -204,26 +236,98 @@ export async function updateBookingStatus(id, status) {
   return toBooking(data);
 }
 
+// ── Platform staff ─────────────────────────────────────────────────────────
+export async function listPlatformAdmins() {
+  const { data, error } = await supabase.rpc('list_platform_admins');
+  if (error) fail('listPlatformAdmins')(error);
+  return (data || []).map((r) => ({
+    userId: r.user_id, email: r.email, pending: Boolean(r.pending), createdAt: r.created_at,
+  }));
+}
+
+/** Returns 'granted' when the account existed, 'invited' when it did not yet. */
+export async function grantPlatformAdmin(email) {
+  const { data, error } = await supabase.rpc('grant_platform_admin', { p_email: email });
+  if (error) fail('grantPlatformAdmin')(error);
+  return data;
+}
+
+export async function revokePlatformAdmin(email) {
+  const { data, error } = await supabase.rpc('revoke_platform_admin', { p_email: email });
+  if (error) fail('revokePlatformAdmin')(error);
+  return data;
+}
+
 // ── Session ────────────────────────────────────────────────────────────────
-// A signed-in user's dealership and role live in the `memberships` table.
+// A signed-in user's dealership and role live in the `memberships` table. The
+// first sign-in after a signup has no row yet — claim_membership() creates it
+// from the storefront details carried in the user's metadata (or from a
+// platform-admin invite), which is what makes confirm-by-email signups work.
 let cachedSession = null;
 
 export async function loadSession() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) { cachedSession = null; return null; }
-  const { data } = await supabase.from('memberships').select('dealership_id, role').eq('user_id', user.id).maybeSingle();
-  cachedSession = data
-    ? { role: data.role, dealershipId: data.dealership_id, name: user.user_metadata?.full_name || user.email }
-    : null;
+
+  let { data: member } = await supabase
+    .from('memberships').select('dealership_id, role').eq('user_id', user.id).maybeSingle();
+
+  if (!member) {
+    const { data: claimed, error } = await supabase.rpc('claim_membership');
+    if (error) console.warn('claim_membership:', error.message);
+    if (claimed) member = { role: claimed.role, dealership_id: claimed.dealership_id };
+  }
+
+  cachedSession = {
+    // Signed in but not a member of anything yet: the app offers to open a storefront.
+    role: member?.role || 'none',
+    dealershipId: member?.dealership_id || null,
+    userId: user.id,
+    email: user.email,
+    name: user.user_metadata?.full_name || user.email,
+  };
   return cachedSession;
 }
 
 export function getSession() { return cachedSession; }
 
+/**
+ * Creates the account and carries the storefront details in user metadata, so
+ * the tenant can be created the moment there is a session — now if the project
+ * signs people straight in, or at first sign-in if it confirms emails first.
+ */
+export async function signUp({ email, password, fullName, dealership }) {
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: {
+        full_name: fullName || '',
+        ...(dealership ? { pending_dealership: fromDealership(dealership) } : {}),
+      },
+    },
+  });
+  if (error) throw error;
+
+  // Supabase hides "already registered" behind a user with no identities.
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    throw new Error('That email already has an account — sign in instead.');
+  }
+  if (!data.session) return { confirmationRequired: true, session: null };
+
+  const session = await loadSession();
+  return { confirmationRequired: false, session };
+}
+
 export async function signIn(email, password) {
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw error;
   return loadSession();
+}
+
+export async function resetPassword(email) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+  if (error) throw error;
 }
 
 export async function signOut() {

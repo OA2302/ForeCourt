@@ -246,7 +246,79 @@ export async function signInAsPlatform() {
   return setSession({ role: 'platform', name: 'Forecourt staff' });
 }
 
+/** Demo mode keeps no credentials — signing up just opens the storefront. */
+export async function signUp({ email, fullName, dealership }) {
+  const d = await createDealership(dealership);
+  const session = setSession({
+    role: 'dealer', dealershipId: d.id, email,
+    name: fullName || `${d.name} admin`,
+  });
+  return { confirmationRequired: false, session };
+}
+
+export async function signIn() {
+  throw new Error('Demo mode has no passwords — pick a dashboard instead.');
+}
+
+export async function resetPassword() {
+  throw new Error('Demo mode has no passwords.');
+}
+
 export async function signOut() {
   await delay(80);
   return setSession(null);
+}
+
+// ── Brand assets ───────────────────────────────────────────────────────────
+// No bucket to upload to, so the image is inlined as a data URL. Callers have
+// already shrunk it (see lib/image.js), which keeps localStorage out of trouble.
+export async function uploadLogo(dealershipId, file) {
+  await delay(240);
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read that file.'));
+    reader.readAsDataURL(file);
+  });
+  return dataUrl;
+}
+
+export async function removeLogo() { /* nothing to clean up in demo mode */ }
+
+// ── Platform staff ─────────────────────────────────────────────────────────
+// Demo mode has no accounts to promote, so the list is kept locally — enough
+// to exercise the console. With Supabase these are real memberships.
+const ADMIN_KEY = 'forecourt.admins.v1';
+
+const admins = () => {
+  try { return JSON.parse(localStorage.getItem(ADMIN_KEY) || '[]'); } catch { return []; }
+};
+const saveAdmins = (list) => {
+  try { localStorage.setItem(ADMIN_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+};
+
+export async function listPlatformAdmins() {
+  await delay(80);
+  return [{ userId: 'demo', email: 'staff@forecourt.demo', pending: false, createdAt: new Date().toISOString() }]
+    .concat(admins());
+}
+
+export async function grantPlatformAdmin(email) {
+  await delay(160);
+  const addr = String(email || '').trim().toLowerCase();
+  if (!addr) throw new Error('An email address is required');
+  const list = admins();
+  if (!list.some((a) => a.email === addr)) {
+    list.push({ userId: null, email: addr, pending: true, createdAt: new Date().toISOString() });
+    saveAdmins(list);
+  }
+  return 'invited';
+}
+
+export async function revokePlatformAdmin(email) {
+  await delay(160);
+  const addr = String(email || '').trim().toLowerCase();
+  if (addr === 'staff@forecourt.demo') throw new Error('That is the demo staff account — it stays.');
+  saveAdmins(admins().filter((a) => a.email !== addr));
+  return 'revoked';
 }

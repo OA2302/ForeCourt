@@ -2,12 +2,17 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   listDealerships, listVehicles, listOrders, listBookings,
   updateDealership, deleteDealership, signOut, PLANS,
+  listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
-import { Loading, Empty, Confirm, toast } from '../components/Ui';
-import { IStore, ICar, ICard, IChart, ILogout, IExternal, ITrash, ISearch } from '../components/Icons';
+import { Loading, Empty, Confirm, Spinner, toast } from '../components/Ui';
+import {
+  IStore, ICar, ICard, IChart, ILogout, IExternal, ITrash, ISearch, IUsers, IPlus, IShield, IArrow,
+} from '../components/Icons';
+import Mark from '../components/Mark';
 import { money, compactMoney, date, tint } from '../lib/format';
 import { isOut } from '../components/Availability';
+import { setAdminTenant } from './adminTenant';
 
 const Stat = ({ label, value, note, icon }) => (
   <div className="stat-card">
@@ -18,11 +23,15 @@ const Stat = ({ label, value, note, icon }) => (
 );
 
 /** Forecourt's own console: every tenant, their plan, and what they are worth. */
-export default function Platform({ onSignOut }) {
+export default function Platform({ session, onSignOut }) {
   const [rows, setRows] = useState([]);
+  const [admins, setAdmins] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [confirm, setConfirm] = useState(null);
+  const [dropAdmin, setDropAdmin] = useState(null);
+  const [invite, setInvite] = useState('');
+  const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState(null);
 
   const load = useCallback(async () => {
@@ -40,8 +49,14 @@ export default function Platform({ onSignOut }) {
         gmv: sales.reduce((s, o) => s + Number(o.amount || 0), 0)
            + rents.reduce((s, b) => s + Number(b.total || 0), 0),
         deals: sales.length + rents.length,
+        pending: sales.filter((o) => o.status === 'pending').length
+               + rents.filter((b) => b.status === 'pending').length,
       };
     }));
+
+    try { setAdmins(await listPlatformAdmins()); }
+    catch (err) { console.warn('listPlatformAdmins:', err.message); }
+
     setLoading(false);
   }, []);
 
@@ -72,6 +87,37 @@ export default function Platform({ onSignOut }) {
     load();
   };
 
+  /** Step into a tenant's own dashboard — inventory, orders, settings, all of it. */
+  const manage = (d) => {
+    setAdminTenant(d.id);
+    navigate('/dashboard/overview');
+  };
+
+  const addAdmin = async (e) => {
+    e.preventDefault();
+    const email = invite.trim();
+    if (!email) return;
+    setInviting(true);
+    try {
+      const outcome = await grantPlatformAdmin(email);
+      setInvite('');
+      await load();
+      toast(outcome === 'invited'
+        ? `${email} becomes an admin the moment they sign up`
+        : `${email} is now a platform admin`, 'success');
+    } catch (err) { toast(err.message, 'error'); }
+    setInviting(false);
+  };
+
+  const removeAdmin = async (a) => {
+    try {
+      await revokePlatformAdmin(a.email);
+      setDropAdmin(null);
+      await load();
+      toast(`${a.email} is no longer platform staff`, 'info');
+    } catch (err) { toast(err.message, 'error'); setDropAdmin(null); }
+  };
+
   const leave = async () => { await signOut(); onSignOut(); navigate('/'); };
 
   if (loading) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Loading the platform…" /></div>;
@@ -89,9 +135,10 @@ export default function Platform({ onSignOut }) {
             <span className="mk-logo-mark" style={{ width: 25, height: 25 }}><IStore /></span>Forecourt
           </Link>
           <span className="pill pill-violet">Staff console</span>
-          <button className="btn btn-quiet btn-sm" style={{ marginLeft: 'auto' }} onClick={leave}>
-            <ILogout />Sign out
-          </button>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+            {session?.email && <span style={{ fontSize: 13, color: 'var(--muted)' }}>{session.email}</span>}
+            <button className="btn btn-quiet btn-sm" onClick={leave}><ILogout />Sign out</button>
+          </div>
         </header>
 
         <div className="dash-body">
@@ -109,7 +156,7 @@ export default function Platform({ onSignOut }) {
             <div className="sec-hd">
               <div>
                 <div className="sec-h">Tenants</div>
-                <div className="sec-s">Every dealership on the platform.</div>
+                <div className="sec-s">Every dealership on the platform. Open one to work inside it.</div>
               </div>
             </div>
 
@@ -137,9 +184,11 @@ export default function Platform({ onSignOut }) {
                         <tr key={d.id}>
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                              <span className="store-card-mark" style={{ width: 32, height: 32, fontSize: 15, background: tint(d.accent, 0.12), color: d.accent }}>
-                                {d.logo}
-                              </span>
+                              <Mark
+                                dealership={d}
+                                className="store-card-mark"
+                                style={{ width: 32, height: 32, fontSize: 15, background: tint(d.accent, 0.12), color: d.accent }}
+                              />
                               <div style={{ minWidth: 0 }}>
                                 <div style={{ fontWeight: 650 }}>{d.name}</div>
                                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>/d/{d.slug}</div>
@@ -150,7 +199,10 @@ export default function Platform({ onSignOut }) {
                             {d.modes.sale && d.modes.rent ? 'Sales & rentals' : d.modes.rent ? 'Rentals' : 'Sales'}
                           </td>
                           <td className="mono">{d.live} / {d.listings}</td>
-                          <td className="mono" style={{ fontWeight: 650 }}>{compactMoney(d.gmv)}</td>
+                          <td className="mono" style={{ fontWeight: 650 }}>
+                            {compactMoney(d.gmv)}
+                            {d.pending ? <span className="pill pill-amber" style={{ marginLeft: 6 }}>{d.pending} pending</span> : null}
+                          </td>
                           <td>
                             <select
                               className="input" style={{ padding: '6px 26px 6px 9px', fontSize: 12.5, minWidth: 108 }}
@@ -172,7 +224,10 @@ export default function Platform({ onSignOut }) {
                             </button>
                           </td>
                           <td>
-                            <div style={{ display: 'flex', gap: 6 }}>
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                              <button className="btn btn-ghost btn-sm" onClick={() => manage(d)} title="Work inside this dealership">
+                                Open<IArrow />
+                              </button>
                               <Link to={`/d/${d.slug}`} className="mini" title="Open storefront"><IExternal /></Link>
                               <button className="mini danger" onClick={() => setConfirm(d)} title="Remove tenant"><ITrash /></button>
                             </div>
@@ -185,6 +240,86 @@ export default function Platform({ onSignOut }) {
               </div>
             )}
           </div>
+
+          {/* ── Platform staff ──────────────────────────────────── */}
+          <div className="sec">
+            <div className="sec-hd">
+              <div>
+                <div className="sec-h">Platform staff</div>
+                <div className="sec-s">
+                  Admins see every tenant and can work inside any of them. Grant it to an email —
+                  if they have no account yet, it applies the moment they sign up.
+                </div>
+              </div>
+            </div>
+
+            <div className="sec-bd">
+              <form onSubmit={addAdmin} className="admin-add">
+                <input
+                  className="input" type="email" placeholder="colleague@yourcompany.com"
+                  value={invite} onChange={(e) => setInvite(e.target.value)} disabled={inviting}
+                  aria-label="Email of the admin to add"
+                />
+                <button className="btn btn-primary" type="submit" disabled={inviting || !invite.trim()}>
+                  {inviting ? <><Spinner size={14} />Adding…</> : <><IPlus />Add admin</>}
+                </button>
+              </form>
+
+              {!LIVE && (
+                <p className="hint" style={{ marginTop: 10 }}>
+                  Demo mode has no accounts, so this list is local to this browser. With Supabase configured
+                  these are real memberships.
+                </p>
+              )}
+
+              <div className="tbl-wrap" style={{ marginTop: 14 }}>
+                <table className="tbl">
+                  <thead>
+                    <tr><th>Admin</th><th>Status</th><th>Added</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {admins.length === 0 && (
+                      <tr><td colSpan={4} style={{ color: 'var(--muted)' }}>No platform admins yet.</td></tr>
+                    )}
+                    {admins.map((a) => (
+                      <tr key={a.email}>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <span className="store-card-mark" style={{ width: 30, height: 30, background: 'var(--surface-2)', color: 'var(--muted)' }}>
+                              <IUsers />
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontWeight: 620 }}>{a.email}</div>
+                              {session?.email === a.email && <div style={{ fontSize: 12, color: 'var(--muted)' }}>That is you</div>}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`pill ${a.pending ? 'pill-amber' : 'pill-violet'}`}>
+                            <span className="pill-dot" />{a.pending ? 'invited' : 'admin'}
+                          </span>
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(a.createdAt)}</td>
+                        <td>
+                          <button className="mini danger" title="Remove admin" onClick={() => setDropAdmin(a)}>
+                            <ITrash />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="hint" style={{ marginTop: 12, display: 'flex', gap: 7, alignItems: 'flex-start' }}>
+                <IShield />
+                <span>
+                  Being an admin is a membership row in Postgres, not a flag in the browser — every read and
+                  write is still checked by row-level security.
+                </span>
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -195,6 +330,16 @@ export default function Platform({ onSignOut }) {
           confirmLabel="Remove tenant"
           onConfirm={() => remove(confirm)}
           onCancel={() => setConfirm(null)}
+        />
+      )}
+
+      {dropAdmin && (
+        <Confirm
+          title={`Remove ${dropAdmin.email}?`}
+          message="They lose the console and any access to tenants they do not own."
+          confirmLabel="Remove admin"
+          onConfirm={() => removeAdmin(dropAdmin)}
+          onCancel={() => setDropAdmin(null)}
         />
       )}
     </div>

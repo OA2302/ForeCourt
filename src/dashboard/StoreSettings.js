@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { updateDealership, slugAvailable } from '../backend';
+import { useState, useRef } from 'react';
+import { updateDealership, slugAvailable, uploadLogo, removeLogo } from '../backend';
 import { Spinner, toast } from '../components/Ui';
-import { IExternal } from '../components/Icons';
+import { IExternal, IUpload, ITrash } from '../components/Icons';
 import { slugify, tint, inkOn } from '../lib/format';
+import { prepareLogo, isImageLogo } from '../lib/image';
 import { Link } from '../lib/router';
+import Mark from '../components/Mark';
 
 const PRESETS = ['#2451d6', '#1f6feb', '#0f8a5f', '#0d9488', '#b4472c', '#c2410c', '#6d28d9', '#be185d', '#15171c'];
 const LOGOS = ['🚘', '🏁', '🌿', '⚡', '🔧', '🚙', '🏆', '🛞', '✨', '🧭'];
@@ -11,12 +13,34 @@ const LOGOS = ['🚘', '🏁', '🌿', '⚡', '🔧', '🚙', '🏆', '🛞', '�
 export default function StoreSettings({ dealership, reload }) {
   const [form, setForm] = useState({ ...dealership });
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState({});
+  const fileInput = useRef(null);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setMode = (k, v) => setForm((f) => ({ ...f, modes: { ...f.modes, [k]: v } }));
 
   const dirty = JSON.stringify(form) !== JSON.stringify(dealership);
+
+  /**
+   * Straight to the bucket, under this dealership's folder — the same tenant
+   * rule that guards the tables guards the file. The row only points at it
+   * when the form is saved, so a discarded change never changes the storefront.
+   */
+  const pickLogo = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';           // let them re-pick the same file after a failure
+    if (!file) return;
+    setUploading(true);
+    try {
+      const url = await uploadLogo(dealership.id, await prepareLogo(file));
+      set('logo', url);
+      toast('Logo ready — save to put it live', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    setUploading(false);
+  };
 
   const save = async (e) => {
     e.preventDefault();
@@ -34,6 +58,10 @@ export default function StoreSettings({ dealership, reload }) {
     setSaving(true);
     try {
       await updateDealership(dealership.id, form);
+      // A logo we uploaded and then replaced is nobody's file now.
+      if (isImageLogo(dealership.logo) && dealership.logo !== form.logo) {
+        await removeLogo(dealership.logo).catch(() => {});
+      }
       await reload();
       toast('Storefront updated', 'success');
     } catch (e2) {
@@ -157,7 +185,29 @@ export default function StoreSettings({ dealership, reload }) {
 
             <div className="field">
               <label className="label">Storefront mark</label>
-              <div className="swatches">
+
+              <div className="logo-pick">
+                <Mark logo={form.logo} className="logo-pick-preview" alt="Your storefront mark" />
+                <div className="logo-pick-acts">
+                  <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
+                    onChange={pickLogo} style={{ display: 'none' }} />
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={saving || uploading}
+                      onClick={() => fileInput.current?.click()}>
+                      {uploading ? <><Spinner size={14} />Uploading…</> : <><IUpload />{isImageLogo(form.logo) ? 'Replace logo' : 'Upload your logo'}</>}
+                    </button>
+                    {isImageLogo(form.logo) && (
+                      <button type="button" className="btn btn-quiet btn-sm" disabled={saving || uploading}
+                        onClick={() => set('logo', dealership.logo && !isImageLogo(dealership.logo) ? dealership.logo : '🚘')}>
+                        <ITrash />Use an emoji instead
+                      </button>
+                    )}
+                  </div>
+                  <span className="hint">PNG, JPG, WEBP or SVG up to 2 MB. Bigger images are scaled to 512px.</span>
+                </div>
+              </div>
+
+              <div className="swatches" style={{ marginTop: 12 }}>
                 {LOGOS.map((l) => (
                   <button key={l} type="button" className={`swatch${form.logo === l ? ' on' : ''}`}
                     style={{ background: 'var(--surface-2)', fontSize: 17, display: 'grid', placeItems: 'center' }}
@@ -170,7 +220,7 @@ export default function StoreSettings({ dealership, reload }) {
               <label className="label">Preview</label>
               <div className="preview" style={previewVars}>
                 <div className="preview-bar">
-                  <div className="store-logo" style={{ width: 30, height: 30, fontSize: 15 }}>{form.logo}</div>
+                  <Mark logo={form.logo} className="store-logo" style={{ width: 30, height: 30, fontSize: 15 }} />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 680 }}>{form.name || 'Your dealership'}</div>
                     <div style={{ fontSize: 11, color: 'var(--muted)' }}>{form.city || 'Your city'}</div>

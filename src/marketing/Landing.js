@@ -6,8 +6,9 @@ import {
 } from '../components/Icons';
 import { money, tint, inkOn } from '../lib/format';
 import { isOut } from '../components/Availability';
+import Mark from '../components/Mark';
 import SignupModal from './SignupModal';
-import DemoSignIn from './DemoSignIn';
+import SignIn from './SignIn';
 
 const FEATURES = [
   { icon: <IStore />, h: 'A storefront of your own', p: 'Every dealership gets its own address, colour and mark. Customers see your brand, not ours.' },
@@ -71,7 +72,11 @@ export default function Landing({ anchor, session }) {
             <a className="mk-nav-a" href="#pricing">Pricing</a>
           </nav>
           <div className="mk-nav-cta">
-            {session ? (
+            {session?.role === 'none' ? (
+              <button className="btn btn-primary btn-sm" onClick={() => setSignup('starter')}>
+                Open your storefront<IArrow />
+              </button>
+            ) : session ? (
               <button className="btn btn-primary btn-sm" onClick={() => navigate(session.role === 'platform' ? '/platform' : '/dashboard/overview')}>
                 Go to dashboard<IArrow />
               </button>
@@ -158,9 +163,11 @@ export default function Landing({ anchor, session }) {
               return (
                 <div className="store-card" key={d.id}>
                   <div className="store-card-top">
-                    <div className="store-card-mark" style={{ background: tint(d.accent, 0.12), color: d.accent, border: `1px solid ${tint(d.accent, 0.28)}` }}>
-                      {d.logo}
-                    </div>
+                    <Mark
+                      dealership={d}
+                      className="store-card-mark"
+                      style={{ background: tint(d.accent, 0.12), color: d.accent, border: `1px solid ${tint(d.accent, 0.28)}` }}
+                    />
                     <div style={{ minWidth: 0 }}>
                       <div className="store-card-name">{d.name}</div>
                       <div className="store-card-city">{d.city}</div>
@@ -231,7 +238,7 @@ export default function Landing({ anchor, session }) {
             <div style={{ marginTop: 24, display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button className="btn btn-primary btn-lg" onClick={() => setSignup('starter')}>Open your storefront<IArrow /></button>
               <button className="btn btn-lg" style={{ color: '#fff', border: '1px solid rgba(255,255,255,.3)' }} onClick={() => setSignIn(true)}>
-                Sign in to a demo store
+                {LIVE ? 'Sign in to your dashboard' : 'Sign in to a demo store'}
               </button>
             </div>
           </div>
@@ -251,8 +258,8 @@ export default function Landing({ anchor, session }) {
         </div>
       </footer>
 
-      {signup && <SignupModal plan={signup} onClose={() => setSignup(null)} />}
-      {signIn && <DemoSignIn stores={stores} onClose={() => setSignIn(false)} />}
+      {signup && <SignupModal plan={signup} session={session} onClose={() => setSignup(null)} />}
+      {signIn && <SignIn stores={stores} onClose={() => setSignIn(false)} />}
     </div>
   );
 }

@@ -28,3 +28,4 @@ export const IBolt    = (p) => <svg {...s} {...p}><path d="M13 2 4 14h7l-1 8 9-1
 export const IShield  = (p) => <svg {...s} {...p}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="m9 12 2 2 4-4" /></svg>;
 export const IGlobe   = (p) => <svg {...s} {...p}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" /></svg>;
 export const IInbox   = (p) => <svg {...s} {...p}><path d="M21 12h-6l-2 3h-2l-2-3H3" /><path d="M5 5h14l2 7v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z" /></svg>;
+export const IUpload  = (p) => <svg {...s} {...p}><path d="M12 16V4m-5 5 5-5 5 5" /><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg>;

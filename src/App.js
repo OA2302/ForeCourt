@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRoute, navigate, Link } from './lib/router';
-import { loadSession } from './backend';
+import { loadSession, signOut } from './backend';
 import { ToastHost, Loading, Empty } from './components/Ui';
 import Landing from './marketing/Landing';
+import SignupModal from './marketing/SignupModal';
 import Storefront from './storefront/Storefront';
 import Dashboard from './dashboard/Dashboard';
 import Platform from './platform/Platform';
+import { getAdminTenant, setAdminTenant } from './platform/adminTenant';
 
 import './styles/tokens.css';
 import './styles/marketing.css';
@@ -16,6 +18,7 @@ export default function App() {
   const route = useRoute();
   const [session, setSession] = useState(null);
   const [ready, setReady] = useState(false);
+  const [opening, setOpening] = useState(false);
 
   const refresh = useCallback(async () => {
     setSession(await loadSession());
@@ -35,32 +38,80 @@ export default function App() {
     return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Starting Forecourt…" /></div>;
   }
 
+  const dashboard = () => {
+    // Platform staff can stand in any tenant's dashboard — RLS lets them, and
+    // the console is where they choose which one.
+    if (session?.role === 'platform') {
+      const tenant = getAdminTenant();
+      if (!tenant) {
+        return (
+          <Centered>
+            <Empty
+              icon="🏢"
+              title="Pick a dealership first"
+              message="Open a tenant from the platform console and you will land in their dashboard."
+              action={<button className="btn btn-primary" onClick={() => navigate('/platform')}>Platform console</button>}
+            />
+          </Centered>
+        );
+      }
+      return (
+        <Dashboard
+          session={{ ...session, role: 'dealer', dealershipId: tenant, admin: true }}
+          tab={route.tab}
+          onSignOut={() => { setAdminTenant(null); refresh(); }}
+        />
+      );
+    }
+
+    // Signed in, but the storefront was never finished — offer to open it now.
+    if (session?.role === 'none') {
+      return (
+        <Centered>
+          <Empty
+            icon="🏁"
+            title="You have an account, not a storefront yet"
+            message="Open one and you will land straight in the dashboard."
+            action={
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+                <button className="btn btn-primary" onClick={() => setOpening(true)}>Open my storefront</button>
+                <button className="btn btn-ghost" onClick={async () => { await signOut(); refresh(); navigate('/'); }}>Sign out</button>
+              </div>
+            }
+          />
+        </Centered>
+      );
+    }
+
+    if (!session || session.role !== 'dealer') return <SignedOut want="dealership dashboard" />;
+    return <Dashboard session={session} tab={route.tab} onSignOut={() => setSession(null)} />;
+  };
+
   const page = () => {
     switch (route.name) {
       case 'store':
         return <Storefront slug={route.slug} />;
 
       case 'dashboard':
-        if (!session || session.role !== 'dealer') return <SignedOut want="dealership dashboard" />;
-        return <Dashboard session={session} tab={route.tab} onSignOut={() => setSession(null)} />;
+        return dashboard();
 
       case 'platform':
         if (!session || session.role !== 'platform') return <SignedOut want="platform console" />;
-        return <Platform onSignOut={() => setSession(null)} />;
+        return <Platform session={session} onSignOut={() => setSession(null)} />;
 
       case 'marketing':
         return <Landing anchor={route.anchor} session={session} />;
 
       default:
         return (
-          <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+          <Centered>
             <Empty
               icon="🧭"
               title="Nothing at this address"
               message={`We could not find ${route.path}.`}
               action={<Link to="/" className="btn btn-primary">Back to Forecourt</Link>}
             />
-          </div>
+          </Centered>
         );
     }
   };
@@ -68,20 +119,25 @@ export default function App() {
   return (
     <>
       {page()}
+      {opening && <SignupModal session={session} onClose={() => setOpening(false)} />}
       <ToastHost />
     </>
   );
 }
 
+const Centered = ({ children }) => (
+  <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>{children}</div>
+);
+
 function SignedOut({ want }) {
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+    <Centered>
       <Empty
         icon="🔑"
         title="You need to sign in"
         message={`The ${want} is behind a sign-in. Pick an account from the home page to continue.`}
         action={<button className="btn btn-primary" onClick={() => navigate('/')}>Go to sign in</button>}
       />
-    </div>
+    </Centered>
   );
 }

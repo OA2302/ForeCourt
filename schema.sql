@@ -1,13 +1,22 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 -- FORECOURT — multi-tenant schema for Supabase / Postgres
 --
--- Run once in the Supabase SQL editor. Then set REACT_APP_SUPABASE_URL and
--- REACT_APP_SUPABASE_ANON_KEY in .env and the app switches off demo data
--- automatically.
+-- Run this whole file in the Supabase SQL editor. It is idempotent: running it
+-- again on an existing project is safe and upgrades the policies in place.
+-- Then set REACT_APP_SUPABASE_URL and REACT_APP_SUPABASE_ANON_KEY in .env and
+-- the app switches off demo data automatically.
 --
 -- The isolation rule: a dealership's staff can only ever touch rows whose
 -- dealership_id matches a membership row for their user. Shoppers (anon) can
--- read active storefronts and place orders, and nothing else.
+-- read active storefronts and place orders, and nothing else. Platform staff
+-- (role = 'platform') see and manage everything.
+--
+-- ── After running this, make yourself the platform admin ───────────────────
+--   1. Create your account: sign up in the app, or Supabase → Authentication
+--      → Users → Add user.
+--   2. Run:  select public.grant_platform_admin('you@example.com');
+--      If that email has no account yet the grant is held as an invite and
+--      applies the moment they sign up.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 create extension if not exists "pgcrypto";
@@ -21,7 +30,7 @@ create table if not exists public.dealerships (
   city       text default '',
   email      text default '',
   phone      text default '',
-  logo       text default '🚘',
+  logo       text default '🚘',        -- an emoji, or a URL to an uploaded logo
   accent     text default '#2451d6',
   sells      boolean not null default true,
   rents      boolean not null default false,
@@ -30,13 +39,21 @@ create table if not exists public.dealerships (
   created_at timestamptz not null default now()
 );
 
--- Who may operate which dealership.
+-- Who may operate which dealership. Platform staff hold a row with a null
+-- dealership_id — they are not tied to one tenant, they oversee all of them.
 create table if not exists public.memberships (
   user_id       uuid not null references auth.users(id) on delete cascade,
   dealership_id uuid references public.dealerships(id) on delete cascade,
   role          text not null default 'dealer',   -- 'dealer' | 'platform'
   created_at    timestamptz not null default now(),
   primary key (user_id)
+);
+
+-- A platform admin granted before they had an account. Claimed at first sign-in.
+create table if not exists public.platform_admin_invites (
+  email      text primary key,
+  invited_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
 );
 
 -- ── Inventory ─────────────────────────────────────────────────────────────
@@ -119,13 +136,7 @@ begin
 end;
 $$;
 
--- ── Row-level security ────────────────────────────────────────────────────
-alter table public.dealerships enable row level security;
-alter table public.memberships enable row level security;
-alter table public.vehicles    enable row level security;
-alter table public.orders      enable row level security;
-alter table public.bookings    enable row level security;
-
+-- ── Who am I ──────────────────────────────────────────────────────────────
 -- Helper: the dealership the current user operates, if any.
 create or replace function public.my_dealership()
 returns uuid
@@ -147,32 +158,287 @@ as $$
   select exists (select 1 from public.memberships where user_id = auth.uid() and role = 'platform');
 $$;
 
+-- ── Signing up ────────────────────────────────────────────────────────────
+-- A tenant and its first membership must appear together or not at all, so
+-- both happen inside one security-definer function rather than two client
+-- round-trips that can half-fail. The client never inserts into dealerships.
+
+-- The free slug nearest the one asked for: northgate, northgate-2, northgate-3…
+create or replace function public.unique_slug(p_slug text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  base      text;
+  candidate text;
+  n         int := 1;
+begin
+  base := trim(both '-' from regexp_replace(lower(coalesce(p_slug, '')), '[^a-z0-9]+', '-', 'g'));
+  if base = '' then base := 'dealership'; end if;
+  candidate := base;
+  while exists (select 1 from public.dealerships where slug = candidate) loop
+    n := n + 1;
+    candidate := base || '-' || n;
+  end loop;
+  return candidate;
+end;
+$$;
+
+create or replace function public.new_dealership_for(p_user uuid, d jsonb)
+returns public.dealerships
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  created public.dealerships;
+begin
+  insert into public.dealerships (slug, name, tagline, city, email, phone, logo, accent, sells, rents, plan)
+  values (
+    public.unique_slug(coalesce(nullif(d->>'slug', ''), d->>'name')),
+    coalesce(nullif(trim(d->>'name'), ''), 'New dealership'),
+    coalesce(d->>'tagline', ''),
+    coalesce(d->>'city', ''),
+    coalesce(d->>'email', ''),
+    coalesce(d->>'phone', ''),
+    coalesce(nullif(d->>'logo', ''), '🚘'),
+    coalesce(nullif(d->>'accent', ''), '#2451d6'),
+    coalesce((d->>'sells')::boolean, true),
+    coalesce((d->>'rents')::boolean, false),
+    coalesce(nullif(d->>'plan', ''), 'starter')
+  )
+  returning * into created;
+
+  insert into public.memberships (user_id, dealership_id, role)
+  values (p_user, created.id, 'dealer')
+  on conflict (user_id) do update set dealership_id = excluded.dealership_id, role = 'dealer';
+
+  return created;
+end;
+$$;
+
+-- Called by a signed-in user who does not run a dealership yet.
+create or replace function public.create_dealership(payload jsonb)
+returns public.dealerships
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  m   public.memberships;
+begin
+  if uid is null then
+    raise exception 'Sign in before opening a storefront' using errcode = '42501';
+  end if;
+
+  select * into m from public.memberships where user_id = uid;
+  if found and m.role = 'platform' then
+    raise exception 'Platform staff manage tenants, they do not own one' using errcode = '42501';
+  end if;
+  if found and m.dealership_id is not null then
+    raise exception 'This account already runs a dealership' using errcode = '42501';
+  end if;
+
+  return public.new_dealership_for(uid, payload);
+end;
+$$;
+
+-- Called on every sign-in. Turns a bare auth user into a member:
+--   • already a member          → nothing to do
+--   • invited as platform staff → platform admin, invite consumed
+--   • signed up with storefront details in their metadata → tenant created
+-- This is what makes email-confirmation signups work: the storefront details
+-- ride along in user metadata and become a real tenant at first sign-in.
+create or replace function public.claim_membership()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid     uuid := auth.uid();
+  m       public.memberships;
+  u       record;
+  pending jsonb;
+  d       public.dealerships;
+begin
+  if uid is null then return null; end if;
+
+  select * into m from public.memberships where user_id = uid;
+  if found then
+    return jsonb_build_object('role', m.role, 'dealership_id', m.dealership_id);
+  end if;
+
+  select email, raw_user_meta_data into u from auth.users where id = uid;
+
+  if exists (select 1 from public.platform_admin_invites i where lower(i.email) = lower(u.email)) then
+    insert into public.memberships (user_id, dealership_id, role)
+    values (uid, null, 'platform')
+    on conflict (user_id) do update set role = 'platform', dealership_id = null;
+    delete from public.platform_admin_invites where lower(email) = lower(u.email);
+    return jsonb_build_object('role', 'platform', 'dealership_id', null);
+  end if;
+
+  pending := u.raw_user_meta_data -> 'pending_dealership';
+  if pending is not null then
+    d := public.new_dealership_for(uid, pending);
+    update auth.users set raw_user_meta_data = raw_user_meta_data - 'pending_dealership' where id = uid;
+    return jsonb_build_object('role', 'dealer', 'dealership_id', d.id);
+  end if;
+
+  return null;
+end;
+$$;
+
+-- ── Platform staff administration ─────────────────────────────────────────
+-- Callable by an existing platform admin, or from the SQL editor (where the
+-- session role is postgres) to bootstrap the very first one.
+create or replace function public.grant_platform_admin(p_email text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  addr   text := lower(trim(coalesce(p_email, '')));
+  target uuid;
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can appoint platform staff' using errcode = '42501';
+  end if;
+  if addr = '' then
+    raise exception 'An email address is required';
+  end if;
+
+  select id into target from auth.users where lower(email) = addr limit 1;
+
+  if target is null then
+    insert into public.platform_admin_invites (email, invited_by) values (addr, auth.uid())
+    on conflict (email) do nothing;
+    return 'invited';
+  end if;
+
+  insert into public.memberships (user_id, dealership_id, role)
+  values (target, null, 'platform')
+  on conflict (user_id) do update set role = 'platform', dealership_id = null;
+  return 'granted';
+end;
+$$;
+
+create or replace function public.revoke_platform_admin(p_email text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  addr   text := lower(trim(coalesce(p_email, '')));
+  target uuid;
+  admins int;
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can remove platform staff' using errcode = '42501';
+  end if;
+
+  delete from public.platform_admin_invites where lower(email) = addr;
+
+  select u.id into target from auth.users u where lower(u.email) = addr limit 1;
+  if target is null then return 'revoked'; end if;
+
+  select count(*) into admins from public.memberships where role = 'platform';
+  if admins <= 1 and exists (select 1 from public.memberships where user_id = target and role = 'platform') then
+    raise exception 'That is the last platform admin — appoint another one first';
+  end if;
+
+  delete from public.memberships where user_id = target and role = 'platform';
+  return 'revoked';
+end;
+$$;
+
+-- memberships holds no email (those live in auth.users), so the console reads
+-- the staff list through here rather than querying the auth schema directly.
+create or replace function public.list_platform_admins()
+returns table (user_id uuid, email text, pending boolean, created_at timestamptz)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select u.id, u.email::text, false, m.created_at
+    from public.memberships m
+    join auth.users u on u.id = m.user_id
+   where m.role = 'platform' and public.is_platform_staff()
+  union all
+  select null::uuid, i.email, true, i.created_at
+    from public.platform_admin_invites i
+   where public.is_platform_staff()
+   order by 3, 4;
+$$;
+
+-- Postgres grants EXECUTE to PUBLIC by default, which includes anon. These
+-- functions are security definer, so hand them out deliberately instead:
+-- revoke the blanket grant first, then give it back to signed-in users only.
+-- new_dealership_for is never callable from outside — the two entry points
+-- below are already running as its owner when they call it.
+revoke all on function public.new_dealership_for(uuid, jsonb)  from public;
+revoke all on function public.create_dealership(jsonb)         from public;
+revoke all on function public.claim_membership()               from public;
+revoke all on function public.grant_platform_admin(text)       from public;
+revoke all on function public.revoke_platform_admin(text)      from public;
+revoke all on function public.list_platform_admins()           from public;
+
+grant execute on function public.decrement_stock(uuid)        to anon, authenticated;
+grant execute on function public.create_dealership(jsonb)     to authenticated;
+grant execute on function public.claim_membership()           to authenticated;
+grant execute on function public.grant_platform_admin(text)   to authenticated;
+grant execute on function public.revoke_platform_admin(text)  to authenticated;
+grant execute on function public.list_platform_admins()       to authenticated;
+
+-- ── Row-level security ────────────────────────────────────────────────────
+alter table public.dealerships             enable row level security;
+alter table public.memberships             enable row level security;
+alter table public.platform_admin_invites  enable row level security;
+alter table public.vehicles                enable row level security;
+alter table public.orders                  enable row level security;
+alter table public.bookings                enable row level security;
+
 -- Dealerships: anyone may read an active storefront; only its own staff (or
--- platform staff) may change it.
+-- platform staff) may change it. Creation goes through create_dealership(),
+-- which also writes the membership row — so there is no direct client insert.
 drop policy if exists dealerships_read on public.dealerships;
 create policy dealerships_read on public.dealerships
   for select using (status = 'active' or id = public.my_dealership() or public.is_platform_staff());
 
 drop policy if exists dealerships_write on public.dealerships;
 create policy dealerships_write on public.dealerships
-  for update using (id = public.my_dealership() or public.is_platform_staff());
+  for update using (id = public.my_dealership() or public.is_platform_staff())
+  with check (id = public.my_dealership() or public.is_platform_staff());
 
 drop policy if exists dealerships_insert on public.dealerships;
 create policy dealerships_insert on public.dealerships
-  for insert with check (auth.uid() is not null);
+  for insert with check (public.is_platform_staff());
 
 drop policy if exists dealerships_delete on public.dealerships;
 create policy dealerships_delete on public.dealerships
   for delete using (public.is_platform_staff());
 
--- Memberships: you can see your own row; platform staff see all.
+-- Memberships: you can see your own row; platform staff see all. Nobody writes
+-- this table from the client — a self-insert would let any signed-in user hand
+-- themselves role = 'platform'.
 drop policy if exists memberships_read on public.memberships;
 create policy memberships_read on public.memberships
   for select using (user_id = auth.uid() or public.is_platform_staff());
 
 drop policy if exists memberships_insert on public.memberships;
-create policy memberships_insert on public.memberships
-  for insert with check (user_id = auth.uid());
+drop policy if exists memberships_write  on public.memberships;
+
+-- Invites are written only through the functions above.
+drop policy if exists invites_read on public.platform_admin_invites;
+create policy invites_read on public.platform_admin_invites
+  for select using (public.is_platform_staff());
 
 -- Vehicles: shoppers read listings from active storefronts; staff write their own.
 drop policy if exists vehicles_read on public.vehicles;
@@ -189,10 +455,13 @@ create policy vehicles_write on public.vehicles
   using (dealership_id = public.my_dealership() or public.is_platform_staff())
   with check (dealership_id = public.my_dealership() or public.is_platform_staff());
 
--- Orders and bookings: a shopper may create one; only the owning dealership
--- (or platform staff) may read or change them afterwards.
+-- Orders and bookings: a shopper may create one against a trading storefront;
+-- only the owning dealership (or platform staff) may read or change it after.
 drop policy if exists orders_insert on public.orders;
-create policy orders_insert on public.orders for insert with check (true);
+create policy orders_insert on public.orders
+  for insert with check (
+    exists (select 1 from public.dealerships d where d.id = dealership_id and d.status = 'active')
+  );
 
 drop policy if exists orders_manage on public.orders;
 create policy orders_manage on public.orders
@@ -200,10 +469,14 @@ create policy orders_manage on public.orders
 
 drop policy if exists orders_update on public.orders;
 create policy orders_update on public.orders
-  for update using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for update using (dealership_id = public.my_dealership() or public.is_platform_staff())
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
 
 drop policy if exists bookings_insert on public.bookings;
-create policy bookings_insert on public.bookings for insert with check (true);
+create policy bookings_insert on public.bookings
+  for insert with check (
+    exists (select 1 from public.dealerships d where d.id = dealership_id and d.status = 'active')
+  );
 
 drop policy if exists bookings_manage on public.bookings;
 create policy bookings_manage on public.bookings
@@ -211,6 +484,40 @@ create policy bookings_manage on public.bookings
 
 drop policy if exists bookings_update on public.bookings;
 create policy bookings_update on public.bookings
-  for update using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for update using (dealership_id = public.my_dealership() or public.is_platform_staff())
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
 
-grant execute on function public.decrement_stock(uuid) to anon, authenticated;
+-- ── Storage: uploaded dealership logos ────────────────────────────────────
+-- Public bucket, 2 MB, images only. Files live under <dealership_id>/… so the
+-- same tenant rule that guards the tables guards the files.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('brand', 'brand', true, 2097152, array['image/png','image/jpeg','image/webp','image/svg+xml','image/gif'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists brand_read on storage.objects;
+create policy brand_read on storage.objects
+  for select using (bucket_id = 'brand');
+
+drop policy if exists brand_insert on storage.objects;
+create policy brand_insert on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'brand'
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+  );
+
+drop policy if exists brand_update on storage.objects;
+create policy brand_update on storage.objects
+  for update to authenticated using (
+    bucket_id = 'brand'
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+  );
+
+drop policy if exists brand_delete on storage.objects;
+create policy brand_delete on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'brand'
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+  );

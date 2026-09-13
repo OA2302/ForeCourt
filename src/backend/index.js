@@ -33,6 +33,18 @@ export const listBookings      = (...a) => api.listBookings(...a);
 export const createBooking     = (...a) => api.createBooking(...a);
 export const updateBookingStatus = (...a) => api.updateBookingStatus(...a);
 
+/** Branding uploads: a real bucket with Supabase, an inline data URL in demo. */
+export const uploadLogo        = (...a) => api.uploadLogo(...a);
+export const removeLogo        = (...a) => api.removeLogo(...a);
+
+/** Platform staff — the admins who oversee every tenant. */
+export const listPlatformAdmins  = (...a) => api.listPlatformAdmins(...a);
+export const grantPlatformAdmin  = (...a) => api.grantPlatformAdmin(...a);
+export const revokePlatformAdmin = (...a) => api.revokePlatformAdmin(...a);
+
+export const signUp            = (...a) => api.signUp(...a);
+export const signIn            = (...a) => api.signIn(...a);
+export const resetPassword     = (...a) => api.resetPassword(...a);
 export const getSession        = () => api.getSession();
 export const signOut           = () => api.signOut();
 

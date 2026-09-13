@@ -208,3 +208,12 @@ textarea.input{resize:vertical;min-height:92px;line-height:1.55}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important}
 }
+
+/* ── Uploaded marks ──────────────────────────────────────── */
+/* A dealership's logo is either an emoji or an uploaded image. The image case
+   keeps whatever box the emoji had — same size, same tint, same radius. */
+.mark-img{overflow:hidden;padding:2px}
+.mark-img > img{
+  width:100%;height:100%;display:block;
+  object-fit:contain;border-radius:inherit;
+}
