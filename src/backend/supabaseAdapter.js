@@ -116,6 +116,7 @@ const toOrder = (r) => r && ({
   financeWanted: Boolean(r.finance_wanted), financeDeposit: r.finance_deposit ?? null,
   financeTerm: r.finance_term ?? null, financeMonthly: r.finance_monthly ?? null,
   note: r.note || '',
+  customerId: r.customer_id || null, customerPhone: r.customer_phone || '',
 });
 
 const toBooking = (r) => r && ({
@@ -127,6 +128,7 @@ const toBooking = (r) => r && ({
   paymentStatus: r.payment_status || 'unpaid', amountPaid: Number(r.amount_paid || 0),
   paymentRef: r.payment_ref || '', paymentProvider: r.payment_provider || '',
   depositDue: r.deposit_due ?? null, breakdown: r.breakdown || null, note: r.note || '',
+  customerId: r.customer_id || null, customerPhone: r.customer_phone || '',
 });
 
 // Only send the columns the caller actually changed.
@@ -300,6 +302,7 @@ export async function createOrder(o) {
   const { data, error } = await supabase.from('orders').insert({
     dealership_id: o.dealershipId, vehicle_id: o.vehicleId, vehicle_name: o.vehicleName,
     customer_name: o.customerName, customer_email: o.customerEmail, amount: o.amount, status: 'pending',
+    customer_id: await currentUserId(), customer_phone: o.customerPhone || '',
     currency: o.currency || 'USD', intent: o.intent || 'enquiry', note: o.note || '',
     finance_wanted: Boolean(o.financeWanted), finance_deposit: o.financeDeposit ?? null,
     finance_term: o.financeTerm ?? null, finance_monthly: o.financeMonthly ?? null,
@@ -327,6 +330,7 @@ export async function createBooking(b) {
   const { data, error } = await supabase.from('bookings').insert({
     dealership_id: b.dealershipId, vehicle_id: b.vehicleId, vehicle_name: b.vehicleName,
     customer_name: b.customerName, customer_email: b.customerEmail,
+    customer_id: await currentUserId(), customer_phone: b.customerPhone || '',
     starts_on: b.from, ends_on: b.to, days: b.days, total: b.total, status: 'pending',
     currency: b.currency || 'USD', intent: b.intent || 'enquiry', note: b.note || '',
     deposit_due: b.depositDue ?? null, breakdown: b.breakdown || null,
@@ -339,6 +343,104 @@ export async function updateBookingStatus(id, status) {
   const { data, error } = await supabase.from('bookings').update({ status }).eq('id', id).select().single();
   if (error) fail('updateBookingStatus')(error);
   return toBooking(data);
+}
+
+
+// ── Customers ──────────────────────────────────────────────────────────────
+// Shoppers sign in with a one-time code rather than a password. Nothing leaves
+// the page, so a customer can be identified mid-checkout without losing the car
+// they were looking at — and there is no redirect URL to allow-list, which is
+// what would otherwise break the moment a dealership gets its own domain.
+//
+// Supabase sends a magic link by default: put {{ .Token }} in the Magic Link
+// email template (Authentication → Emails) so the six digits actually arrive.
+export async function sendLoginCode(email) {
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: { shouldCreateUser: true },
+  });
+  if (error) throw error;
+  return { sent: true };
+}
+
+export async function verifyLoginCode(email, code) {
+  const { error } = await supabase.auth.verifyOtp({ email, token: String(code).trim(), type: 'email' });
+  if (error) {
+    throw new Error(/expired|invalid/i.test(error.message)
+      ? 'That code is wrong or has expired — send a new one.'
+      : error.message);
+  }
+  return loadSession();
+}
+
+/** The id of whoever is signed in, read from the local session — no round trip. */
+async function currentUserId() {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user?.id ?? null;
+}
+
+export async function getCustomerProfile() {
+  const uid = await currentUserId();
+  if (!uid) return null;
+  const { data, error } = await supabase
+    .from('customer_profiles').select('*').eq('user_id', uid).maybeSingle();
+  if (error) fail('getCustomerProfile')(error);
+  return data && { userId: data.user_id, fullName: data.full_name || '', phone: data.phone || '' };
+}
+
+export async function saveCustomerProfile({ fullName, phone }) {
+  const uid = await currentUserId();
+  if (!uid) throw new Error('Sign in first');
+  const { data, error } = await supabase
+    .from('customer_profiles')
+    .upsert({ user_id: uid, full_name: fullName || '', phone: phone || '' })
+    .select().single();
+  if (error) fail('saveCustomerProfile')(error);
+  return { userId: data.user_id, fullName: data.full_name || '', phone: data.phone || '' };
+}
+
+/** Everything this customer has ordered or booked, newest first. */
+export async function myOrders() {
+  const uid = await currentUserId();
+  if (!uid) return [];
+  const { data, error } = await supabase
+    .from('orders').select('*').eq('customer_id', uid).order('created_at', { ascending: false });
+  if (error) fail('myOrders')(error);
+  return (data || []).map(toOrder);
+}
+
+export async function myBookings() {
+  const uid = await currentUserId();
+  if (!uid) return [];
+  const { data, error } = await supabase
+    .from('bookings').select('*').eq('customer_id', uid).order('created_at', { ascending: false });
+  if (error) fail('myBookings')(error);
+  return (data || []).map(toBooking);
+}
+
+// ── Saved vehicles ─────────────────────────────────────────────────────────
+export async function listSavedVehicles() {
+  const uid = await currentUserId();
+  if (!uid) return [];
+  const { data, error } = await supabase.from('saved_vehicles').select('vehicle_id').eq('user_id', uid);
+  if (error) fail('listSavedVehicles')(error);
+  return (data || []).map((r) => r.vehicle_id);
+}
+
+export async function saveVehicle(vehicleId) {
+  const uid = await currentUserId();
+  if (!uid) throw new Error('Sign in to save vehicles');
+  const { error } = await supabase
+    .from('saved_vehicles').upsert({ user_id: uid, vehicle_id: vehicleId }, { onConflict: 'user_id,vehicle_id' });
+  if (error) fail('saveVehicle')(error);
+}
+
+export async function unsaveVehicle(vehicleId) {
+  const uid = await currentUserId();
+  if (!uid) return;
+  const { error } = await supabase
+    .from('saved_vehicles').delete().eq('user_id', uid).eq('vehicle_id', vehicleId);
+  if (error) fail('unsaveVehicle')(error);
 }
 
 // ── Payments ───────────────────────────────────────────────────────────────

@@ -1,15 +1,27 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { getDealership, listVehicles } from '../backend';
+import { getDealership, listVehicles, listSavedVehicles, saveVehicle, unsaveVehicle } from '../backend';
 import { Link } from '../lib/router';
-import { Loading, Empty, toast } from '../components/Ui';
+import { Loading, Empty, Modal, toast } from '../components/Ui';
 import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe } from '../components/Icons';
 import Mark from '../components/Mark';
 import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
+import CustomerAuth from '../customer/CustomerAuth';
 import VehicleCard from './VehicleCard';
 import VehicleDetail from './VehicleDetail';
 import CheckoutModal from './CheckoutModal';
+
+// Saved vehicles live in the account once there is one. Before that they are
+// kept here, so tapping a heart works for someone who is only browsing — and
+// they come with them when they do sign in.
+const FAV_KEY = 'forecourt.favs.v1';
+const readLocalFavs = () => {
+  try { return JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); } catch { return []; }
+};
+const writeLocalFavs = (ids) => {
+  try { localStorage.setItem(FAV_KEY, JSON.stringify(ids)); } catch { /* private mode */ }
+};
 
 const SORTS = [
   { value: 'featured', label: 'Featured first' },
@@ -19,7 +31,8 @@ const SORTS = [
   { value: 'miles-asc', label: 'Lowest mileage' },
 ];
 
-export default function Storefront({ slug }) {
+export default function Storefront({ slug, session, onSession }) {
+  const isCustomer = session?.role === 'customer';
   const [dealership, setDealership] = useState(null);
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -29,8 +42,9 @@ export default function Storefront({ slug }) {
   const [q, setQ] = useState('');
   const [body, setBody] = useState('');
   const [sort, setSort] = useState('featured');
-  const [favs, setFavs] = useState(() => new Set());
+  const [favs, setFavs] = useState(() => new Set(readLocalFavs()));
   const [showFavsOnly, setShowFavsOnly] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
 
   const [detail, setDetail] = useState(null);
   const [checkout, setCheckout] = useState(null);
@@ -50,13 +64,37 @@ export default function Storefront({ slug }) {
 
   useEffect(() => { load(); }, [load]);
 
+  // Signing in adopts whatever was hearted as a guest, then keeps the two in step.
+  useEffect(() => {
+    if (!isCustomer) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const local = readLocalFavs();
+        const remote = await listSavedVehicles();
+        if (cancelled) return;
+        await Promise.all(
+          local.filter((id) => !remote.includes(id)).map((id) => saveVehicle(id).catch(() => {}))
+        );
+        if (local.length) writeLocalFavs([]);
+        if (!cancelled) setFavs(new Set([...remote, ...local]));
+      } catch { /* saved cars are a nicety, never a blocker */ }
+    })();
+    return () => { cancelled = true; };
+  }, [isCustomer]);
+
   const toggleFav = useCallback((id) => {
     setFavs((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
+      const had = next.has(id);
+      if (had) next.delete(id); else next.add(id);
+
+      if (isCustomer) (had ? unsaveVehicle(id) : saveVehicle(id)).catch(() => {});
+      else writeLocalFavs([...next]);
+
       return next;
     });
-  }, []);
+  }, [isCustomer]);
 
   // Sale and hire are separate offers on a vehicle, so a car shows up in the
   // Buy column, the Rent column, or both, exactly as the dealer set it.
@@ -143,15 +181,23 @@ export default function Storefront({ slug }) {
             <a className="store-nav-link" href={`mailto:${dealership.email}`}>Contact</a>
           </nav>
 
-          <button
-            className={`icon-pill${showFavsOnly ? ' on' : ''}`}
-            onClick={() => setShowFavsOnly((v) => !v)}
-            aria-pressed={showFavsOnly}
-            title={showFavsOnly ? 'Show everything' : 'Show saved only'}
-          >
-            <IHeart filled={favs.size > 0} />
-            {favs.size > 0 && <span className="count-dot">{favs.size}</span>}
-          </button>
+          {/* Stays put on a phone, where the links above are hidden — most
+              people shopping for a car are holding one. */}
+          <div className="store-nav-acts">
+            {isCustomer
+              ? <Link to="/account" className="btn btn-ghost btn-sm">Orders</Link>
+              : <button className="btn btn-ghost btn-sm" onClick={() => setAuthOpen(true)}>Sign in</button>}
+
+            <button
+              className={`icon-pill${showFavsOnly ? ' on' : ''}`}
+              onClick={() => setShowFavsOnly((v) => !v)}
+              aria-pressed={showFavsOnly}
+              title={showFavsOnly ? 'Show everything' : 'Show saved only'}
+            >
+              <IHeart filled={favs.size > 0} />
+              {favs.size > 0 && <span className="count-dot">{favs.size}</span>}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -309,10 +355,24 @@ export default function Storefront({ slug }) {
         />
       )}
 
+      {authOpen && (
+        <Modal
+          title={`Sign in to ${dealership.name}`}
+          subtitle="Your orders and saved cars, kept against your email."
+          onClose={() => setAuthOpen(false)}
+        >
+          <CustomerAuth
+            dealership={dealership}
+            onDone={() => { setAuthOpen(false); onSession?.(); }}
+          />
+        </Modal>
+      )}
+
       {checkout && (
         <CheckoutModal
           vehicle={checkout}
           dealership={dealership}
+          session={session}
           mode={mode}
           onClose={() => setCheckout(null)}
           onDone={() => {

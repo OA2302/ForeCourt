@@ -317,3 +317,38 @@
   width:32px;height:32px;border-radius:9px;flex-shrink:0;
   display:grid;place-items:center;font-size:16px;background:var(--surface-2);
 }
+
+/* ── Customer sign-in (email, then a code) ───────────────────── */
+.identify{display:flex;flex-direction:column;gap:14px}
+.identify-why{font-size:13.5px;color:var(--muted);line-height:1.6}
+.identify-sent{
+  display:flex;gap:10px;align-items:flex-start;
+  padding:12px 13px;border-radius:var(--r-sm);font-size:13px;line-height:1.55;
+  background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--ink-2);
+}
+.identify-sent svg{width:16px;height:16px;color:var(--accent);flex-shrink:0;margin-top:1px}
+.identify-alt{display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap}
+.code-input{
+  font-size:26px;font-weight:700;letter-spacing:.34em;text-align:center;
+  padding-top:12px;padding-bottom:12px;
+}
+
+/* ── A shopper's saved cars ──────────────────────────────────── */
+.saved-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.saved-card{
+  border:1px solid var(--border);border-radius:var(--r);overflow:hidden;
+  background:var(--surface);display:flex;flex-direction:column;
+}
+.saved-shot{aspect-ratio:16/10;background:var(--surface-2)}
+.saved-shot img{width:100%;height:100%;object-fit:cover;display:block}
+.saved-shot svg{width:28px;height:28px;color:var(--faint)}
+.saved-bd{padding:12px;display:flex;flex-direction:column;flex:1}
+
+/* Section headings that carry an icon. */
+.sec-h{display:flex;align-items:center;gap:8px}
+.sec-h svg{width:15px;height:15px;color:var(--muted)}
+
+.link-quiet{
+  display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-weight:550;
+}
+.link-quiet svg{width:12px;height:12px}

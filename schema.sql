@@ -212,6 +212,37 @@ alter table public.bookings
   add column if not exists breakdown        jsonb,
   add column if not exists note             text default '';
 
+-- ── Shoppers ──────────────────────────────────────────────────────────────
+-- A customer is an authenticated user with no membership row: nothing here
+-- grants access to a dealership, only to their own orders and saved cars.
+-- They sign in with a one-time code, so there is no password to store.
+create table if not exists public.customer_profiles (
+  user_id    uuid primary key references auth.users(id) on delete cascade,
+  full_name  text default '',
+  phone      text default '',
+  created_at timestamptz not null default now()
+);
+
+-- Who placed it. Null on orders taken before accounts were required, and on
+-- anything a dealer enters on a customer's behalf.
+alter table public.orders
+  add column if not exists customer_id    uuid references auth.users(id),
+  add column if not exists customer_phone text default '';
+alter table public.bookings
+  add column if not exists customer_id    uuid references auth.users(id),
+  add column if not exists customer_phone text default '';
+create index if not exists orders_by_customer   on public.orders (customer_id, created_at desc);
+create index if not exists bookings_by_customer on public.bookings (customer_id, created_at desc);
+
+-- Saved vehicles follow the customer between devices, rather than dying with
+-- the browser tab they were saved in.
+create table if not exists public.saved_vehicles (
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  vehicle_id uuid not null references public.vehicles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, vehicle_id)
+);
+
 -- ── Money that actually moved ─────────────────────────────────────────────
 -- One row per attempt, written by the app when it starts a checkout and by the
 -- provider webhook when it settles. Reconciliation lives here, not in the UI.
@@ -548,7 +579,13 @@ begin
     return jsonb_build_object('role', 'dealer', 'dealership_id', d.id);
   end if;
 
-  return null;
+  -- Everyone else is a shopper. Give them a profile so the app has somewhere
+  -- to keep their name and phone between orders.
+  insert into public.customer_profiles (user_id, full_name)
+  values (uid, coalesce(u.raw_user_meta_data ->> 'full_name', ''))
+  on conflict (user_id) do nothing;
+
+  return jsonb_build_object('role', 'customer', 'dealership_id', null);
 end;
 $$;
 
@@ -675,6 +712,35 @@ alter table public.orders                  enable row level security;
 alter table public.bookings                enable row level security;
 alter table public.payments                enable row level security;
 alter table public.platform_settings       enable row level security;
+alter table public.customer_profiles       enable row level security;
+alter table public.saved_vehicles          enable row level security;
+
+-- A customer owns their profile and their saved list, and nobody else reads
+-- either. The name, email and phone a dealership needs are copied onto the
+-- order itself, so there is no reason to open this up to them.
+drop policy if exists customer_profile_read on public.customer_profiles;
+create policy customer_profile_read on public.customer_profiles
+  for select using (user_id = auth.uid());
+
+drop policy if exists customer_profile_write on public.customer_profiles;
+create policy customer_profile_write on public.customer_profiles
+  for insert with check (user_id = auth.uid());
+
+drop policy if exists customer_profile_update on public.customer_profiles;
+create policy customer_profile_update on public.customer_profiles
+  for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists saved_read on public.saved_vehicles;
+create policy saved_read on public.saved_vehicles
+  for select using (user_id = auth.uid());
+
+drop policy if exists saved_write on public.saved_vehicles;
+create policy saved_write on public.saved_vehicles
+  for insert with check (user_id = auth.uid());
+
+drop policy if exists saved_delete on public.saved_vehicles;
+create policy saved_delete on public.saved_vehicles
+  for delete using (user_id = auth.uid());
 
 -- Payments are written only through start_payment/settle_payment (or the
 -- provider webhook, which runs as the service role and bypasses RLS).
@@ -736,17 +802,29 @@ create policy vehicles_write on public.vehicles
   using (dealership_id = public.my_dealership() or public.is_platform_staff())
   with check (dealership_id = public.my_dealership() or public.is_platform_staff());
 
--- Orders and bookings: a shopper may create one against a trading storefront;
--- only the owning dealership (or platform staff) may read or change it after.
+-- Orders and bookings. Placing one means being signed in as the customer on
+-- the row: an anonymous insert used to be accepted from anyone holding the
+-- anon key, which let a stranger push junk into any active storefront.
+-- Reading one afterwards is for the owning dealership, platform staff, or the
+-- customer who placed it.
 drop policy if exists orders_insert on public.orders;
 create policy orders_insert on public.orders
   for insert with check (
     exists (select 1 from public.dealerships d where d.id = dealership_id and d.status = 'active')
+    and (
+      customer_id = auth.uid()                                  -- a shopper, signed in
+      or dealership_id = public.my_dealership()                 -- or the dealer, entering one themselves
+      or public.is_platform_staff()
+    )
   );
 
 drop policy if exists orders_manage on public.orders;
 create policy orders_manage on public.orders
-  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for select using (
+    dealership_id = public.my_dealership()
+    or public.is_platform_staff()
+    or customer_id = auth.uid()
+  );
 
 drop policy if exists orders_update on public.orders;
 create policy orders_update on public.orders
@@ -757,11 +835,20 @@ drop policy if exists bookings_insert on public.bookings;
 create policy bookings_insert on public.bookings
   for insert with check (
     exists (select 1 from public.dealerships d where d.id = dealership_id and d.status = 'active')
+    and (
+      customer_id = auth.uid()
+      or dealership_id = public.my_dealership()
+      or public.is_platform_staff()
+    )
   );
 
 drop policy if exists bookings_manage on public.bookings;
 create policy bookings_manage on public.bookings
-  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for select using (
+    dealership_id = public.my_dealership()
+    or public.is_platform_staff()
+    or customer_id = auth.uid()
+  );
 
 drop policy if exists bookings_update on public.bookings;
 create policy bookings_update on public.bookings

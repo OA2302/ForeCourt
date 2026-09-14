@@ -130,6 +130,36 @@ percentage or a flat amount, set per dealership.
 
 ---
 
+## Shoppers have accounts
+
+Buying or booking means being signed in. That is enforced in the database, not
+just the UI: `orders_insert` now requires `customer_id = auth.uid()`, which also
+closes a hole — the old policy accepted a row from anyone holding the anon key,
+so a stranger could push junk orders into any active storefront.
+
+**One Forecourt account, not one per dealership.** Supabase Auth has a single
+user pool per project, so per-dealership logins would mean a project per tenant
+or a hand-rolled password table. Neither is worth owning, and neither is needed:
+row-level security already keeps a dealership to its own orders, so Northgate
+never learns their buyer also rents in Lisbon. The sign-in renders inside the
+storefront in that dealership's colours, so it still reads as theirs.
+
+**No passwords.** A shopper enters their email and a six-digit code, in the same
+modal, mid-checkout — a confirmation link would send them to their inbox and
+back to a page that has forgotten the car. It also means there is no redirect URL
+involved, so this keeps working untouched if dealerships ever get their own
+domains. Staff keep email and password; different people, different needs.
+
+The account lives at `/account`: orders and bookings across every dealership,
+saved vehicles, and the name and phone that get filled in for them next time.
+Saved cars work before signing in too — they sit in `localStorage` and are
+adopted into the account on first sign-in.
+
+Demo mode accepts any six digits, so the whole flow is testable with no
+Supabase project at all.
+
+---
+
 ## Stock is private
 
 Carried over from CrownAuto and made a first-class rule: **customers never see
@@ -167,13 +197,28 @@ REACT_APP_SUPABASE_ANON_KEY=your-anon-key
 # 3. Restart `npm start` — env vars are read at build time
 ```
 
-**Then set the redirect URLs**, or confirmation emails will land nowhere:
-Supabase → Authentication → URL Configuration → set **Site URL** to your app
-(`http://localhost:3000` while developing) and add
-`http://localhost:3000/auth/callback` plus your production equivalent to
-**Redirect URLs**. Signup sends people to `/auth/callback`, which finishes the
-exchange, creates the tenant and drops them in the dashboard; without those
-entries Supabase sends them somewhere that does nothing.
+**Then set the redirect URLs**, or confirmation emails land nowhere. In
+Supabase → Authentication → URL Configuration:
+
+- **Site URL** — the deployed app, e.g. `https://fore-court.vercel.app`
+- **Redirect URLs** — `https://fore-court.vercel.app/**` and
+  `http://localhost:3000/**` (plus `https://fore-court-*-oa2302.vercel.app/**`
+  if you want branch previews to sign in)
+
+Dealer signup sends people to `/auth/callback`, which finishes the exchange,
+creates the tenant and drops them in the dashboard. Without those entries
+Supabase sends them to whatever Site URL says, which is how a confirmation link
+ends up opening nothing.
+
+**And put the code in the magic-link email.** Customers sign in with a
+six-digit code, but Supabase's Magic Link template only contains a link by
+default. Authentication → Emails → Magic Link, and make sure the body includes
+`{{ .Token }}` — without it, no code ever arrives.
+
+One deployment note: [`vercel.json`](vercel.json) rewrites every path to
+`index.html`. This app does its own routing, so without that rewrite anything
+but `/` — a storefront link, `/auth/callback`, `/pay/return` — 404s on a hard
+refresh.
 
 Both adapters expose the same functions with the same shapes, so no screen
 changes.
@@ -194,6 +239,7 @@ into a real tenant at first sign-in.
 |---|---|---|
 | `dealer` | `dealership_id` set | Their own storefront, inventory, orders |
 | `platform` | `dealership_id` null | Every tenant, and the inside of any of them |
+| `customer` | none at all | Their own orders, bookings and saved cars |
 
 **Appoint the first platform admin** — create the account (sign up in the app,
 or Supabase → Authentication → Users → Add user), then in the SQL editor:

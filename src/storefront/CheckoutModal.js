@@ -5,7 +5,8 @@ import { ICheck, ITag, IKey, ICard } from '../components/Icons';
 import { daysBetween, today, addDays } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { rentalQuote, financeQuote, depositDue, payOptions } from '../lib/pricing';
-import { createOrder, createBooking, startPayment, paymentsMode } from '../backend';
+import { createOrder, createBooking, startPayment, paymentsMode, getCustomerProfile } from '../backend';
+import CustomerAuth from '../customer/CustomerAuth';
 
 /**
  * One modal for both flows. A sale takes a price and, if the dealership offers
@@ -14,12 +15,15 @@ import { createOrder, createBooking, startPayment, paymentsMode } from '../backe
  * send an enquiry, put a deposit down, or pay the lot — from whichever of those
  * the dealership has switched on.
  */
-export default function CheckoutModal({ vehicle, dealership, mode, onClose, onDone }) {
+export default function CheckoutModal({ vehicle, dealership, mode, session, onClose, onDone }) {
   const rent = mode === 'rent';
+  // Anyone with an account can place an order against themselves — a dealer
+  // buying from another dealership is a customer like any other.
+  const signedIn = Boolean(session?.userId);
   const money = moneyIn(dealership.currency);
   const options = payOptions(dealership);
 
-  const [step, setStep] = useState('form');          // form → paying → done
+  const [step, setStep] = useState('form');          // form → identify → paying → done
   const [saving, setSaving] = useState(false);
   const [provider, setProvider] = useState('simulated');
   const [payment, setPayment] = useState(null);
@@ -27,7 +31,8 @@ export default function CheckoutModal({ vehicle, dealership, mode, onClose, onDo
   const [placed, setPlaced] = useState(null);
 
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(session?.email || '');
+  const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
   const [from, setFrom] = useState(today());
   const [to, setTo] = useState(addDays(today(), 3));
@@ -40,6 +45,16 @@ export default function CheckoutModal({ vehicle, dealership, mode, onClose, onDo
   const [intent, setIntent] = useState('enquiry');
 
   useEffect(() => { paymentsMode().then((m) => setProvider(m.provider)).catch(() => {}); }, []);
+
+  // A returning customer should not retype what they told us last time.
+  useEffect(() => {
+    if (!signedIn) return;
+    getCustomerProfile().then((p) => {
+      if (!p) return;
+      setName((n) => n || p.fullName || '');
+      setPhone((t) => t || p.phone || '');
+    }).catch(() => {});
+  }, [signedIn]);
 
   const days = daysBetween(from, to);
   const quote = rent ? rentalQuote(vehicle, days, dealership) : null;
@@ -66,8 +81,18 @@ export default function CheckoutModal({ vehicle, dealership, mode, onClose, onDo
     return Object.keys(e).length === 0;
   };
 
-  const submit = async () => {
+  /**
+   * Orders belong to an account, so an unrecognised shopper is identified
+   * first — after the form, not before it, so nobody is asked to sign in
+   * before they have seen what it costs.
+   */
+  const submit = () => {
     if (!validate()) return;
+    if (!signedIn) { setStep('identify'); return; }
+    placeOrder();
+  };
+
+  const placeOrder = async () => {
     setSaving(true);
     try {
       const shared = {
@@ -76,6 +101,7 @@ export default function CheckoutModal({ vehicle, dealership, mode, onClose, onDo
         vehicleName: vehicle.name,
         customerName: name.trim(),
         customerEmail: email.trim(),
+        customerPhone: phone.trim(),
         currency: dealership.currency || 'USD',
         intent,
         note: note.trim(),
@@ -117,8 +143,44 @@ export default function CheckoutModal({ vehicle, dealership, mode, onClose, onDo
         : err.message;
       toast(msg, 'error');
       setSaving(false);
+      setStep('form');
     }
   };
+
+  // ── Identify ────────────────────────────────────────────
+  if (step === 'identify') {
+    return (
+      <Modal
+        title="Confirm it is you"
+        subtitle={`So ${dealership.name} can reach you, and you can check on this later.`}
+        onClose={onClose}
+      >
+        <CustomerAuth
+          dealership={dealership}
+          defaultEmail={email}
+          onCancel={() => setStep('form')}
+          onDone={(s) => {
+            if (s?.email) setEmail(s.email);
+            setStep('placing');
+            placeOrder();
+          }}
+        />
+      </Modal>
+    );
+  }
+
+  if (step === 'placing') {
+    return (
+      <Modal title="One moment" onClose={onClose}>
+        <div style={{ display: 'grid', placeItems: 'center', padding: '26px 0' }}>
+          <Spinner size={24} />
+          <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 12 }}>
+            {rent ? 'Reserving your dates…' : 'Placing your order…'}
+          </p>
+        </div>
+      </Modal>
+    );
+  }
 
   // ── Paying ──────────────────────────────────────────────
   if (step === 'paying' && payment) {
@@ -173,9 +235,11 @@ export default function CheckoutModal({ vehicle, dealership, mode, onClose, onDo
   }
 
   // ── Form ────────────────────────────────────────────────
-  const payLabel = intent === 'enquiry'
-    ? (rent ? `Request ${days} day${days !== 1 ? 's' : ''}` : 'Send enquiry')
-    : `Continue · ${money(dueNow)}`;
+  const payLabel = !signedIn
+    ? 'Continue'
+    : intent === 'enquiry'
+      ? (rent ? `Request ${days} day${days !== 1 ? 's' : ''}` : 'Send enquiry')
+      : `Continue · ${money(dueNow)}`;
 
   return (
     <Modal
@@ -199,9 +263,19 @@ export default function CheckoutModal({ vehicle, dealership, mode, onClose, onDo
             onChange={(e) => setName(e.target.value)} placeholder="Alex Moreau" disabled={saving} autoFocus />
         </Field>
 
-        <Field label="Email" error={errors.email} hint="We only use this to confirm the request.">
+        <Field
+          label="Email"
+          error={errors.email}
+          hint={signedIn ? 'Signed in — this order will be saved to your account.' : 'We send a six-digit code to confirm it is you.'}
+        >
           <input className={`input${errors.email ? ' bad' : ''}`} type="email" value={email}
-            onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" disabled={saving} />
+            onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
+            disabled={saving || signedIn} />
+        </Field>
+
+        <Field label="Phone" hint="How the dealership reaches you about this one.">
+          <input className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+            placeholder="+234 801 234 5678" disabled={saving} />
         </Field>
 
         {rent && (

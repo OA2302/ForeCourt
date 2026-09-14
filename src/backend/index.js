@@ -57,6 +57,20 @@ export const listPlatformAdmins  = (...a) => api.listPlatformAdmins(...a);
 export const grantPlatformAdmin  = (...a) => api.grantPlatformAdmin(...a);
 export const revokePlatformAdmin = (...a) => api.revokePlatformAdmin(...a);
 
+/**
+ * Shoppers. A customer is an authenticated user with no membership — they sign
+ * in with a one-time code, which keeps the whole thing inside the checkout.
+ */
+export const sendLoginCode       = (...a) => api.sendLoginCode(...a);
+export const verifyLoginCode     = (...a) => api.verifyLoginCode(...a);
+export const getCustomerProfile  = (...a) => api.getCustomerProfile(...a);
+export const saveCustomerProfile = (...a) => api.saveCustomerProfile(...a);
+export const myOrders            = (...a) => api.myOrders(...a);
+export const myBookings          = (...a) => api.myBookings(...a);
+export const listSavedVehicles   = (...a) => api.listSavedVehicles(...a);
+export const saveVehicle         = (...a) => api.saveVehicle(...a);
+export const unsaveVehicle       = (...a) => api.unsaveVehicle(...a);
+
 export const signUp            = (...a) => api.signUp(...a);
 export const signIn            = (...a) => api.signIn(...a);
 export const resetPassword     = (...a) => api.resetPassword(...a);

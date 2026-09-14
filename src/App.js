@@ -9,6 +9,7 @@ import Dashboard from './dashboard/Dashboard';
 import Platform from './platform/Platform';
 import AuthCallback from './marketing/AuthCallback';
 import PayReturn from './marketing/PayReturn';
+import AccountPage from './customer/AccountPage';
 import { getAdminTenant, setAdminTenant } from './platform/adminTenant';
 
 import './styles/tokens.css';
@@ -41,6 +42,10 @@ export default function App() {
   }
 
   const dashboard = () => {
+    // A shopper who lands on the dealer dashboard wants their own orders.
+    // They can still open a storefront from there if they turn out to be a dealer.
+    if (session?.role === 'customer') return <Redirect to="/account" />;
+
     // Platform staff can stand in any tenant's dashboard — RLS lets them, and
     // the console is where they choose which one.
     if (session?.role === 'platform') {
@@ -92,7 +97,7 @@ export default function App() {
   const page = () => {
     switch (route.name) {
       case 'store':
-        return <Storefront slug={route.slug} />;
+        return <Storefront slug={route.slug} session={session} onSession={refresh} />;
 
       // Emailed links and provider redirects land outside the signed-in shell.
       case 'auth':
@@ -100,6 +105,15 @@ export default function App() {
 
       case 'pay':
         return <PayReturn />;
+
+      case 'account':
+        return (
+          <AccountPage
+            session={session?.userId ? session : null}
+            onSignOut={() => setSession(null)}
+            onOpenStorefront={() => setOpening(true)}
+          />
+        );
 
       case 'dashboard':
         return dashboard();
@@ -137,6 +151,12 @@ export default function App() {
 const Centered = ({ children }) => (
   <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>{children}</div>
 );
+
+/** Navigates on mount — calling navigate() mid-render would fight React. */
+function Redirect({ to }) {
+  useEffect(() => { navigate(to, { replace: true }); }, [to]);
+  return <Centered><Loading label="One moment…" /></Centered>;
+}
 
 function SignedOut({ want }) {
   return (

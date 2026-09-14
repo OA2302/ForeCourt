@@ -20,6 +20,8 @@ function fresh() {
     orders: clone(ORDERS),
     bookings: clone(BOOKINGS),
     payments: [],
+    profiles: {},
+    saved: [],
   };
 }
 
@@ -35,8 +37,11 @@ function db() {
   } catch {
     cache = fresh();
   }
-  // A store saved by an older build has no payments; it does now.
+  // A store saved by an older build predates these; fill them in rather than
+  // making the customer reset their demo data.
   if (!Array.isArray(cache.payments)) cache.payments = [];
+  if (!cache.profiles) cache.profiles = {};
+  if (!Array.isArray(cache.saved)) cache.saved = [];
   return cache;
 }
 
@@ -169,7 +174,10 @@ export async function createOrder(data) {
   if (Number(vehicle.stock) <= 0) throw new Error('SOLD_OUT');
 
   vehicle.stock = Math.max(0, Number(vehicle.stock) - 1);
-  const order = { id: uid('o'), status: 'pending', createdAt: new Date().toISOString(), ...data };
+  const order = {
+    id: uid('o'), status: 'pending', createdAt: new Date().toISOString(),
+    customerId: getSession()?.userId || null, ...data,
+  };
   d.orders.unshift(order);
   save();
   return clone(order);
@@ -200,7 +208,10 @@ export async function createBooking(data) {
   if (!vehicle) throw new Error('Vehicle not found');
   if (Number(vehicle.stock) <= 0) throw new Error('UNAVAILABLE');
 
-  const booking = { id: uid('b'), status: 'pending', createdAt: new Date().toISOString(), ...data };
+  const booking = {
+    id: uid('b'), status: 'pending', createdAt: new Date().toISOString(),
+    customerId: getSession()?.userId || null, ...data,
+  };
   d.bookings.unshift(booking);
   save();
   return clone(booking);
@@ -271,6 +282,97 @@ export async function resetPassword() {
 export async function signOut() {
   await delay(80);
   return setSession(null);
+}
+
+
+// ── Customers ──────────────────────────────────────────────────────────────
+// No email to send, so any six digits will do. The shape of the flow is the
+// same as the real one, which is the point: the screens cannot tell them apart.
+export async function sendLoginCode(email) {
+  await delay(400);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email || ''))) {
+    throw new Error('That email looks off');
+  }
+  return { sent: true, demo: true };
+}
+
+export async function verifyLoginCode(email, code) {
+  await delay(500);
+  if (!/^\d{6}$/.test(String(code || '').trim())) {
+    throw new Error('Six digits, please — in demo mode any six will do.');
+  }
+  const addr = String(email).trim().toLowerCase();
+  const d = db();
+  // One customer per email, so signing back in finds the same orders.
+  const existing = Object.values(d.profiles).find((x) => x.email === addr);
+  const profile = existing || { userId: uid('cust'), email: addr, fullName: '', phone: '' };
+  d.profiles[profile.userId] = profile;
+  save();
+
+  return setSession({
+    role: 'customer',
+    userId: profile.userId,
+    email: addr,
+    name: profile.fullName || addr,
+  });
+}
+
+export async function getCustomerProfile() {
+  const me = getSession();
+  if (!me?.userId) return null;
+  const p = db().profiles[me.userId];
+  return p ? clone(p) : { userId: me.userId, email: me.email, fullName: '', phone: '' };
+}
+
+export async function saveCustomerProfile({ fullName, phone }) {
+  await delay(160);
+  const me = getSession();
+  if (!me?.userId) throw new Error('Sign in first');
+  const d = db();
+  const next = { ...(d.profiles[me.userId] || { userId: me.userId, email: me.email }), fullName, phone };
+  d.profiles[me.userId] = next;
+  save();
+  setSession({ ...me, name: fullName || me.email });
+  return clone(next);
+}
+
+export async function myOrders() {
+  await delay(90);
+  const me = getSession();
+  if (!me?.userId) return [];
+  return clone(db().orders.filter((o) => o.customerId === me.userId));
+}
+
+export async function myBookings() {
+  await delay(90);
+  const me = getSession();
+  if (!me?.userId) return [];
+  return clone(db().bookings.filter((b) => b.customerId === me.userId));
+}
+
+// ── Saved vehicles ─────────────────────────────────────────────────────────
+export async function listSavedVehicles() {
+  const me = getSession();
+  if (!me?.userId) return [];
+  return db().saved.filter((r) => r.userId === me.userId).map((r) => r.vehicleId);
+}
+
+export async function saveVehicle(vehicleId) {
+  const me = getSession();
+  if (!me?.userId) throw new Error('Sign in to save vehicles');
+  const d = db();
+  if (!d.saved.some((r) => r.userId === me.userId && r.vehicleId === vehicleId)) {
+    d.saved.push({ userId: me.userId, vehicleId });
+    save();
+  }
+}
+
+export async function unsaveVehicle(vehicleId) {
+  const me = getSession();
+  if (!me?.userId) return;
+  const d = db();
+  d.saved = d.saved.filter((r) => !(r.userId === me.userId && r.vehicleId === vehicleId));
+  save();
 }
 
 // ── Brand assets ───────────────────────────────────────────────────────────
