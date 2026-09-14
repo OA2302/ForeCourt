@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { updateOrderStatus, updateBookingStatus } from '../backend';
 import { Empty, toast } from '../components/Ui';
-import { date, shortDate } from '../lib/format';
+import { date, shortDate, dateTime } from '../lib/format';
 import { moneyIn } from '../lib/money';
 
 const ORDER_FLOW = ['pending', 'confirmed', 'completed', 'cancelled'];
@@ -48,6 +48,11 @@ export default function Orders({ kind, rows, dealership, reload }) {
           <div className="sec-s">
             {rows.length} {rent ? 'booking' : 'order'}{rows.length !== 1 ? 's' : ''} · {money(revenue)} booked
           </div>
+          <div className="sec-s" style={{ marginTop: 4 }}>
+            {rent
+              ? 'Confirming a booking holds those dates on the storefront. Cancelling frees them.'
+              : 'Confirming an order takes the vehicle off the storefront. Cancelling puts it back.'}
+          </div>
         </div>
       </div>
 
@@ -80,8 +85,30 @@ export default function Orders({ kind, rows, dealership, reload }) {
                     <td>
                       <div style={{ fontWeight: 600 }}>{r.customerName}</div>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.customerEmail}</div>
+                      {r.customerPhone && (
+                        <a className="row-note link" href={`tel:${r.customerPhone.replace(/\s+/g, '')}`}>
+                          {r.customerPhone}
+                        </a>
+                      )}
                     </td>
-                    <td>{r.vehicleName}</td>
+                    <td>
+                      <div>{r.vehicleName}</div>
+                      <div className="row-tags">
+                        {r.intent === 'test_drive' && <span className="pill pill-violet">test drive</span>}
+                        {r.intent === 'deposit' && <span className="pill pill-accent">reservation</span>}
+                        {r.financeWanted && <span className="pill pill-grey">finance</span>}
+                        {r.pxWanted && <span className="pill pill-grey">part exchange</span>}
+                      </div>
+                      {r.testDriveAt && (
+                        <div className="row-note">wants {dateTime(r.testDriveAt)}</div>
+                      )}
+                      {r.pxWanted && (r.pxReg || r.pxMileage) && (
+                        <div className="row-note">
+                          px: {[r.pxReg, r.pxMileage && `${Number(r.pxMileage).toLocaleString()} mi`]
+                            .filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       {rent
                         ? <>

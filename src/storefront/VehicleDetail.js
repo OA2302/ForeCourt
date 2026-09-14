@@ -1,14 +1,19 @@
 import { useState, useEffect, useCallback } from 'react';
-import { IClose, ICheck, IHeart, IShield } from '../components/Icons';
+import { IClose, ICheck, IHeart, IShield, IKey, ICal, ICard, ITag } from '../components/Icons';
 import Availability, { isOut } from '../components/Availability';
 import { miles } from '../lib/format';
 import { moneyIn } from '../lib/money';
-import { rateCard, rentalTerms, financeQuote } from '../lib/pricing';
+import { rateCard, rentalTerms, financeQuote, depositDue, saleActions } from '../lib/pricing';
 
-export default function VehicleDetail({ vehicle, dealership, mode, isFav, onFav, onAct, onClose }) {
+const IFuelPolicy = () => <ICheck />;
+
+export default function VehicleDetail({
+  vehicle, dealership, mode, held = 0, isOwner, isFav, onFav, onAct, onClose,
+}) {
   const [i, setI] = useState(0);
   const images = vehicle.images || [];
-  const out = isOut(vehicle);
+  const out = isOut(vehicle, held);
+  const can = saleActions(dealership, vehicle);
   const rent = mode === 'rent';
   const money = moneyIn(dealership?.currency);
 
@@ -81,7 +86,7 @@ export default function VehicleDetail({ vehicle, dealership, mode, isFav, onFav,
 
         <div className="detail-body">
           <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
-            <Availability vehicle={vehicle} mode={mode} />
+            <Availability vehicle={vehicle} mode={mode} held={held} />
             {vehicle.featured && <span className="pill pill-accent">Featured</span>}
             <span className="pill pill-grey">{vehicle.bodyType}</span>
             {!rent && vehicle.warrantyMonths > 0 && (
@@ -129,7 +134,20 @@ export default function VehicleDetail({ vehicle, dealership, mode, isFav, onFav,
               <div><span>Minimum hire</span><strong>{terms.minDays} day{terms.minDays !== 1 ? 's' : ''}</strong></div>
               <div><span>Minimum age</span><strong>{terms.minAge}</strong></div>
               <div><span>Insurance</span><strong>{terms.insurance ? 'Included' : 'Bring your own'}</strong></div>
+              {dealership?.rentalExcess > 0 && (
+                <div><span>Excess</span><strong>{money(dealership.rentalExcess)}</strong></div>
+              )}
+              {dealership?.rentalCancelHours > 0 && (
+                <div>
+                  <span>Free cancellation</span>
+                  <strong>Up to {dealership.rentalCancelHours}h before</strong>
+                </div>
+              )}
             </div>
+          )}
+
+          {rent && dealership?.rentalFuelPolicy && (
+            <p className="detail-note"><IFuelPolicy />{dealership.rentalFuelPolicy}</p>
           )}
 
           {/* ── Finance ───────────────────────────────────── */}
@@ -165,12 +183,64 @@ export default function VehicleDetail({ vehicle, dealership, mode, isFav, onFav,
         </div>
 
         <div className="detail-foot">
-          <button className={`btn btn-ghost${isFav ? ' on' : ''}`} onClick={() => onFav(vehicle.id)} style={{ color: isFav ? 'var(--red)' : undefined }}>
-            <IHeart filled={isFav} />{isFav ? 'Saved' : 'Save'}
+          <button className={`btn btn-ghost${isFav ? ' on' : ''}`} onClick={() => onFav(vehicle.id)}
+            style={{ color: isFav ? 'var(--red)' : undefined }} title={isFav ? 'Saved' : 'Save this one'}>
+            <IHeart filled={isFav} />
           </button>
-          <button className="btn btn-primary grow" onClick={() => onAct(vehicle)} disabled={out}>
-            {out ? (rent ? 'Fully booked' : 'Sold out') : rent ? 'Check dates' : 'Buy now'}
-          </button>
+
+          {isOwner ? (
+            <span className="detail-foot-note">This is your own listing.</span>
+          ) : out ? (
+            <div className="detail-acts">
+              <span className="detail-foot-note">
+                {rent ? 'Not available on those dates.'
+                  : vehicle.stock > 0 ? 'Reserved by another buyer — deals do fall through.'
+                  : 'This one has sold.'}
+              </span>
+              <button className="btn btn-ghost btn-block" onClick={() => onAct(vehicle, 'enquiry')}>
+                Ask about it anyway
+              </button>
+            </div>
+          ) : rent ? (
+            <button className="btn btn-primary grow" onClick={() => onAct(vehicle, 'rent')}>
+              <ICal />Check dates
+            </button>
+          ) : (
+            <div className="detail-acts">
+              {can.reserve && (
+                <button className="btn btn-primary btn-block" onClick={() => onAct(vehicle, 'reserve')}>
+                  <IKey />Reserve · {money(depositDue(dealership, vehicle.price))}
+                </button>
+              )}
+              <div className="detail-acts-row">
+                {can.testDrive && (
+                  <button className="btn btn-ghost grow" onClick={() => onAct(vehicle, 'test_drive')}>
+                    <ICal />Book a test drive
+                  </button>
+                )}
+                <button className="btn btn-ghost grow" onClick={() => onAct(vehicle, 'enquiry')}>
+                  <ITag />Enquire
+                </button>
+              </div>
+              {can.finance && (
+                <button className="btn btn-quiet btn-block" onClick={() => onAct(vehicle, 'finance')}>
+                  <ICard />Apply for finance
+                </button>
+              )}
+              {can.full && (
+                <button className="btn btn-quiet btn-block" onClick={() => onAct(vehicle, 'full')}>
+                  Buy outright online
+                </button>
+              )}
+              {can.reserve && (
+                <p className="detail-foot-note">
+                  {money(depositDue(dealership, vehicle.price))}
+                  {dealership.reserveRefundable ? ' refundable' : ''} deposit holds it for{' '}
+                  {dealership.reserveHoldHours || 48} hours. The balance is arranged with {dealership.name}.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </aside>
     </>

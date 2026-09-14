@@ -99,7 +99,9 @@ export default function Dashboard({ session, tab, onSignOut }) {
 
   return (
     <div className="dash">
-      {menuOpen && <div className="detail-scrim" onClick={() => setMenuOpen(false)} />}
+      {/* Its own scrim: .detail-scrim sits at z-index 150, above the sidebar,
+          which left the menu blurred and unclickable on a phone. */}
+      {menuOpen && <div className="side-scrim" onClick={() => setMenuOpen(false)} />}
 
       <aside className={`side${menuOpen ? ' open' : ''}`}>
         <div className="side-hd">

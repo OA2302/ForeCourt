@@ -49,6 +49,12 @@ const toDealership = (r) => r && ({
   payoutAccount: r.payout_account || '',
 
   planStatus: r.plan_status || 'active', planRenewsAt: r.plan_renews_at, planReference: r.plan_reference,
+
+  reserveHoldHours: r.reserve_hold_hours ?? 48, reserveRefundable: r.reserve_refundable !== false,
+  testDrives: r.test_drives !== false, partExchange: r.part_exchange !== false,
+  rentalExcess: r.rental_excess ?? null,
+  rentalFuelPolicy: r.rental_fuel_policy || '',
+  rentalCancelHours: r.rental_cancel_hours ?? 24,
 });
 
 const fromDealership = (d) => ({
@@ -63,6 +69,10 @@ const fromDealership = (d) => ({
   rental_mileage: d.rentalMileage, rental_insurance: d.rentalInsurance,
   accept_deposit: d.acceptDeposit, accept_full: d.acceptFull,
   deposit_pct: d.depositPct, deposit_flat: d.depositFlat, payout_account: d.payoutAccount,
+  reserve_hold_hours: d.reserveHoldHours, reserve_refundable: d.reserveRefundable,
+  test_drives: d.testDrives, part_exchange: d.partExchange,
+  rental_excess: d.rentalExcess, rental_fuel_policy: d.rentalFuelPolicy,
+  rental_cancel_hours: d.rentalCancelHours,
   ...(d.modes ? { sells: d.modes.sale, rents: d.modes.rent } : {}),
 });
 
@@ -117,6 +127,9 @@ const toOrder = (r) => r && ({
   financeTerm: r.finance_term ?? null, financeMonthly: r.finance_monthly ?? null,
   note: r.note || '',
   customerId: r.customer_id || null, customerPhone: r.customer_phone || '',
+  testDriveAt: r.test_drive_at || null,
+  pxWanted: Boolean(r.px_wanted), pxReg: r.px_reg || '',
+  pxMileage: r.px_mileage ?? null, pxNotes: r.px_notes || '',
 });
 
 const toBooking = (r) => r && ({
@@ -176,6 +189,10 @@ export async function updateDealership(id, patch) {
       rentalMileage: 'rental_mileage', rentalInsurance: 'rental_insurance',
       acceptDeposit: 'accept_deposit', acceptFull: 'accept_full',
       depositPct: 'deposit_pct', depositFlat: 'deposit_flat', payoutAccount: 'payout_account',
+      reserveHoldHours: 'reserve_hold_hours', reserveRefundable: 'reserve_refundable',
+      testDrives: 'test_drives', partExchange: 'part_exchange',
+      rentalExcess: 'rental_excess', rentalFuelPolicy: 'rental_fuel_policy',
+      rentalCancelHours: 'rental_cancel_hours',
     }),
     ...(patch.modes ? { sells: patch.modes.sale, rents: patch.modes.rent } : {}),
   };
@@ -293,16 +310,20 @@ export async function listOrders(dealershipId) {
   return (data || []).map(toOrder);
 }
 
+/**
+ * Placing an order changes no availability. A car comes off the market when the
+ * dealer confirms it or money arrives — see dealership_availability() — so an
+ * enquiry cannot sell a car out from under anyone, and cancelling gives it back
+ * without a second write.
+ */
 export async function createOrder(o) {
-  // decrement_stock is a SQL function (see schema.sql) so the read-modify-write
-  // cannot race two buyers into the same last unit.
-  const { error: stockErr } = await supabase.rpc('decrement_stock', { p_vehicle_id: o.vehicleId });
-  if (stockErr) throw new Error(stockErr.message.includes('out of stock') ? 'SOLD_OUT' : stockErr.message);
-
   const { data, error } = await supabase.from('orders').insert({
     dealership_id: o.dealershipId, vehicle_id: o.vehicleId, vehicle_name: o.vehicleName,
     customer_name: o.customerName, customer_email: o.customerEmail, amount: o.amount, status: 'pending',
     customer_id: await currentUserId(), customer_phone: o.customerPhone || '',
+    test_drive_at: o.testDriveAt || null,
+    px_wanted: Boolean(o.pxWanted), px_reg: o.pxReg || '',
+    px_mileage: o.pxMileage ?? null, px_notes: o.pxNotes || '',
     currency: o.currency || 'USD', intent: o.intent || 'enquiry', note: o.note || '',
     finance_wanted: Boolean(o.financeWanted), finance_deposit: o.financeDeposit ?? null,
     finance_term: o.financeTerm ?? null, finance_monthly: o.financeMonthly ?? null,
@@ -345,6 +366,59 @@ export async function updateBookingStatus(id, status) {
   return toBooking(data);
 }
 
+
+
+// ── Availability ───────────────────────────────────────────────────────────
+// Derived, never decremented. These call security-definer functions that return
+// counts, because a shopper cannot read the orders and bookings behind them.
+
+/** How many units of each vehicle on a storefront are spoken for: { id: held }. */
+export async function dealershipAvailability(dealershipId) {
+  const { data, error } = await supabase.rpc('dealership_availability', { p_dealership: dealershipId });
+  if (error) { console.warn('dealership_availability:', error.message); return {}; }
+  return Object.fromEntries((data || []).map((r) => [r.vehicle_id, Number(r.held || 0)]));
+}
+
+/** Units of one vehicle already taken across a date range — bookings and blocks. */
+export async function rentalConflicts(vehicleId, from, to) {
+  const { data, error } = await supabase.rpc('rental_conflicts', {
+    p_vehicle: vehicleId, p_from: from, p_to: to,
+  });
+  if (error) { console.warn('rental_conflicts:', error.message); return 0; }
+  return Number(data || 0);
+}
+
+/** Days the date picker should refuse, as YYYY-MM-DD strings. */
+export async function rentalBlockedDays(vehicleId) {
+  const { data, error } = await supabase.rpc('rental_blocked_days', { p_vehicle: vehicleId });
+  if (error) { console.warn('rental_blocked_days:', error.message); return []; }
+  return (data || []).map((d) => (typeof d === 'string' ? d.slice(0, 10) : d));
+}
+
+// ── Blocked dates a dealer sets by hand (servicing, an offline hire) ───────
+const toBlock = (r) => r && ({
+  id: r.id, vehicleId: r.vehicle_id, from: r.starts_on, to: r.ends_on, reason: r.reason || '',
+});
+
+export async function listBlocks(vehicleId) {
+  const { data, error } = await supabase
+    .from('vehicle_blocks').select('*').eq('vehicle_id', vehicleId).order('starts_on');
+  if (error) fail('listBlocks')(error);
+  return (data || []).map(toBlock);
+}
+
+export async function addBlock({ vehicleId, from, to, reason }) {
+  const { data, error } = await supabase.from('vehicle_blocks')
+    .insert({ vehicle_id: vehicleId, starts_on: from, ends_on: to, reason: reason || '' })
+    .select().single();
+  if (error) fail('addBlock')(error);
+  return toBlock(data);
+}
+
+export async function removeBlock(id) {
+  const { error } = await supabase.from('vehicle_blocks').delete().eq('id', id);
+  if (error) fail('removeBlock')(error);
+}
 
 // ── Customers ──────────────────────────────────────────────────────────────
 // Shoppers sign in with a one-time code rather than a password. Nothing leaves

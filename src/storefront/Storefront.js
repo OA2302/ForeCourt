@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { getDealership, listVehicles, listSavedVehicles, saveVehicle, unsaveVehicle } from '../backend';
+import {
+  getDealership, listVehicles, listSavedVehicles, saveVehicle, unsaveVehicle, dealershipAvailability,
+} from '../backend';
 import { Link } from '../lib/router';
 import { Loading, Empty, Modal, toast } from '../components/Ui';
 import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe } from '../components/Icons';
@@ -12,17 +14,6 @@ import VehicleCard from './VehicleCard';
 import VehicleDetail from './VehicleDetail';
 import CheckoutModal from './CheckoutModal';
 
-// Saved vehicles live in the account once there is one. Before that they are
-// kept here, so tapping a heart works for someone who is only browsing — and
-// they come with them when they do sign in.
-const FAV_KEY = 'forecourt.favs.v1';
-const readLocalFavs = () => {
-  try { return JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); } catch { return []; }
-};
-const writeLocalFavs = (ids) => {
-  try { localStorage.setItem(FAV_KEY, JSON.stringify(ids)); } catch { /* private mode */ }
-};
-
 const SORTS = [
   { value: 'featured', label: 'Featured first' },
   { value: 'price-asc', label: 'Price: low to high' },
@@ -32,7 +23,10 @@ const SORTS = [
 ];
 
 export default function Storefront({ slug, session, onSession }) {
-  const isCustomer = session?.role === 'customer';
+  // One definition of signed in, shared with the checkout. Two different
+  // answers in two places is what let a dealer be offered a Sign in button
+  // while the order form already knew who they were.
+  const signedIn = Boolean(session?.userId);
   const [dealership, setDealership] = useState(null);
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,7 +36,8 @@ export default function Storefront({ slug, session, onSession }) {
   const [q, setQ] = useState('');
   const [body, setBody] = useState('');
   const [sort, setSort] = useState('featured');
-  const [favs, setFavs] = useState(() => new Set(readLocalFavs()));
+  const [favs, setFavs] = useState(() => new Set());
+  const [held, setHeld] = useState({});
   const [showFavsOnly, setShowFavsOnly] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
 
@@ -58,43 +53,38 @@ export default function Storefront({ slug, session, onSession }) {
     if (!d) { setMissing(true); setLoading(false); return; }
     setDealership(d);
     setMode(d.modes.sale ? 'sale' : 'rent');
-    setVehicles(await listVehicles(d.id));
+    const [rows, availability] = await Promise.all([
+      listVehicles(d.id),
+      dealershipAvailability(d.id),
+    ]);
+    setVehicles(rows);
+    setHeld(availability || {});
     setLoading(false);
   }, [slug]);
 
   useEffect(() => { load(); }, [load]);
 
-  // Signing in adopts whatever was hearted as a guest, then keeps the two in step.
+  // Saved cars belong to an account — nothing is kept for a browser that has
+  // no way to prove whose browser it is.
   useEffect(() => {
-    if (!isCustomer) return;
+    if (!signedIn) { setFavs(new Set()); return undefined; }
     let cancelled = false;
-    (async () => {
-      try {
-        const local = readLocalFavs();
-        const remote = await listSavedVehicles();
-        if (cancelled) return;
-        await Promise.all(
-          local.filter((id) => !remote.includes(id)).map((id) => saveVehicle(id).catch(() => {}))
-        );
-        if (local.length) writeLocalFavs([]);
-        if (!cancelled) setFavs(new Set([...remote, ...local]));
-      } catch { /* saved cars are a nicety, never a blocker */ }
-    })();
+    listSavedVehicles()
+      .then((ids) => { if (!cancelled) setFavs(new Set(ids)); })
+      .catch(() => { /* saved cars are a nicety, never a blocker */ });
     return () => { cancelled = true; };
-  }, [isCustomer]);
+  }, [signedIn]);
 
   const toggleFav = useCallback((id) => {
+    if (!signedIn) { setAuthOpen(true); return; }
     setFavs((prev) => {
       const next = new Set(prev);
       const had = next.has(id);
       if (had) next.delete(id); else next.add(id);
-
-      if (isCustomer) (had ? unsaveVehicle(id) : saveVehicle(id)).catch(() => {});
-      else writeLocalFavs([...next]);
-
+      (had ? unsaveVehicle(id) : saveVehicle(id)).catch(() => {});
       return next;
     });
-  }, [isCustomer]);
+  }, [signedIn]);
 
   // Sale and hire are separate offers on a vehicle, so a car shows up in the
   // Buy column, the Rent column, or both, exactly as the dealer set it.
@@ -133,15 +123,15 @@ export default function Storefront({ slug, session, onSession }) {
     rows = [...rows].sort(by);
 
     // Whatever the sort, anything unavailable sinks to the bottom.
-    return rows.sort((a, b) => Number(isOut(a)) - Number(isOut(b)));
-  }, [vehicles, inMode, q, body, sort, showFavsOnly, favs, mode]);
+    return rows.sort((a, b) => Number(isOut(a, held[a.id])) - Number(isOut(b, held[b.id])));
+  }, [vehicles, inMode, q, body, sort, showFavsOnly, favs, mode, held]);
 
   const priceRange = useMemo(() => {
-    const live = vehicles.filter(inMode).filter((v) => !isOut(v));
+    const live = vehicles.filter(inMode).filter((v) => !isOut(v, held[v.id]));
     if (!live.length) return null;
     const values = live.map((v) => Number(mode === 'rent' ? v.dailyRate : v.price) || 0);
     return Math.min(...values);
-  }, [vehicles, inMode, mode]);
+  }, [vehicles, inMode, mode, held]);
 
   const currency = dealership?.currency || 'USD';
 
@@ -163,8 +153,19 @@ export default function Storefront({ slug, session, onSession }) {
   const both = dealership.modes.sale && dealership.modes.rent;
   const rentOnly = !dealership.modes.sale && dealership.modes.rent;
 
+  // You cannot buy a car from yourself. Without this a dealer signed in on the
+  // same browser gets a checkout prefilled with their own email, and an order
+  // in their own dashboard.
+  const isOwner = Boolean(session?.dealershipId) && session.dealershipId === dealership.id;
+
   return (
     <div className="store">
+      {isOwner && (
+        <div className="preview-bar-top">
+          <span>Preview — this is your storefront, seen the way a customer sees it.</span>
+          <Link to="/dashboard/inventory" className="btn btn-sm">Back to your dashboard</Link>
+        </div>
+      )}
       {/* ── Nav ─────────────────────────────────────────────── */}
       <header className="store-nav">
         <div className="wrap store-nav-in">
@@ -184,8 +185,8 @@ export default function Storefront({ slug, session, onSession }) {
           {/* Stays put on a phone, where the links above are hidden — most
               people shopping for a car are holding one. */}
           <div className="store-nav-acts">
-            {isCustomer
-              ? <Link to="/account" className="btn btn-ghost btn-sm">Orders</Link>
+            {signedIn
+              ? <Link to="/account" className="btn btn-ghost btn-sm" title={session.email}>Orders</Link>
               : <button className="btn btn-ghost btn-sm" onClick={() => setAuthOpen(true)}>Sign in</button>}
 
             <button
@@ -212,7 +213,7 @@ export default function Storefront({ slug, session, onSession }) {
 
           <div className="store-hero-meta">
             <div>
-              <div className="hero-stat-n mono">{vehicles.filter((v) => !isOut(v)).length}</div>
+              <div className="hero-stat-n mono">{vehicles.filter((v) => !isOut(v, held[v.id])).length}</div>
               <div className="hero-stat-l">{rentOnly ? 'In the fleet' : 'In stock'}</div>
             </div>
             {priceRange != null && (
@@ -283,11 +284,13 @@ export default function Storefront({ slug, session, onSession }) {
                 key={v.id}
                 vehicle={v}
                 dealership={dealership}
+                held={held[v.id] || 0}
+                isOwner={isOwner}
                 mode={mode}
                 isFav={favs.has(v.id)}
                 onFav={toggleFav}
                 onOpen={setDetail}
-                onAct={setCheckout}
+                onAct={(v, action) => setCheckout({ vehicle: v, action })}
               />
             ))}
           </div>
@@ -334,7 +337,11 @@ export default function Storefront({ slug, session, onSession }) {
           <div>
             <div style={{ fontWeight: 650, color: 'var(--ink)' }}>{dealership.name}</div>
             <div style={{ marginTop: 4 }}>{dealership.address || dealership.city}</div>
-            <div>{dealership.email} · {dealership.phone}</div>
+            <div className="store-foot-contact">
+              {dealership.email && <a href={`mailto:${dealership.email}`}>Email us</a>}
+              {dealership.email && dealership.phone && <span aria-hidden="true">·</span>}
+              {dealership.phone && <a href={`tel:${dealership.phone.replace(/\s+/g, '')}`}>{dealership.phone}</a>}
+            </div>
             {dealership.hours && <div style={{ marginTop: 4 }}>{dealership.hours}</div>}
           </div>
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
@@ -347,10 +354,12 @@ export default function Storefront({ slug, session, onSession }) {
         <VehicleDetail
           vehicle={detail}
           dealership={dealership}
+          held={held[detail.id] || 0}
+          isOwner={isOwner}
           mode={mode}
           isFav={favs.has(detail.id)}
           onFav={toggleFav}
-          onAct={(v) => { setDetail(null); setCheckout(v); }}
+          onAct={(v, action) => { setDetail(null); setCheckout({ vehicle: v, action }); }}
           onClose={() => setDetail(null)}
         />
       )}
@@ -370,7 +379,8 @@ export default function Storefront({ slug, session, onSession }) {
 
       {checkout && (
         <CheckoutModal
-          vehicle={checkout}
+          vehicle={checkout.vehicle}
+          action={checkout.action}
           dealership={dealership}
           session={session}
           mode={mode}

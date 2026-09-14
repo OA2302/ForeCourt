@@ -78,7 +78,7 @@ the line a real dealer has to show. Buyers can attach a finance request to an
 order, and it arrives in the dashboard with the deposit and term they picked.
 
 **Photos.** Drag a folder of shots onto the vehicle form. They are shrunk to
-1600px in the browser, uploaded to the `photos` bucket under the dealership's
+1920px in the browser, uploaded to the `photos` bucket under the dealership's
 own folder, and reordered by dragging — the first is the cover. Pasting a URL
 still works, but it is the side door now.
 
@@ -154,11 +154,62 @@ domains. Staff keep email and password; different people, different needs.
 
 The account lives at `/account`: orders and bookings across every dealership,
 saved vehicles, and the name and phone that get filled in for them next time.
-Saved cars work before signing in too — they sit in `localStorage` and are
-adopted into the account on first sign-in.
+Saving a car asks you to sign in first — a heart kept in a browser belongs to
+nobody, and cannot follow you to your phone.
 
 Demo mode accepts any six digits, so the whole flow is testable with no
 Supabase project at all.
+
+---
+
+## Availability is derived, never decremented
+
+The original build decremented `stock` the moment an order row was written, so
+an unpaid enquiry marked a car **Sold Out** and cancelling never gave it back —
+nothing incremented the counter again. Counting was the mistake.
+
+A vehicle is unavailable now because something is *holding* it:
+
+| | A unit is held when |
+|---|---|
+| **Sale** | an order is confirmed or completed, or a deposit or full payment has landed |
+| **Hire** | a live booking overlaps the dates asked for, or the dealer blocked them by hand |
+
+Cancel the order and it is free again, with no second write to remember. The
+sums live in three security-definer functions in [schema.sql](schema.sql) —
+`dealership_availability`, `rental_conflicts` and `rental_blocked_days` — which
+return **counts only**, because shoppers cannot read other people's orders and
+should not be able to.
+
+That also gives hire proper date logic: a car booked Tuesday to Friday is free
+again on Saturday, two people cannot take the same week, and a dealer can block
+dates for servicing from the vehicle form. Shoppers see **Reserved** rather than
+Sold out when someone got there first — deals fall through, and that customer is
+worth an enquiry.
+
+---
+
+## How a car actually gets sold
+
+Nobody card-pays ₦385m on a website. A used-car sale runs on a small refundable
+**holding deposit** that takes the car off the market for a day or two, then
+finance or a bank transfer for the balance, settled in person — and finance is
+the majority of sales, where the dealer is not the lender but the introducer. So
+the storefront offers what a forecourt offers:
+
+- **Enquire** — always available, changes nothing.
+- **Book a test drive** — a time the buyer picks and the dealer confirms.
+- **Reserve · ₦X** — the deposit, with how long it holds the car and whether it
+  is refundable written on the button.
+- **Apply for finance** — a decision in principle, not a charge.
+- **Buy outright** — only where a dealer has deliberately switched it on.
+
+Part exchange is asked for the way every dealer asks: a tick, a registration and
+a mileage, attached to the enquiry.
+
+Hire is different and does take money up front, so it keeps deposit and
+pay-in-full, and shows the things renters actually ask about first — excess,
+fuel policy, mileage allowance, minimum age and the free-cancellation window.
 
 ---
 

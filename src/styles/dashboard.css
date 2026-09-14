@@ -352,3 +352,38 @@
   display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-weight:550;
 }
 .link-quiet svg{width:12px;height:12px}
+
+
+/* The sidebar's own scrim. The storefront's sits at 150, above .side's 120,
+   which is what left the mobile menu greyed out and unclickable. */
+.side-scrim{
+  position:fixed;inset:0;z-index:115;
+  background:rgba(21,23,28,0.4);backdrop-filter:blur(3px);
+  animation:fade .18s ease;
+}
+
+
+/* ── Blocked dates ───────────────────────────────────────────── */
+.blocks{margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
+.block-list{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.block-row{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:9px 11px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface-2);font-size:13px;
+}
+.block-when{font-weight:620;white-space:nowrap}
+.block-why{color:var(--muted);min-width:0;flex:1}
+.block-row .mini{margin-left:auto}
+.block-add{display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:8px;align-items:center}
+@media(max-width:700px){ .block-add{grid-template-columns:1fr 1fr} .block-add .btn{grid-column:1/-1} }
+
+.row-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+.row-tags .pill{font-size:10.5px;padding:2px 7px}
+
+.crash-detail{
+  margin-top:14px;padding:11px 13px;border-radius:var(--r-sm);text-align:left;
+  background:var(--surface-2);border:1px solid var(--border);
+  font-family:var(--mono,ui-monospace,monospace);font-size:12px;line-height:1.5;
+  color:var(--ink-2);white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto;
+}
+.auth-tick.bad{font-size:26px;font-weight:800}

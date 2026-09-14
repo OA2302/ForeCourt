@@ -135,3 +135,23 @@ export function payOptions(dealership = {}) {
     full: Boolean(dealership.acceptFull),
   };
 }
+
+/**
+ * What a buyer can actually do with a car for sale.
+ *
+ * This is the shape of a real forecourt, not a shop checkout: almost nobody
+ * card-pays the price of a car online. They book a test drive, put a refundable
+ * deposit down to hold it, or apply for finance — and settle the balance with
+ * the dealer. Paying outright online exists, but only where a dealer has
+ * deliberately turned it on.
+ */
+export function saleActions(dealership = {}, vehicle = {}) {
+  return {
+    enquiry: true,
+    testDrive: dealership.testDrives !== false,
+    reserve: Boolean(dealership.acceptDeposit),
+    finance: Boolean(dealership.financeEnabled && vehicle.financeAvailable && Number(vehicle.price) > 0),
+    partExchange: dealership.partExchange !== false,
+    full: Boolean(dealership.acceptFull),
+  };
+}

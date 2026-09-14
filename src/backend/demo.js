@@ -22,6 +22,7 @@ function fresh() {
     payments: [],
     profiles: {},
     saved: [],
+    blocks: [],
   };
 }
 
@@ -42,6 +43,7 @@ function db() {
   if (!Array.isArray(cache.payments)) cache.payments = [];
   if (!cache.profiles) cache.profiles = {};
   if (!Array.isArray(cache.saved)) cache.saved = [];
+  if (!Array.isArray(cache.blocks)) cache.blocks = [];
   return cache;
 }
 
@@ -166,14 +168,16 @@ export async function listOrders(dealershipId) {
   return clone(rows).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
+/**
+ * Placing an order changes no availability — the dealer confirming it, or money
+ * arriving, is what holds a car. See heldFor() below.
+ */
 export async function createOrder(data) {
   await delay(400);
   const d = db();
   const vehicle = d.vehicles.find((v) => v.id === data.vehicleId);
   if (!vehicle) throw new Error('Vehicle not found');
-  if (Number(vehicle.stock) <= 0) throw new Error('SOLD_OUT');
 
-  vehicle.stock = Math.max(0, Number(vehicle.stock) - 1);
   const order = {
     id: uid('o'), status: 'pending', createdAt: new Date().toISOString(),
     customerId: getSession()?.userId || null, ...data,
@@ -206,7 +210,10 @@ export async function createBooking(data) {
   const d = db();
   const vehicle = d.vehicles.find((v) => v.id === data.vehicleId);
   if (!vehicle) throw new Error('Vehicle not found');
-  if (Number(vehicle.stock) <= 0) throw new Error('UNAVAILABLE');
+
+  // Someone may have taken these dates while the form was open.
+  const taken = await rentalConflicts(data.vehicleId, data.from, data.to);
+  if (taken >= Math.max(0, Number(vehicle.stock || 0))) throw new Error('UNAVAILABLE');
 
   const booking = {
     id: uid('b'), status: 'pending', createdAt: new Date().toISOString(),
@@ -284,6 +291,89 @@ export async function signOut() {
   return setSession(null);
 }
 
+
+
+// ── Availability ───────────────────────────────────────────────────────────
+// Mirrors dealership_availability() and rental_conflicts() in schema.sql, so
+// demo mode and Supabase agree on when a car is spoken for.
+const isoDay = (d) => d.toISOString().slice(0, 10);
+const plusDays = (iso, n) => {
+  const d = new Date(iso);
+  d.setDate(d.getDate() + n);
+  return isoDay(d);
+};
+
+/** Units of a vehicle held by a confirmed or paid-for order. */
+const heldFor = (vehicleId) => db().orders.filter((o) => (
+  o.vehicleId === vehicleId
+  && o.status !== 'cancelled'
+  && (['confirmed', 'completed'].includes(o.status)
+      || ['deposit_paid', 'paid'].includes(o.paymentStatus))
+)).length;
+
+export async function dealershipAvailability(dealershipId) {
+  await delay(60);
+  return Object.fromEntries(
+    db().vehicles
+      .filter((v) => v.dealershipId === dealershipId)
+      .map((v) => [v.id, heldFor(v.id)])
+  );
+}
+
+export async function rentalConflicts(vehicleId, from, to) {
+  const d = db();
+  const booked = d.bookings.filter((b) => (
+    b.vehicleId === vehicleId
+    && !['cancelled', 'returned'].includes(b.status)
+    && (['confirmed', 'active'].includes(b.status)
+        || ['deposit_paid', 'paid'].includes(b.paymentStatus))
+    && b.from < to && b.to > from        // half-open: returned on the 5th, out again on the 5th
+  )).length;
+
+  const blocked = d.blocks.filter((k) => (
+    k.vehicleId === vehicleId && k.from <= to && k.to >= from
+  )).length;
+
+  return booked + blocked;
+}
+
+export async function rentalBlockedDays(vehicleId) {
+  const v = db().vehicles.find((x) => x.id === vehicleId);
+  const units = Math.max(0, Number(v?.stock || 0));
+  const start = isoDay(new Date());
+  const days = [];
+
+  for (let i = 0; i < 120; i += 1) {
+    const day = plusDays(start, i);
+    // eslint-disable-next-line no-await-in-loop
+    if (units === 0 || (await rentalConflicts(vehicleId, day, plusDays(day, 1))) >= units) {
+      days.push(day);
+    }
+  }
+  return days;
+}
+
+// ── Blocked dates a dealer sets by hand ────────────────────────────────────
+export async function listBlocks(vehicleId) {
+  await delay(60);
+  return clone(db().blocks.filter((k) => k.vehicleId === vehicleId))
+    .sort((a, b) => a.from.localeCompare(b.from));
+}
+
+export async function addBlock({ vehicleId, from, to, reason }) {
+  await delay(140);
+  const block = { id: uid('blk'), vehicleId, from, to, reason: reason || '' };
+  db().blocks.push(block);
+  save();
+  return clone(block);
+}
+
+export async function removeBlock(id) {
+  await delay(120);
+  const d = db();
+  d.blocks = d.blocks.filter((k) => k.id !== id);
+  save();
+}
 
 // ── Customers ──────────────────────────────────────────────────────────────
 // No email to send, so any six digits will do. The shape of the flow is the

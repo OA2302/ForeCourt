@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRoute, navigate, Link } from './lib/router';
 import { loadSession, signOut } from './backend';
 import { ToastHost, Loading, Empty } from './components/Ui';
+import ErrorBoundary from './components/ErrorBoundary';
 import Landing from './marketing/Landing';
 import SignupModal from './marketing/SignupModal';
 import Storefront from './storefront/Storefront';
@@ -140,11 +141,11 @@ export default function App() {
   };
 
   return (
-    <>
+    <ErrorBoundary>
       {page()}
       {opening && <SignupModal session={session} onClose={() => setOpening(false)} />}
       <ToastHost />
-    </>
+    </ErrorBoundary>
   );
 }
 

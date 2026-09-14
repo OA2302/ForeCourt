@@ -33,6 +33,18 @@ export const listBookings      = (...a) => api.listBookings(...a);
 export const createBooking     = (...a) => api.createBooking(...a);
 export const updateBookingStatus = (...a) => api.updateBookingStatus(...a);
 
+/**
+ * Availability is derived from what holds a vehicle — a confirmed or paid order,
+ * a live booking, or dates the dealer blocked — never from a counter that some
+ * other write has to remember to put back.
+ */
+export const dealershipAvailability = (...a) => api.dealershipAvailability(...a);
+export const rentalConflicts   = (...a) => api.rentalConflicts(...a);
+export const rentalBlockedDays = (...a) => api.rentalBlockedDays(...a);
+export const listBlocks        = (...a) => api.listBlocks(...a);
+export const addBlock          = (...a) => api.addBlock(...a);
+export const removeBlock       = (...a) => api.removeBlock(...a);
+
 /** Image uploads: real buckets with Supabase, inline data URLs in demo. */
 export const uploadLogo        = (...a) => api.uploadLogo(...a);
 export const removeLogo        = (...a) => api.removeLogo(...a);

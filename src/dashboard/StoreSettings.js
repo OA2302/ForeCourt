@@ -402,6 +402,43 @@ export default function StoreSettings({ dealership, reload }) {
               </div>
             )}
 
+            <div className="fgrid" style={{ marginTop: 14 }}>
+              <div className="field">
+                <label className="label">A reservation holds a car for</label>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input className="input" type="number" style={{ maxWidth: 100 }}
+                    value={form.reserveHoldHours ?? ''} disabled={saving}
+                    onChange={(e) => set('reserveHoldHours', e.target.value === '' ? '' : Number(e.target.value))} />
+                  <span style={{ fontSize: 13, color: 'var(--muted)' }}>hours</span>
+                </div>
+                <span className="hint">Shown on the Reserve button and in the confirmation.</span>
+              </div>
+
+              <div className="field" style={{ gap: 10 }}>
+                <label className="check">
+                  <input type="checkbox" checked={form.reserveRefundable !== false} disabled={saving}
+                    onChange={(e) => set('reserveRefundable', e.target.checked)} />
+                  <span><strong>Deposits are refundable</strong><br />
+                    <span className="hint">Say so plainly — it is the difference between an enquiry and a sale.</span></span>
+                </label>
+              </div>
+
+              <div className="field full" style={{ gap: 10 }}>
+                <label className="check">
+                  <input type="checkbox" checked={form.testDrives !== false} disabled={saving}
+                    onChange={(e) => set('testDrives', e.target.checked)} />
+                  <span><strong>Offer test drives</strong><br />
+                    <span className="hint">Buyers pick a time; you confirm it or offer the nearest slot.</span></span>
+                </label>
+                <label className="check">
+                  <input type="checkbox" checked={form.partExchange !== false} disabled={saving}
+                    onChange={(e) => set('partExchange', e.target.checked)} />
+                  <span><strong>Take part exchanges</strong><br />
+                    <span className="hint">The enquiry form asks for their registration and mileage.</span></span>
+                </label>
+              </div>
+            </div>
+
             <div className="field full" style={{ marginTop: 14 }}>
               <label className="label">What every car comes with</label>
               <textarea className="input" value={form.saleTerms || ''} disabled={saving}
@@ -446,6 +483,31 @@ export default function StoreSettings({ dealership, reload }) {
                   onChange={(e) => set('rentalMileage', e.target.value === '' ? null : Number(e.target.value))}
                   placeholder="200" />
               </div>
+              <div className="field">
+                <label className="label">Insurance excess ({sym})</label>
+                <input className="input" type="number" value={form.rentalExcess ?? ''} disabled={saving}
+                  onChange={(e) => set('rentalExcess', e.target.value === '' ? null : Number(e.target.value))}
+                  placeholder="1000" />
+                <span className="hint">What they are liable for if it comes back damaged.</span>
+              </div>
+
+              <div className="field">
+                <label className="label">Free cancellation up to</label>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input className="input" type="number" style={{ maxWidth: 100 }}
+                    value={form.rentalCancelHours ?? ''} disabled={saving}
+                    onChange={(e) => set('rentalCancelHours', e.target.value === '' ? '' : Number(e.target.value))} />
+                  <span style={{ fontSize: 13, color: 'var(--muted)' }}>hours before</span>
+                </div>
+              </div>
+
+              <div className="field full">
+                <label className="label">Fuel policy</label>
+                <input className="input" value={form.rentalFuelPolicy || ''} disabled={saving}
+                  onChange={(e) => set('rentalFuelPolicy', e.target.value)}
+                  placeholder="Return it with the same fuel or charge you left with." />
+              </div>
+
               <div className="field full">
                 <label className="check">
                   <input type="checkbox" checked={Boolean(form.rentalInsurance)} disabled={saving}

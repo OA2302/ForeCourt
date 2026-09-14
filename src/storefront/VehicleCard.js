@@ -2,18 +2,21 @@ import { IHeart, IGauge, IGear, IUsers, IFuel } from '../components/Icons';
 import Availability, { isOut } from '../components/Availability';
 import { miles } from '../lib/format';
 import { moneyIn } from '../lib/money';
-import { financeQuote } from '../lib/pricing';
+import { financeQuote, depositDue, saleActions } from '../lib/pricing';
 
-export default function VehicleCard({ vehicle, dealership, mode, isFav, onFav, onOpen, onAct }) {
-  const out = isOut(vehicle);
+export default function VehicleCard({
+  vehicle, dealership, mode, held = 0, isOwner, isFav, onFav, onOpen, onAct,
+}) {
+  const out = isOut(vehicle, held);
   const rent = mode === 'rent';
   const shot = vehicle.images?.[0];
   const money = moneyIn(dealership?.currency);
+  const can = saleActions(dealership, vehicle);
 
   const reduced = !rent && vehicle.wasPrice > 0 && vehicle.wasPrice > vehicle.price;
 
   // The monthly figure is what buyers actually compare, so it goes on the card.
-  const monthly = !rent && dealership?.financeEnabled && vehicle.financeAvailable && vehicle.price > 0
+  const monthly = !rent && can.finance
     ? financeQuote({
       price: vehicle.price,
       deposit: Math.round((vehicle.price * (dealership.financeDepositPct || 10)) / 100),
@@ -21,6 +24,10 @@ export default function VehicleCard({ vehicle, dealership, mode, isFav, onFav, o
       months: dealership.financeTerms?.[2] || 48,
     }).monthly
     : null;
+
+  // Sale: reserving is the real first step, not "buy". Hire: pick dates.
+  const actionLabel = rent ? 'Check dates' : can.reserve ? 'Reserve' : 'Enquire';
+  const outLabel = rent ? 'Booked' : vehicle.stock > 0 ? 'Reserved' : 'Sold';
 
   return (
     <article className={`v-card${out ? ' out' : ''}`}>
@@ -69,25 +76,27 @@ export default function VehicleCard({ vehicle, dealership, mode, isFav, onFav, o
         </div>
 
         <div className="v-pillrow">
-          <Availability vehicle={vehicle} mode={mode} />
+          <Availability vehicle={vehicle} mode={mode} held={held} />
           {rent && vehicle.weeklyRate > 0 && (
             <span className="pill pill-grey">{money(vehicle.weeklyRate)} a week</span>
           )}
           {!rent && monthly != null && (
             <span className="pill pill-grey">{money(monthly)}/mo finance</span>
           )}
-          {!rent && vehicle.forRent && <span className="pill pill-grey">Also for hire</span>}
-          {rent && vehicle.forSale && <span className="pill pill-grey">Also for sale</span>}
+          {!rent && can.reserve && !out && (
+            <span className="pill pill-grey">{money(depositDue(dealership, vehicle.price))} holds it</span>
+          )}
         </div>
 
         <div className="v-foot">
           <button className="btn btn-ghost btn-sm grow" onClick={() => onOpen(vehicle)}>Details</button>
           <button
             className="btn btn-primary btn-sm grow"
-            onClick={() => onAct(vehicle)}
-            disabled={out}
+            onClick={() => onAct(vehicle, rent ? 'rent' : can.reserve ? 'reserve' : 'enquiry')}
+            disabled={out || isOwner}
+            title={isOwner ? 'This is your own listing' : undefined}
           >
-            {out ? (rent ? 'Booked' : 'Sold') : rent ? 'Reserve' : 'Buy now'}
+            {isOwner ? 'Your listing' : out ? outLabel : actionLabel}
           </button>
         </div>
       </div>

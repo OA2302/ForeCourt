@@ -82,6 +82,10 @@ export const DEALERSHIPS = [
     acceptDeposit: true,
     acceptFull: false,
     depositPct: 5,
+    reserveHoldHours: 48,
+    reserveRefundable: true,
+    testDrives: true,
+    partExchange: true,
   },
   {
     id: 'dl_verde',
@@ -115,6 +119,11 @@ export const DEALERSHIPS = [
     acceptDeposit: true,
     acceptFull: true,
     depositPct: 20,
+    rentalExcess: 900,
+    rentalFuelPolicy: 'Bring it back with any charge you like — we never bill for electricity.',
+    rentalCancelHours: 24,
+    testDrives: false,
+    partExchange: false,
   },
   {
     id: 'dl_apex',
@@ -153,6 +162,13 @@ export const DEALERSHIPS = [
     acceptDeposit: true,
     acceptFull: true,
     depositPct: 10,
+    reserveHoldHours: 72,
+    reserveRefundable: true,
+    testDrives: true,
+    partExchange: true,
+    rentalExcess: 5000,
+    rentalFuelPolicy: 'Full to full. It leaves brimmed and we ask for the same back.',
+    rentalCancelHours: 48,
   },
 ];
 

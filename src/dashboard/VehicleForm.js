@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Spinner, toast } from '../components/Ui';
 import { ITag, IKey, ICheck } from '../components/Icons';
 import PhotoUploader from '../components/PhotoUploader';
+import BlockedDates from './BlockedDates';
 import { uploadPhoto } from '../backend';
 import { money, symbolFor } from '../lib/money';
 import { rentalQuote, financeQuote } from '../lib/pricing';
@@ -141,10 +142,12 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
   };
 
   const stock = Number(form.stock);
+  const rentOnly = form.forRent && !form.forSale;
   const stockHint = form.stock === '' ? 'How many you hold. Shoppers never see this number.'
     : stock > 0
-      ? `${stock} in stock — shoppers see "${form.highDemand ? (form.forRent && !form.forSale ? 'Books up fast' : 'Selling fast') : 'Available'}"`
-      : `Shoppers see "${form.forRent && !form.forSale ? 'Fully booked' : 'Sold out'}"`;
+      ? `${stock} held. A car leaves the storefront when you confirm an order for it${
+        form.forRent ? ', or for the dates a booking covers' : ''} — not when someone enquires.`
+      : `Shoppers see "${rentOnly ? 'Not in the fleet' : 'Sold out'}"`;
 
   // Live previews, so the dealer sees the same sums the customer will.
   const weekQuote = form.forRent && form.dailyRate
@@ -435,6 +438,8 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
               </label>
             </div>
           </div>
+
+          {initial?.id && <BlockedDates vehicleId={initial.id} />}
 
           {weekQuote && (
             <div className="quote-strip">

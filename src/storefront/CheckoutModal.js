@@ -4,8 +4,10 @@ import PaymentSheet from '../components/PaymentSheet';
 import { ICheck, ITag, IKey, ICard } from '../components/Icons';
 import { daysBetween, today, addDays } from '../lib/format';
 import { moneyIn } from '../lib/money';
-import { rentalQuote, financeQuote, depositDue, payOptions } from '../lib/pricing';
-import { createOrder, createBooking, startPayment, paymentsMode, getCustomerProfile } from '../backend';
+import { rentalQuote, financeQuote, depositDue, payOptions, saleActions } from '../lib/pricing';
+import {
+  createOrder, createBooking, startPayment, paymentsMode, getCustomerProfile, rentalConflicts,
+} from '../backend';
 import CustomerAuth from '../customer/CustomerAuth';
 
 /**
@@ -15,8 +17,11 @@ import CustomerAuth from '../customer/CustomerAuth';
  * send an enquiry, put a deposit down, or pay the lot — from whichever of those
  * the dealership has switched on.
  */
-export default function CheckoutModal({ vehicle, dealership, mode, session, onClose, onDone }) {
+export default function CheckoutModal({
+  vehicle, dealership, mode, session, action = 'enquiry', onClose, onDone,
+}) {
   const rent = mode === 'rent';
+  const can = saleActions(dealership, vehicle);
   // Anyone with an account can place an order against themselves — a dealer
   // buying from another dealership is a customer like any other.
   const signedIn = Boolean(session?.userId);
@@ -38,11 +43,22 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
   const [to, setTo] = useState(addDays(today(), 3));
   const [errors, setErrors] = useState({});
 
-  const [wantsFinance, setWantsFinance] = useState(false);
+  const [wantsFinance, setWantsFinance] = useState(action === 'finance');
   const [finDeposit, setFinDeposit] = useState(Math.round((vehicle.price || 0) * ((dealership.financeDepositPct || 10) / 100)));
   const [finMonths, setFinMonths] = useState(dealership.financeTerms?.[2] || 48);
 
-  const [intent, setIntent] = useState('enquiry');
+  // Which button they pressed decides what this form opens as.
+  const [intent, setIntent] = useState(
+    action === 'reserve' ? 'deposit' : action === 'full' ? 'full' : 'enquiry'
+  );
+  const testDrive = action === 'test_drive';
+  const [driveAt, setDriveAt] = useState(`${addDays(today(), 1)}T10:00`);
+
+  const [px, setPx] = useState(false);
+  const [pxReg, setPxReg] = useState('');
+  const [pxMileage, setPxMileage] = useState('');
+
+  const [taken, setTaken] = useState(0);
 
   useEffect(() => { paymentsMode().then((m) => setProvider(m.provider)).catch(() => {}); }, []);
 
@@ -56,6 +72,20 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
     }).catch(() => {});
   }, [signedIn]);
 
+  // Someone else's booking may cover these dates. Ask the server, because a
+  // shopper cannot read other people's bookings and should not be able to.
+  useEffect(() => {
+    if (!rent || !from || !to) return undefined;
+    let cancelled = false;
+    rentalConflicts(vehicle.id, from, to)
+      .then((n) => { if (!cancelled) setTaken(Number(n) || 0); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [rent, vehicle.id, from, to]);
+
+  const fleet = Math.max(0, Number(vehicle.stock || 0));
+  const datesFree = !rent || taken < fleet;
+
   const days = daysBetween(from, to);
   const quote = rent ? rentalQuote(vehicle, days, dealership) : null;
   const total = rent ? quote.subtotal : Number(vehicle.price || 0);
@@ -66,6 +96,7 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
     ? financeQuote({ price: vehicle.price, deposit: finDeposit, apr: dealership.financeApr, months: finMonths })
     : null;
 
+  const takesPayment = intent === 'deposit' || intent === 'full';
   const dueNow = intent === 'full' ? (rent ? quote.dueNow : total) : intent === 'deposit' ? deposit : 0;
 
   const validate = () => {
@@ -76,6 +107,7 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
       if (!from || !to) e.dates = 'Pick both dates';
       else if (new Date(to) <= new Date(from)) e.dates = 'Return date must be after pick-up';
       else if (days < quote.terms.minDays) e.dates = `${dealership.name} hires this one for ${quote.terms.minDays} days or more`;
+      else if (!datesFree) e.dates = 'Those dates are taken — try another pick-up or return day';
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -103,7 +135,7 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
         customerEmail: email.trim(),
         customerPhone: phone.trim(),
         currency: dealership.currency || 'USD',
-        intent,
+        intent: testDrive ? 'test_drive' : intent,
         note: note.trim(),
       };
 
@@ -115,6 +147,8 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
         })
         : await createOrder({
           ...shared, amount: total,
+          testDriveAt: testDrive ? new Date(driveAt).toISOString() : null,
+          pxWanted: px, pxReg: pxReg.trim(), pxMileage: pxMileage === '' ? null : Number(pxMileage),
           financeWanted: Boolean(finance),
           financeDeposit: finance?.deposit ?? null,
           financeTerm: finance?.months ?? null,
@@ -124,7 +158,7 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
       setPlaced(row);
       onDone?.();
 
-      if (intent === 'enquiry') { setStep('done'); return; }
+      if (!takesPayment) { setStep('done'); return; }
 
       const opened = await startPayment({
         kind: rent ? 'booking' : 'order',
@@ -216,11 +250,16 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
             <ICheck width={26} height={26} />
           </div>
           <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: '-0.02em' }}>
-            {rent ? `${vehicle.name} is reserved` : `${vehicle.name} is yours`}
+            {rent ? `${vehicle.name} is requested`
+              : testDrive ? 'Test drive requested'
+              : settled ? `${vehicle.name} is reserved for you`
+              : `Your enquiry is with ${dealership.name}`}
           </div>
           <p style={{ fontSize: 13.5, color: 'var(--muted)', marginTop: 8, lineHeight: 1.6 }}>
             {dealership.name} will confirm by email at <strong style={{ color: 'var(--ink-2)' }}>{email}</strong>.
-            {rent && ` Pick-up ${from}, return ${to}.`}
+            {rent && ` Pick-up ${from}, return ${to} — they confirm the dates before anything is charged.`}
+            {testDrive && ` You asked for ${new Date(driveAt).toLocaleString()}.`}
+            {px && ' They will value your part exchange and come back with a figure.'}
             {paid
               ? ` We have taken ${money(settled.amount)}${intent === 'deposit' ? ' as a deposit' : ''}.`
               : intent !== 'enquiry' ? ' Nothing has been charged — they will send you a payment link.' : ''}
@@ -237,16 +276,34 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
   // ── Form ────────────────────────────────────────────────
   const payLabel = !signedIn
     ? 'Continue'
-    : intent === 'enquiry'
-      ? (rent ? `Request ${days} day${days !== 1 ? 's' : ''}` : 'Send enquiry')
-      : `Continue · ${money(dueNow)}`;
+    : testDrive
+      ? 'Book the test drive'
+      : intent === 'enquiry'
+        ? (rent ? `Request ${days} day${days !== 1 ? 's' : ''}` : 'Send enquiry')
+        : `Continue · ${money(dueNow)}`;
+
+  const hold = `${money(deposit)}${dealership.reserveRefundable === false ? '' : ' refundable'} `
+    + `holds it for ${dealership.reserveHoldHours || 48} hours`;
+
+  const title = rent ? `Hire the ${vehicle.name}`
+    : testDrive ? 'Book a test drive'
+    : action === 'finance' ? 'Apply for finance'
+    : intent === 'deposit' ? `Reserve the ${vehicle.name}`
+    : intent === 'full' ? `Buy the ${vehicle.name}`
+    : `Ask about the ${vehicle.name}`;
+
+  const subtitle = rent
+    ? `${dealership.name} confirms your dates before anything is charged.`
+    : testDrive ? `${dealership.name} will confirm the time by email.`
+    : action === 'finance' ? 'No credit check yet — this is a decision in principle.'
+    : intent === 'deposit' ? hold.charAt(0).toUpperCase() + hold.slice(1) + '. The balance is arranged with the dealership.'
+    : intent === 'full' ? `Paying ${dealership.name} in full.`
+    : `${dealership.name} will get back to you about this one.`;
 
   return (
     <Modal
-      title={rent ? `Reserve the ${vehicle.name}` : `Buy the ${vehicle.name}`}
-      subtitle={rent
-        ? `${dealership.name} confirms availability before anything is charged.`
-        : `Talk to ${dealership.name}, or secure it now.`}
+      title={title}
+      subtitle={subtitle}
       onClose={onClose}
       footer={
         <>
@@ -278,8 +335,18 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
             placeholder="+234 801 234 5678" disabled={saving} />
         </Field>
 
+        {testDrive && (
+          <Field
+            label="When would suit you?"
+            hint="Pick a time and the dealership will confirm it, or offer the nearest slot."
+          >
+            <input className="input" type="datetime-local" value={driveAt} min={`${today()}T07:00`}
+              onChange={(e) => setDriveAt(e.target.value)} disabled={saving} />
+          </Field>
+        )}
+
         {rent && (
-          <Field label="Rental dates" error={errors.dates}
+          <Field label="Pick-up and drop-off" error={errors.dates}
             hint={`${quote.terms.minDays} day minimum · drivers ${quote.terms.minAge} and over`}>
             <div className="rent-dates">
               <input className="input" type="date" value={from} min={today()}
@@ -287,6 +354,9 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
               <input className="input" type="date" value={to} min={addDays(from, 1)}
                 onChange={(e) => setTo(e.target.value)} disabled={saving} aria-label="Return date" />
             </div>
+            {rent && !datesFree && (
+              <span className="err">Taken for those dates — try a different pick-up or return day.</span>
+            )}
           </Field>
         )}
 
@@ -369,7 +439,7 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
         )}
 
         {/* ── How far to go now ────────────────────────── */}
-        {(options.deposit || options.full) && (
+        {!testDrive && (options.deposit || options.full) && (
           <div className="field">
             <label className="label">How would you like to do this?</label>
             <div className="intent-picks">
@@ -381,8 +451,8 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
               {options.deposit && deposit > 0 && (
                 <IntentPick
                   on={intent === 'deposit'} onPick={() => setIntent('deposit')} icon={<ICard />}
-                  title={`Pay a ${money(deposit)} deposit`}
-                  note={rent ? 'Holds the car for your dates.' : 'Takes it off sale while you arrange the rest.'}
+                  title={rent ? `Pay a ${money(deposit)} deposit` : `Reserve · ${money(deposit)}`}
+                  note={rent ? 'Holds the car for your dates.' : hold.charAt(0).toUpperCase() + hold.slice(1) + '.'}
                 />
               )}
               {options.full && (
@@ -396,7 +466,30 @@ export default function CheckoutModal({ vehicle, dealership, mode, session, onCl
           </div>
         )}
 
-        <Field label="Anything we should know?" hint="Part exchange, collection date, questions — optional.">
+        {!rent && can.partExchange && (
+          <div className="field">
+            <label className="check">
+              <input type="checkbox" checked={px} onChange={(e) => setPx(e.target.checked)} disabled={saving} />
+              <span>
+                <strong>I have a car to part exchange</strong><br />
+                <span className="hint">{dealership.name} will value it and take it off the price.</span>
+              </span>
+            </label>
+
+            {px && (
+              <div className="rent-dates" style={{ marginTop: 10 }}>
+                <input className="input mono" value={pxReg} placeholder="Registration"
+                  onChange={(e) => setPxReg(e.target.value.toUpperCase())} disabled={saving}
+                  aria-label="Registration of the car you are part exchanging" />
+                <input className="input" type="number" value={pxMileage} placeholder="Mileage"
+                  onChange={(e) => setPxMileage(e.target.value)} disabled={saving}
+                  aria-label="Mileage of the car you are part exchanging" />
+              </div>
+            )}
+          </div>
+        )}
+
+        <Field label="Anything we should know?" hint="Collection date, questions, anything else — optional.">
           <textarea className="input" value={note} onChange={(e) => setNote(e.target.value)}
             placeholder="I have a 2016 Focus to part exchange…" disabled={saving} style={{ minHeight: 60 }} />
         </Field>

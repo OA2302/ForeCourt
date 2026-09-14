@@ -57,7 +57,7 @@ export const prepareLogo = (file) =>
 
 /** A vehicle photo: wide, detailed, but never more than a phone can load fast. */
 export const preparePhoto = (file) =>
-  shrink(file, { max: 1600, limit: 6 * 1024 * 1024, quality: 0.86, keepAlpha: false });
+  shrink(file, { max: 1920, limit: 6 * 1024 * 1024, quality: 0.92, keepAlpha: false });
 
 /**
  * Demo mode has no bucket, so photos are inlined as data URLs in localStorage —

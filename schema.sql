@@ -76,7 +76,17 @@ alter table public.dealerships
   -- Subscription state for their own plan.
   add column if not exists plan_status     text not null default 'active',
   add column if not exists plan_renews_at  timestamptz,
-  add column if not exists plan_reference  text;
+  add column if not exists plan_reference  text,
+  -- A reservation is a promise with a clock on it, so say how long and whether
+  -- the money comes back. Both appear on the button and in the confirmation.
+  add column if not exists reserve_hold_hours int     not null default 48,
+  add column if not exists reserve_refundable boolean not null default true,
+  add column if not exists test_drives        boolean not null default true,
+  add column if not exists part_exchange      boolean not null default true,
+  -- The hire terms renters always ask about before they book.
+  add column if not exists rental_excess      numeric,
+  add column if not exists rental_fuel_policy text default 'Return it with the same fuel or charge you left with.',
+  add column if not exists rental_cancel_hours int    not null default 24;
 
 -- Who may operate which dealership. Platform staff hold a row with a null
 -- dealership_id — they are not tied to one tenant, they oversee all of them.
@@ -179,7 +189,15 @@ alter table public.orders
   add column if not exists finance_deposit  numeric,
   add column if not exists finance_term     int,
   add column if not exists finance_monthly  numeric,
-  add column if not exists note             text default '';
+  add column if not exists note             text default '',
+  -- The two things every dealer asks that this did not: when do you want to
+  -- drive it, and what are you trading in. `intent` gains 'test_drive'
+  -- alongside enquiry, deposit and full.
+  add column if not exists test_drive_at    timestamptz,
+  add column if not exists px_wanted        boolean not null default false,
+  add column if not exists px_reg           text default '',
+  add column if not exists px_mileage       int,
+  add column if not exists px_notes         text default '';
 
 -- ── Rentals ───────────────────────────────────────────────────────────────
 create table if not exists public.bookings (
@@ -211,6 +229,94 @@ alter table public.bookings
   add column if not exists deposit_due      numeric,
   add column if not exists breakdown        jsonb,
   add column if not exists note             text default '';
+
+-- ── Availability ──────────────────────────────────────────────────────────
+-- A vehicle is unavailable because something is holding it, never because a
+-- counter was decremented. Cancel the thing holding it and it is free again,
+-- with no second write to get wrong — which is exactly what went wrong when an
+-- unpaid enquiry marked a car sold out and cancelling never gave it back.
+--
+-- Shoppers cannot read orders or bookings, and must not be able to. So these
+-- run as security definer and return counts, never a row belonging to someone.
+create table if not exists public.vehicle_blocks (
+  id         uuid primary key default gen_random_uuid(),
+  vehicle_id uuid not null references public.vehicles(id) on delete cascade,
+  starts_on  date not null,
+  ends_on    date not null,
+  reason     text default '',
+  created_at timestamptz not null default now(),
+  constraint sane_block check (ends_on >= starts_on)
+);
+create index if not exists blocks_by_vehicle on public.vehicle_blocks (vehicle_id, starts_on);
+
+-- How many units of each vehicle on a storefront are spoken for. A sale holds a
+-- unit once the dealer confirms it or money has actually arrived.
+create or replace function public.dealership_availability(p_dealership uuid)
+returns table (vehicle_id uuid, held int)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select v.id,
+         (select count(*)::int
+            from public.orders o
+           where o.vehicle_id = v.id
+             and o.status <> 'cancelled'
+             and (o.status in ('confirmed', 'completed')
+                  or o.payment_status in ('deposit_paid', 'paid')))
+    from public.vehicles v
+   where v.dealership_id = p_dealership;
+$$;
+
+-- Units of one vehicle already taken across a date range: live bookings, plus
+-- anything the dealer has blocked out by hand for servicing or an offline hire.
+-- Bookings overlap on a half-open range, so a car returned on the 5th can go
+-- out again on the 5th.
+create or replace function public.rental_conflicts(p_vehicle uuid, p_from date, p_to date)
+returns int
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select (
+    select count(*)::int
+      from public.bookings b
+     where b.vehicle_id = p_vehicle
+       and b.status not in ('cancelled', 'returned')
+       and (b.status in ('confirmed', 'active')
+            or b.payment_status in ('deposit_paid', 'paid'))
+       and b.starts_on < p_to
+       and b.ends_on   > p_from
+  ) + (
+    select count(*)::int
+      from public.vehicle_blocks k
+     where k.vehicle_id = p_vehicle
+       and k.starts_on <= p_to
+       and k.ends_on   >= p_from
+  );
+$$;
+
+-- The days a date picker should refuse, four months ahead.
+create or replace function public.rental_blocked_days(p_vehicle uuid)
+returns setof date
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with fleet as (
+    select greatest(coalesce(stock, 0), 0) as units from public.vehicles where id = p_vehicle
+  ),
+  days as (
+    select generate_series(current_date, current_date + 120, interval '1 day')::date as d
+  )
+  select d
+    from days, fleet
+   where fleet.units = 0
+      or public.rental_conflicts(p_vehicle, d, d + 1) >= fleet.units;
+$$;
 
 -- ── Shoppers ──────────────────────────────────────────────────────────────
 -- A customer is an authenticated user with no membership row: nothing here
@@ -264,8 +370,10 @@ create table if not exists public.payments (
 create index if not exists payments_by_dealership on public.payments (dealership_id, created_at desc);
 
 -- ── Stock decrement that cannot race ──────────────────────────────────────
--- Two buyers hitting the last unit at once: the conditional update means only
--- one of them wins, and the loser gets 'out of stock' rather than a negative.
+-- Kept for a dealer who wants to move stock by hand, but no longer called when
+-- an order is placed: availability is derived from what holds a vehicle (see
+-- dealership_availability below), so an enquiry no longer sells a car and a
+-- cancellation gives it straight back.
 create or replace function public.decrement_stock(p_vehicle_id uuid)
 returns void
 language plpgsql
@@ -691,6 +799,10 @@ revoke all on function public.revoke_platform_admin(text)      from public;
 revoke all on function public.list_platform_admins()           from public;
 
 grant execute on function public.decrement_stock(uuid)        to anon, authenticated;
+-- Availability is public information; the rows behind it are not.
+grant execute on function public.dealership_availability(uuid)          to anon, authenticated;
+grant execute on function public.rental_conflicts(uuid, date, date)     to anon, authenticated;
+grant execute on function public.rental_blocked_days(uuid)              to anon, authenticated;
 grant execute on function public.create_dealership(jsonb)     to authenticated;
 grant execute on function public.claim_membership()           to authenticated;
 grant execute on function public.grant_platform_admin(text)   to authenticated;
@@ -714,6 +826,37 @@ alter table public.payments                enable row level security;
 alter table public.platform_settings       enable row level security;
 alter table public.customer_profiles       enable row level security;
 alter table public.saved_vehicles          enable row level security;
+alter table public.vehicle_blocks          enable row level security;
+
+-- Blocked dates belong to the dealership. Shoppers feel them through
+-- rental_conflicts(), and never see the reason a car is off the road.
+drop policy if exists blocks_read on public.vehicle_blocks;
+create policy blocks_read on public.vehicle_blocks
+  for select using (
+    exists (
+      select 1 from public.vehicles v
+       where v.id = vehicle_id
+         and (v.dealership_id = public.my_dealership() or public.is_platform_staff())
+    )
+  );
+
+drop policy if exists blocks_write on public.vehicle_blocks;
+create policy blocks_write on public.vehicle_blocks
+  for all
+  using (
+    exists (
+      select 1 from public.vehicles v
+       where v.id = vehicle_id
+         and (v.dealership_id = public.my_dealership() or public.is_platform_staff())
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.vehicles v
+       where v.id = vehicle_id
+         and (v.dealership_id = public.my_dealership() or public.is_platform_staff())
+    )
+  );
 
 -- A customer owns their profile and their saved list, and nobody else reads
 -- either. The name, email and phone a dealership needs are copied onto the
@@ -921,5 +1064,5 @@ drop policy if exists photos_delete on storage.objects;
 create policy photos_delete on storage.objects
   for delete to authenticated using (
     bucket_id = 'photos'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))-[1] = public.my_dealership()::text or public.is_platform_staff())
   );
