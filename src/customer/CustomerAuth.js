@@ -3,8 +3,17 @@ import { sendLoginCode, verifyLoginCode } from '../backend';
 import { Spinner, toast } from '../components/Ui';
 import { IArrow, IInbox } from '../components/Icons';
 
+const RETURN_KEY = 'forecourt.returnTo';
+
 /**
- * Shopper sign-in: an email address, then a six-digit code.
+ * Shopper sign-in: an email address, then a six-digit code — or the link in
+ * the same email, whichever they reach for.
+ *
+ * Both work on purpose. Supabase only lets you edit the email template once
+ * custom SMTP is configured, and its stock template leads with a link, so
+ * insisting on a code would strand anyone whose project is still on the
+ * built-in mailer. The link lands on /auth/callback, which brings them back to
+ * the storefront they started from.
  *
  * No password on purpose. This runs inside the checkout, where the customer has
  * already typed their email and is one click from reserving a car — sending
@@ -30,6 +39,9 @@ export default function CustomerAuth({ dealership, defaultEmail = '', onDone, on
     setError('');
     setBusy(true);
     try {
+      // If they click the link instead of typing the code, /auth/callback needs
+      // to know which storefront to put them back on.
+      try { localStorage.setItem(RETURN_KEY, window.location.pathname); } catch { /* private mode */ }
       const out = await sendLoginCode(addr);
       setIsDemo(Boolean(out?.demo));
       setStep('code');
@@ -59,8 +71,9 @@ export default function CustomerAuth({ dealership, defaultEmail = '', onDone, on
         <div className="identify-sent">
           <IInbox />
           <span>
-            We sent a six-digit code to <strong>{email.trim()}</strong>.
-            {isDemo && <> Demo mode sends no email — <strong>any six digits</strong> will do.</>}
+            Check <strong>{email.trim()}</strong>. Type the six-digit code below, or just click the
+            link in the same email — either one signs you in.
+            {isDemo && <> Demo mode sends no email: <strong>any six digits</strong> will do.</>}
           </span>
         </div>
 
@@ -111,7 +124,7 @@ export default function CustomerAuth({ dealership, defaultEmail = '', onDone, on
           onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
         />
         {error ? <span className="err">{error}</span>
-          : <span className="hint">We will send a six-digit code to confirm it is you.</span>}
+          : <span className="hint">We will email you a code — no password to remember.</span>}
       </div>
 
       <div style={{ display: 'flex', gap: 8 }}>

@@ -146,7 +146,9 @@ storefront in that dealership's colours, so it still reads as theirs.
 
 **No passwords.** A shopper enters their email and a six-digit code, in the same
 modal, mid-checkout — a confirmation link would send them to their inbox and
-back to a page that has forgotten the car. It also means there is no redirect URL
+back to a page that has forgotten the car. If the code has not been switched on
+in the email template yet (see SMTP, below), the link in that same email works
+too and brings them back to the storefront they started from. It also means there is no redirect URL
 involved, so this keeps working untouched if dealerships ever get their own
 domains. Staff keep email and password; different people, different needs.
 
@@ -210,10 +212,28 @@ creates the tenant and drops them in the dashboard. Without those entries
 Supabase sends them to whatever Site URL says, which is how a confirmation link
 ends up opening nothing.
 
-**And put the code in the magic-link email.** Customers sign in with a
-six-digit code, but Supabase's Magic Link template only contains a link by
-default. Authentication → Emails → Magic Link, and make sure the body includes
-`{{ .Token }}` — without it, no code ever arrives.
+### Email, and why you need your own SMTP
+
+Supabase's built-in mailer is for development only. Two things follow from that,
+and both bite in production:
+
+- **It is rate limited to a handful of emails an hour** (Authentication → Rate
+  Limits shows the exact number). With accounts required at checkout, that alone
+  makes a live storefront unusable.
+- **Templates cannot be edited until custom SMTP is configured.** The Emails page
+  says so at the top. Until then you get Supabase's stock templates.
+
+So set up SMTP — Resend, Brevo, Mailgun and SendGrid all have free tiers big
+enough to start, and Supabase takes the host, port, user and password under
+Authentication → Emails → SMTP Settings. Once it is on, the templates unlock:
+add `{{ .Token }}` to **Magic link or OTP** so the six-digit code appears in the
+body.
+
+Until you get to it, customer sign-in still works. The email Supabase sends by
+default carries a link rather than a code, and the link lands on
+`/auth/callback`, which signs the shopper in and returns them to the storefront
+they came from — so the sign-in screen offers both and either one gets them
+through.
 
 One deployment note: [`vercel.json`](vercel.json) rewrites every path to
 `index.html`. This app does its own routing, so without that rewrite anything

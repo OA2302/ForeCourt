@@ -25,9 +25,18 @@ export default function AuthCallback() {
   const [busy, setBusy] = useState(false);
 
   const land = useCallback((s) => {
-    if (s?.role === 'platform') navigate('/platform');
-    else if (s?.role === 'dealer') navigate('/dashboard/overview');
-    else navigate('/');
+    if (s?.role === 'platform') { navigate('/platform'); }
+    else if (s?.role === 'dealer') { navigate('/dashboard/overview'); }
+    else {
+      // A shopper who signed in by clicking the emailed link goes back to the
+      // storefront they were on, rather than being dropped on the home page.
+      let back = null;
+      try {
+        back = localStorage.getItem('forecourt.returnTo');
+        localStorage.removeItem('forecourt.returnTo');
+      } catch { /* private mode */ }
+      navigate(back && back.startsWith('/d/') ? back : '/account');
+    }
     window.dispatchEvent(new Event('forecourt:session'));
   }, []);
 
@@ -95,7 +104,9 @@ export default function AuthCallback() {
             <p className="auth-p">
               {session?.role === 'dealer'
                 ? 'Your storefront is live. Taking you to the dashboard…'
-                : 'Taking you through…'}
+                : session?.role === 'customer'
+                  ? 'Taking you back to where you left off…'
+                  : 'Taking you through…'}
             </p>
             <button className="btn btn-primary" onClick={() => land(session)}>Continue<IArrow /></button>
           </div>
