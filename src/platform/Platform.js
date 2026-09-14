@@ -3,16 +3,24 @@ import {
   listDealerships, listVehicles, listOrders, listBookings,
   updateDealership, deleteDealership, signOut, PLANS,
   listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
+  paymentsMode, setPaymentsProvider, listPayments,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Confirm, Spinner, toast } from '../components/Ui';
 import {
-  IStore, ICar, ICard, IChart, ILogout, IExternal, ITrash, ISearch, IUsers, IPlus, IShield, IArrow,
+  IStore, ICar, ICard, IChart, ILogout, IExternal, ITrash, ISearch, IUsers, IPlus, IShield, IArrow, ICheck,
 } from '../components/Icons';
 import Mark from '../components/Mark';
-import { money, compactMoney, date, tint } from '../lib/format';
+import { date, tint } from '../lib/format';
+import { money, compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { setAdminTenant } from './adminTenant';
+
+const PROVIDERS = [
+  { id: 'simulated', name: 'Test mode', mark: '🧪', note: 'Full flow, no card, no keys. Where you are now.' },
+  { id: 'paystack', name: 'Paystack', mark: '💳', note: 'Cards, transfer and USSD. Naira-first.' },
+  { id: 'stripe', name: 'Stripe', mark: '🌍', note: 'Global cards and subscriptions.' },
+];
 
 const Stat = ({ label, value, note, icon }) => (
   <div className="stat-card">
@@ -33,6 +41,8 @@ export default function Platform({ session, onSignOut }) {
   const [invite, setInvite] = useState('');
   const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState(null);
+  const [provider, setProvider] = useState('simulated');
+  const [payments, setPayments] = useState([]);
 
   const load = useCallback(async () => {
     const [dealers, vehicles, orders, bookings] = await Promise.all([
@@ -56,6 +66,12 @@ export default function Platform({ session, onSignOut }) {
 
     try { setAdmins(await listPlatformAdmins()); }
     catch (err) { console.warn('listPlatformAdmins:', err.message); }
+
+    try {
+      const [mode, rows] = await Promise.all([paymentsMode(), listPayments()]);
+      setProvider(mode.provider);
+      setPayments(rows);
+    } catch (err) { console.warn('payments:', err.message); }
 
     setLoading(false);
   }, []);
@@ -118,14 +134,38 @@ export default function Platform({ session, onSignOut }) {
     } catch (err) { toast(err.message, 'error'); setDropAdmin(null); }
   };
 
+  const switchProvider = async (next) => {
+    setBusy('payments');
+    try {
+      await setPaymentsProvider(next);
+      await load();
+      toast(next === 'simulated'
+        ? 'Back to test mode — no card will be charged'
+        : `Payments now go through ${next}`, 'success');
+    } catch (err) { toast(err.message, 'error'); }
+    setBusy(null);
+  };
+
   const leave = async () => { await signOut(); onSignOut(); navigate('/'); };
 
   if (loading) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Loading the platform…" /></div>;
 
   const active = rows.filter((d) => d.status === 'active');
   const mrr = active.reduce((s, d) => s + (PLANS[d.plan]?.price || 0), 0);
-  const gmv = rows.reduce((s, d) => s + d.gmv, 0);
+
+  // Tenants price in their own currencies, so a single total would be adding
+  // naira to pounds. Report the largest pot and say how many are left out.
+  const pots = rows.reduce((acc, d) => {
+    const c = d.currency || 'USD';
+    acc[c] = (acc[c] || 0) + d.gmv;
+    return acc;
+  }, {});
+  const [topCurrency, topVolume] = Object.entries(pots).sort((a, b) => b[1] - a[1])[0] || ['USD', 0];
+  const otherPots = Math.max(0, Object.keys(pots).length - 1);
   const shown = rows.filter((d) => !q || d.name.toLowerCase().includes(q.toLowerCase()) || d.slug.includes(q.toLowerCase()));
+  const paid = payments.filter((p) => p.status === 'paid');
+  const pending = payments.filter((p) => p.status === 'pending');
+  const settled = paid.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
   return (
     <div className="dash">
@@ -148,8 +188,8 @@ export default function Platform({ session, onSignOut }) {
             <Stat label="Monthly recurring" value={money(mrr)} icon={<ICard />} note="From active subscriptions" />
             <Stat label="Vehicles listed" value={rows.reduce((s, d) => s + d.listings, 0)} icon={<ICar />}
               note={`${rows.reduce((s, d) => s + d.live, 0)} available now`} />
-            <Stat label="Volume transacted" value={compactMoney(gmv)} icon={<IChart />}
-              note={`${rows.reduce((s, d) => s + d.deals, 0)} orders and bookings`} />
+            <Stat label="Volume transacted" value={compactMoney(topVolume, topCurrency)} icon={<IChart />}
+              note={`${rows.reduce((s, d) => s + d.deals, 0)} orders and bookings${otherPots ? ` · ${otherPots} other currenc${otherPots === 1 ? 'y' : 'ies'} not counted` : ''}`} />
           </div>
 
           <div className="sec">
@@ -200,7 +240,7 @@ export default function Platform({ session, onSignOut }) {
                           </td>
                           <td className="mono">{d.live} / {d.listings}</td>
                           <td className="mono" style={{ fontWeight: 650 }}>
-                            {compactMoney(d.gmv)}
+                            {compactMoney(d.gmv, d.currency)}
                             {d.pending ? <span className="pill pill-amber" style={{ marginLeft: 6 }}>{d.pending} pending</span> : null}
                           </td>
                           <td>
@@ -239,6 +279,98 @@ export default function Platform({ session, onSignOut }) {
                 </div>
               </div>
             )}
+          </div>
+
+
+          {/* ── Payments ────────────────────────────────────────── */}
+          <div className="sec">
+            <div className="sec-hd">
+              <div>
+                <div className="sec-h">Payments</div>
+                <div className="sec-s">
+                  One switch for the whole platform. Everything downstream — plan upgrades, deposits,
+                  customers paying in full — follows it without a code change.
+                </div>
+              </div>
+              <span className={`pill ${provider === 'simulated' ? 'pill-amber' : 'pill-green'}`}>
+                <span className="pill-dot" />{provider === 'simulated' ? 'test mode' : provider}
+              </span>
+            </div>
+
+            <div className="sec-bd">
+              <div className="provider-picks">
+                {PROVIDERS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`provider-pick${provider === p.id ? ' on' : ''}`}
+                    onClick={() => switchProvider(p.id)}
+                    disabled={busy === 'payments' || provider === p.id || !LIVE}
+                    aria-pressed={provider === p.id}
+                  >
+                    <span className="provider-mark">{p.mark}</span>
+                    <span>
+                      <strong>{p.name}</strong>
+                      <span className="hint">{p.note}</span>
+                    </span>
+                    {provider === p.id && <ICheck />}
+                  </button>
+                ))}
+              </div>
+
+              <div className="notice quiet" style={{ marginTop: 14 }}>
+                <span>
+                  {provider === 'simulated' ? (
+                    <>
+                      <strong>Nothing is being charged.</strong> Checkout runs end to end and every payment is a
+                      real row with a real reference — the card step is simulated. To go live: deploy{' '}
+                      <span className="mono">supabase/functions/payments</span>, set{' '}
+                      <span className="mono">PAYSTACK_SECRET_KEY</span> or{' '}
+                      <span className="mono">STRIPE_SECRET_KEY</span> on it, point the provider’s webhook at it,
+                      then pick that provider above.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Live.</strong> Customers are redirected to {provider} and only its webhook can mark a
+                      payment settled — the client cannot. Switch back to test mode any time.
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <div className="stats" style={{ marginTop: 18 }}>
+                <Stat label="Collected" value={compactMoney(settled)} icon={<ICard />}
+                  note={`${paid.length} settled payment${paid.length !== 1 ? 's' : ''}`} />
+                <Stat label="Awaiting settlement" value={String(pending.length)} icon={<IChart />}
+                  note="Started but not confirmed" />
+              </div>
+
+              {payments.length > 0 && (
+                <div className="tbl-wrap" style={{ marginTop: 16 }}>
+                  <table className="tbl">
+                    <thead>
+                      <tr><th>Reference</th><th>Dealership</th><th>For</th><th>Amount</th><th>Status</th><th>When</th></tr>
+                    </thead>
+                    <tbody>
+                      {payments.slice(0, 12).map((p) => (
+                        <tr key={p.id}>
+                          <td className="mono" style={{ whiteSpace: 'nowrap' }}>{p.reference}</td>
+                          <td>{rows.find((d) => d.id === p.dealershipId)?.name || '—'}</td>
+                          <td>{p.kind === 'plan' ? 'Subscription' : p.detail?.vehicle || p.kind}</td>
+                          <td className="mono">{money(p.amount, { currency: p.currency })}</td>
+                          <td>
+                            <span className={`pill ${p.status === 'paid' ? 'pill-green' : p.status === 'pending' ? 'pill-amber' : 'pill-grey'}`}>
+                              <span className="pill-dot" />{p.status}
+                            </span>
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(p.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* ── Platform staff ──────────────────────────────────── */}

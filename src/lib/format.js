@@ -1,15 +1,6 @@
-export const money = (n, { cents = false } = {}) =>
-  `$${Number(n || 0).toLocaleString('en-US', {
-    minimumFractionDigits: cents ? 2 : 0,
-    maximumFractionDigits: cents ? 2 : 0,
-  })}`;
-
-export const compactMoney = (n) => {
-  const v = Number(n || 0);
-  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(v % 1_000_000 === 0 ? 0 : 1)}M`;
-  if (v >= 1_000) return `$${(v / 1_000).toFixed(v % 1_000 === 0 ? 0 : 1)}k`;
-  return money(v);
-};
+// Prices are currency-aware and live in their own module; re-exported here so
+// the dozens of `import { money } from '../lib/format'` lines still read well.
+export { money, compactMoney, moneyIn, symbolFor, CURRENCIES } from './money';
 
 export const date = (d) =>
   d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';

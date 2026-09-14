@@ -73,7 +73,7 @@ export default function Landing({ anchor, session }) {
           </nav>
           <div className="mk-nav-cta">
             {session?.role === 'none' ? (
-              <button className="btn btn-primary btn-sm" onClick={() => setSignup('starter')}>
+              <button className="btn btn-primary btn-sm" onClick={() => setSignup('free')}>
                 Open your storefront<IArrow />
               </button>
             ) : session ? (
@@ -83,7 +83,7 @@ export default function Landing({ anchor, session }) {
             ) : (
               <>
                 <button className="btn btn-quiet btn-sm" onClick={() => setSignIn(true)}>Sign in</button>
-                <button className="btn btn-primary btn-sm" onClick={() => setSignup('starter')}>Start free</button>
+                <button className="btn btn-primary btn-sm" onClick={() => setSignup('free')}>Start free</button>
               </>
             )}
           </div>
@@ -102,7 +102,7 @@ export default function Landing({ anchor, session }) {
             with the inventory, orders and bookings handled behind it.
           </p>
           <div className="mk-hero-cta">
-            <button className="btn btn-primary btn-lg" onClick={() => setSignup('starter')}>Open your storefront<IArrow /></button>
+            <button className="btn btn-primary btn-lg" onClick={() => setSignup('free')}>Open your storefront<IArrow /></button>
             <a className="btn btn-ghost btn-lg" href="#dealers">See a live one</a>
           </div>
           <div className="mk-hero-note">Free to try · No card · Live in about a minute</div>
@@ -181,7 +181,7 @@ export default function Landing({ anchor, session }) {
                   </div>
                   <div className="store-card-ft">
                     <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                      {c.from > 0 && <>from <strong style={{ color: 'var(--ink)' }}>{money(c.from)}</strong>{d.modes.rent && !d.modes.sale ? '/day' : ''}</>}
+                      {c.from > 0 && <>from <strong style={{ color: 'var(--ink)' }}>{money(c.from, { currency: d.currency })}</strong>{d.modes.rent && !d.modes.sale ? '/day' : ''}</>}
                     </span>
                     <Link
                       to={`/d/${d.slug}`}
@@ -204,7 +204,7 @@ export default function Landing({ anchor, session }) {
           <div className="mk-sec-hd">
             <div className="eyebrow">Pricing</div>
             <h2 className="sec-title" style={{ marginTop: 8 }}>Pay for the size of your lot</h2>
-            <p className="sec-sub">Every plan includes the storefront, the dashboard and unlimited orders. Change or cancel whenever.</p>
+            <p className="sec-sub">Every plan includes the storefront, the dashboard and unlimited orders. Start free, change or cancel whenever.</p>
           </div>
 
           <div className="price-grid">
@@ -212,7 +212,10 @@ export default function Landing({ anchor, session }) {
               <div className={`price-card${p.id === 'growth' ? ' hot' : ''}`} key={p.id}>
                 {p.id === 'growth' && <span className="price-flag">Most popular</span>}
                 <div className="price-n">{p.name}</div>
-                <div className="price-v mono">{money(p.price)}<span> /mo</span></div>
+                <div className="price-v mono">
+                  {p.price === 0 ? 'Free' : money(p.price)}
+                  {p.price > 0 && <span> /mo</span>}
+                </div>
                 <div className="plan-feats">
                   {p.features.map((f) => <span className="plan-feat" key={f}><ICheck />{f}</span>)}
                 </div>
@@ -221,7 +224,7 @@ export default function Landing({ anchor, session }) {
                   style={{ marginTop: 'auto' }}
                   onClick={() => setSignup(p.id)}
                 >
-                  Start on {p.name}
+                  {p.price === 0 ? 'Start free' : `Start on ${p.name}`}
                 </button>
               </div>
             ))}
@@ -236,7 +239,7 @@ export default function Landing({ anchor, session }) {
             <h2>Put your lot online this afternoon</h2>
             <p>Claim an address, add a few cars, and send customers the link. That is the whole job.</p>
             <div style={{ marginTop: 24, display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button className="btn btn-primary btn-lg" onClick={() => setSignup('starter')}>Open your storefront<IArrow /></button>
+              <button className="btn btn-primary btn-lg" onClick={() => setSignup('free')}>Open your storefront<IArrow /></button>
               <button className="btn btn-lg" style={{ color: '#fff', border: '1px solid rgba(255,255,255,.3)' }} onClick={() => setSignIn(true)}>
                 {LIVE ? 'Sign in to your dashboard' : 'Sign in to a demo store'}
               </button>

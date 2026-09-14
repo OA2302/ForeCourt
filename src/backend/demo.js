@@ -1,4 +1,5 @@
 import { DEALERSHIPS, VEHICLES, ORDERS, BOOKINGS } from './seed';
+import { prepareDemoPhoto } from '../lib/image';
 
 /**
  * Demo backend — localStorage-backed, same async surface as the Supabase
@@ -18,6 +19,7 @@ function fresh() {
     vehicles: clone(VEHICLES),
     orders: clone(ORDERS),
     bookings: clone(BOOKINGS),
+    payments: [],
   };
 }
 
@@ -33,6 +35,8 @@ function db() {
   } catch {
     cache = fresh();
   }
+  // A store saved by an older build has no payments; it does now.
+  if (!Array.isArray(cache.payments)) cache.payments = [];
   return cache;
 }
 
@@ -284,6 +288,104 @@ export async function uploadLogo(dealershipId, file) {
 }
 
 export async function removeLogo() { /* nothing to clean up in demo mode */ }
+
+export async function uploadPhoto(dealershipId, file) {
+  await delay(260);
+  // Squeezed again on the way in: localStorage has about 5 MB for everything.
+  const small = await prepareDemoPhoto(file);
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read that file.'));
+    reader.readAsDataURL(small);
+  });
+}
+
+export async function removePhoto() { /* nothing to clean up in demo mode */ }
+
+// ── Payments ───────────────────────────────────────────────────────────────
+// Demo mode is permanently simulated: the same rows and statuses the Supabase
+// adapter writes, so the screens cannot tell the difference.
+export async function paymentsMode() {
+  return { provider: 'simulated', planCurrency: 'USD' };
+}
+
+export async function setPaymentsProvider() {
+  throw new Error('Demo mode has no provider to connect — configure Supabase first.');
+}
+
+export async function startPayment({ kind, dealershipId, subjectId, amount, currency, email, detail }) {
+  await delay(200);
+  if (!(Number(amount) > 0)) throw new Error('A payment needs an amount');
+  const payment = {
+    id: uid('pay'), dealershipId, kind, subjectId, provider: 'simulated',
+    reference: `FC-${Math.random().toString(36).slice(2, 10).toUpperCase()}`,
+    amount: Number(amount), currency: currency || 'USD', status: 'pending',
+    email: email || '', detail: detail || {}, createdAt: new Date().toISOString(), settledAt: null,
+  };
+  db().payments.unshift(payment);
+  save();
+  return clone(payment);
+}
+
+export async function settlePayment(reference) {
+  await delay(700);                                   // the wait a card takes
+  const d = db();
+  const p = d.payments.find((x) => x.reference === reference && x.status === 'pending');
+  if (!p) throw new Error('No pending payment with that reference');
+  p.status = 'paid';
+  p.settledAt = new Date().toISOString();
+
+  const paidInFull = p.detail?.intent === 'full';
+  const settle = (row) => {
+    row.paymentStatus = paidInFull ? 'paid' : 'deposit_paid';
+    row.amountPaid = Number(row.amountPaid || 0) + p.amount;
+    row.paymentRef = p.reference;
+    row.paymentProvider = p.provider;
+    if (row.status === 'pending') row.status = 'confirmed';
+  };
+
+  if (p.kind === 'order') { const o = d.orders.find((x) => x.id === p.subjectId); if (o) settle(o); }
+  if (p.kind === 'booking') { const b = d.bookings.find((x) => x.id === p.subjectId); if (b) settle(b); }
+  if (p.kind === 'plan') {
+    const dealer = d.dealerships.find((x) => x.id === p.dealershipId);
+    if (dealer && p.detail?.plan) {
+      dealer.plan = p.detail.plan;
+      dealer.planStatus = 'active';
+      dealer.planRenewsAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
+      dealer.planReference = p.reference;
+    }
+  }
+
+  save();
+  return clone(p);
+}
+
+export async function checkoutUrl() {
+  throw new Error('Demo mode has no hosted checkout — payments are simulated in the app.');
+}
+
+export async function verifyPayment(reference) {
+  const p = db().payments.find((x) => x.reference === reference);
+  return { status: p?.status || 'unknown', reference };
+}
+
+export async function getPayment(reference) {
+  await delay(60);
+  const p = db().payments.find((x) => x.reference === reference);
+  return p ? clone(p) : null;
+}
+
+export async function listPayments(dealershipId) {
+  await delay(80);
+  const rows = db().payments;
+  return clone(dealershipId ? rows.filter((p) => p.dealershipId === dealershipId) : rows);
+}
+
+// ── Auth links ─────────────────────────────────────────────────────────────
+export async function completeAuthCallback() { return getSession(); }
+export async function updatePassword() { throw new Error('Demo mode has no passwords.'); }
+export async function resendConfirmation() { throw new Error('Demo mode sends no email.'); }
 
 // ── Platform staff ─────────────────────────────────────────────────────────
 // Demo mode has no accounts to promote, so the list is kept locally — enough

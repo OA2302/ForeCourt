@@ -7,6 +7,8 @@ import SignupModal from './marketing/SignupModal';
 import Storefront from './storefront/Storefront';
 import Dashboard from './dashboard/Dashboard';
 import Platform from './platform/Platform';
+import AuthCallback from './marketing/AuthCallback';
+import PayReturn from './marketing/PayReturn';
 import { getAdminTenant, setAdminTenant } from './platform/adminTenant';
 
 import './styles/tokens.css';
@@ -91,6 +93,13 @@ export default function App() {
     switch (route.name) {
       case 'store':
         return <Storefront slug={route.slug} />;
+
+      // Emailed links and provider redirects land outside the signed-in shell.
+      case 'auth':
+        return <AuthCallback />;
+
+      case 'pay':
+        return <PayReturn />;
 
       case 'dashboard':
         return dashboard();

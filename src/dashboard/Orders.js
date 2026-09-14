@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { updateOrderStatus, updateBookingStatus } from '../backend';
 import { Empty, toast } from '../components/Ui';
-import { money, date, shortDate } from '../lib/format';
+import { date, shortDate } from '../lib/format';
+import { moneyIn } from '../lib/money';
 
 const ORDER_FLOW = ['pending', 'confirmed', 'completed', 'cancelled'];
 const RENT_FLOW = ['pending', 'confirmed', 'active', 'returned', 'cancelled'];
@@ -15,10 +16,12 @@ const TONE = {
  * Sales orders and rental bookings are the same table with different columns,
  * so one component renders both — `kind` picks the shape.
  */
-export default function Orders({ kind, rows, reload }) {
+export default function Orders({ kind, rows, dealership, reload }) {
   const [busy, setBusy] = useState(null);
+  const [open, setOpen] = useState(null);
   const rent = kind === 'rent';
   const flow = rent ? RENT_FLOW : ORDER_FLOW;
+  const money = moneyIn(dealership?.currency);
 
   const setStatus = async (id, status) => {
     setBusy(id);
@@ -66,6 +69,7 @@ export default function Orders({ kind, rows, reload }) {
                   <th>Vehicle</th>
                   {rent ? <th>Dates</th> : <th>Placed</th>}
                   <th>{rent ? 'Total' : 'Amount'}</th>
+                  <th>Payment</th>
                   <th>Status</th>
                   <th style={{ width: 150 }}>Move to</th>
                 </tr>
@@ -86,7 +90,27 @@ export default function Orders({ kind, rows, reload }) {
                           </>
                         : date(r.createdAt)}
                     </td>
-                    <td className="mono" style={{ fontWeight: 650 }}>{money(rent ? r.total : r.amount)}</td>
+                    <td className="mono" style={{ fontWeight: 650 }}>
+                      {money(rent ? r.total : r.amount, { currency: r.currency || dealership?.currency })}
+                      {r.financeWanted && <div className="row-note">finance asked</div>}
+                      {r.note && (
+                        <button type="button" className="row-note link" onClick={() => setOpen(open === r.id ? null : r.id)}>
+                          {open === r.id ? 'hide note' : 'has a note'}
+                        </button>
+                      )}
+                      {open === r.id && <div className="row-quote">{r.note}</div>}
+                    </td>
+                    <td>
+                      {r.paymentStatus === 'paid' ? (
+                        <span className="pill pill-green"><span className="pill-dot" />paid</span>
+                      ) : r.paymentStatus === 'deposit_paid' ? (
+                        <span className="pill pill-accent" title={`Deposit of ${money(r.amountPaid, { currency: r.currency })} received`}>
+                          <span className="pill-dot" />deposit
+                        </span>
+                      ) : (
+                        <span className="pill pill-grey">enquiry</span>
+                      )}
+                    </td>
                     <td>
                       <span className={`pill pill-${TONE[r.status] || 'grey'}`} style={{ textTransform: 'capitalize' }}>
                         {r.status}

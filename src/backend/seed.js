@@ -12,19 +12,43 @@ const img = (n) => {
 };
 
 export const PLANS = {
+  free: { id: 'free', name: 'Free', price: 0, listings: 5, seats: 1,
+    features: ['Up to 5 listings', 'Hosted storefront', 'Enquiries by email', 'Forecourt badge in the footer'] },
   starter: { id: 'starter', name: 'Starter', price: 49, listings: 25, seats: 2,
-    features: ['Up to 25 listings', 'Hosted storefront', 'Sales enquiries', 'Email support'] },
+    features: ['Up to 25 listings', 'Photo uploads', 'Take deposits online', 'Email support'] },
   growth: { id: 'growth', name: 'Growth', price: 149, listings: 150, seats: 8,
-    features: ['Up to 150 listings', 'Rentals + sales', 'Custom domain', 'Booking calendar', 'Priority support'] },
+    features: ['Up to 150 listings', 'Rentals + rate cards', 'Finance calculator', 'Custom domain', 'Priority support'] },
   scale: { id: 'scale', name: 'Scale', price: 399, listings: Infinity, seats: Infinity,
     features: ['Unlimited listings', 'Multi-location', 'API access', 'Dedicated manager', 'Custom contracts'] },
 };
 
-const vehicle = (o) => ({
-  transmission: 'Automatic', fuelType: 'Petrol', seats: 5,
-  stock: 1, highDemand: false, featured: false, status: 'listed',
-  features: [], ...o,
-});
+/**
+ * Rental rate cards follow the trade's usual shape: a week costs about six
+ * days, a month about twenty-two, so longer hires get cheaper per day without
+ * anyone having to price each tier by hand.
+ */
+const vehicle = (o) => {
+  const forSale = o.price != null;
+  const forRent = o.dailyRate != null;
+  const rates = forRent ? {
+    weeklyRate: Math.round(o.dailyRate * 6.2),
+    monthlyRate: Math.round(o.dailyRate * 22),
+    securityDeposit: Math.round(o.dailyRate * 3),
+    mileageAllowance: 200,
+    minDays: 1,
+    insuranceIncluded: true,
+  } : {};
+
+  return {
+    transmission: 'Automatic', fuelType: 'Petrol', seats: 5,
+    stock: 1, highDemand: false, featured: false, status: 'listed',
+    features: [], condition: 'Used', doors: 5, colour: '', engine: '',
+    financeAvailable: true,
+    forSale, forRent,
+    ...rates,
+    ...o,
+  };
+};
 
 export const DEALERSHIPS = [
   {
@@ -41,6 +65,23 @@ export const DEALERSHIPS = [
     plan: 'growth',
     status: 'active',
     createdAt: '2024-03-11T09:00:00Z',
+    currency: 'GBP',
+    heroEyebrow: 'Used car sales · Leeds',
+    heroTitle: null,
+    heroBlurb: null,
+    highlights: ['117-point inspection on every car', 'Part-exchange welcome, valued same day', '6 months warranty as standard'],
+    aboutTitle: 'Thirty years on the same corner',
+    aboutBody: 'We started on Northgate in 1994 with six cars and a phone box. We still buy most of our stock locally, still check every car ourselves, and still put the price on the windscreen. Come and kick the tyres — the kettle is on.',
+    address: '212 Northgate, Leeds LS2 8QT',
+    hours: 'Mon–Fri 9–6 · Sat 9–5 · Sun 11–4',
+    saleTerms: 'All cars sold with 12 months MOT, a fresh service and 6 months parts-and-labour warranty. Part exchange welcome.',
+    financeEnabled: true,
+    financeApr: 9.9,
+    financeDepositPct: 10,
+    financeTerms: [24, 36, 48, 60],
+    acceptDeposit: true,
+    acceptFull: false,
+    depositPct: 5,
   },
   {
     id: 'dl_verde',
@@ -56,6 +97,24 @@ export const DEALERSHIPS = [
     plan: 'growth',
     status: 'active',
     createdAt: '2024-09-02T09:00:00Z',
+    currency: 'EUR',
+    heroEyebrow: 'Electric car hire · Lisbon',
+    heroTitle: 'Rent something quiet',
+    heroBlurb: 'Every car in the fleet is electric or hybrid, charged and waiting. Pick up in Alcântara, drop off anywhere in the city.',
+    highlights: ['Insurance and charging card included', 'Free cancellation up to 24h before', 'Airport delivery from €25'],
+    aboutTitle: 'Why electric only',
+    aboutBody: 'Lisbon is hilly, dense and increasingly closed to combustion engines. Electric cars park free in the blue zones, take the bus lanes on the Eixo Norte-Sul, and never smell of diesel in a tunnel. We started with two Zoes in 2021 and have not bought a petrol car since.',
+    address: 'Rua da Cintura 44, 1350-353 Lisboa',
+    hours: 'Desk open daily 8–20 · Key return any time',
+    rentalTerms: 'Minimum age 21 with two years of licence. 200 km per day included, €0.18 per km after. Fuel-to-fuel policy does not apply — return it with any charge you like.',
+    rentalDeposit: 250,
+    rentalMinDays: 1,
+    rentalMinAge: 21,
+    rentalMileage: 200,
+    rentalInsurance: true,
+    acceptDeposit: true,
+    acceptFull: true,
+    depositPct: 20,
   },
   {
     id: 'dl_apex',
@@ -71,6 +130,29 @@ export const DEALERSHIPS = [
     plan: 'scale',
     status: 'active',
     createdAt: '2025-01-20T09:00:00Z',
+    currency: 'USD',
+    heroEyebrow: 'Performance cars · Austin, TX',
+    heroTitle: 'Drive it before you buy it',
+    heroBlurb: 'Specialist performance cars for sale, and the same cars out on hire by the day. A weekend rental comes off the purchase price if you keep it.',
+    highlights: ['Rental credited against purchase', 'Every car PPF-protected and dyno-checked', 'Finance from 7.9% APR'],
+    aboutTitle: 'One fleet, two ways to enjoy it',
+    aboutBody: 'Most performance cars are bought on a ten-minute test drive and regretted for three years. Ours go out on hire first — take the Cayman up 360 on a Saturday, and if you buy it we take the rental off the price. It is a slower way to sell cars and a much better way to keep customers.',
+    address: '4400 South Congress Ave, Austin TX 78745',
+    hours: 'Tue–Sat 10–7 · Sunday by appointment',
+    saleTerms: 'Every car comes with a 3-month drivetrain warranty and a full PPI report. Trade-ins considered.',
+    rentalTerms: 'Minimum age 25 for anything over 400 hp. 150 miles per day included, $1.20 per mile after. Track use is not permitted.',
+    financeEnabled: true,
+    financeApr: 7.9,
+    financeDepositPct: 15,
+    financeTerms: [36, 48, 60, 72],
+    rentalDeposit: 1500,
+    rentalMinDays: 2,
+    rentalMinAge: 25,
+    rentalMileage: 150,
+    rentalInsurance: false,
+    acceptDeposit: true,
+    acceptFull: true,
+    depositPct: 10,
   },
 ];
 

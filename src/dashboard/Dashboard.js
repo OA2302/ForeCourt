@@ -84,8 +84,8 @@ export default function Dashboard({ session, tab, onSignOut }) {
   const body = {
     overview: <Overview dealership={dealership} vehicles={vehicles} orders={orders} bookings={bookings} onGo={go} />,
     inventory: <Inventory dealership={dealership} vehicles={vehicles} reload={load} />,
-    orders: <Orders kind="sale" rows={orders} reload={load} />,
-    rentals: <Orders kind="rent" rows={bookings} reload={load} />,
+    orders: <Orders kind="sale" rows={orders} dealership={dealership} reload={load} />,
+    rentals: <Orders kind="rent" rows={bookings} dealership={dealership} reload={load} />,
     storefront: <StoreSettings dealership={dealership} reload={load} />,
     billing: <Billing dealership={dealership} vehicles={vehicles} reload={load} />,
   }[tab] || <Empty icon="🧭" title="Nothing here" message="Pick a section from the sidebar." />;

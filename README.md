@@ -22,7 +22,7 @@ It runs immediately on demo data — no Supabase account needed.
 |---|---|---|
 | `/` | Prospective dealerships | Marketing site, pricing, signup |
 | `/d/:slug` | Car buyers and renters | A dealership's public storefront |
-| `/dashboard` | A dealership's staff | Inventory, orders, rentals, branding, plan |
+| `/dashboard` | A dealership's staff | Inventory, orders, rentals, words, branding, plan |
 | `/platform` | Forecourt staff | Every tenant, their plan, MRR, suspend/remove, and the admin list |
 
 **Try it:** from the home page, *Sign in* → pick a demo dealership → you land in
@@ -58,17 +58,75 @@ place orders; they cannot read anyone's order book.
 
 ## Sell, rent, or both
 
-A dealership toggles `sells` / `rents` in **Storefront settings**. That single
-choice drives:
+A dealership toggles `sells` / `rents` in **Storefront settings**; each vehicle
+then carries its own `for_sale` / `for_rent` flags, and the two offers are
+priced and governed separately. The same Cayman can sit on the forecourt at
+£68,900 *and* go out at £295 a day with its own deposit, mileage cap and
+minimum age — the vehicle form shows a panel per offer, and switching one off
+hides its fields rather than leaving blanks to guess at.
 
-- which price field the vehicle form asks for (sale price, daily rate, or both)
-- whether the storefront shows a Buy/Rent switch
-- whether the customer flow asks for dates
-- which sections appear in the dashboard sidebar
+**Rate cards.** A hire takes a daily rate, and optionally a weekly and monthly
+one. [`rentalQuote`](src/lib/pricing.js) fills the longest tiers first, then
+checks whether rounding the remainder up is cheaper for the customer — six days
+at the daily rate usually loses to seven at the weekly one, and quoting the
+higher number loses the booking. The saving is shown in the checkout.
 
-A vehicle with only a `price` never shows up in the rent view, and one with only
-a `dailyRate` never shows in the buy view — which is what you want for a lot
-that sells some cars and rents others.
+**Finance.** Turn it on and set a representative APR, a minimum deposit and the
+terms you offer. Listings gain a monthly figure, the detail view gains a
+calculator with a deposit slider, and the representative example underneath is
+the line a real dealer has to show. Buyers can attach a finance request to an
+order, and it arrives in the dashboard with the deposit and term they picked.
+
+**Photos.** Drag a folder of shots onto the vehicle form. They are shrunk to
+1600px in the browser, uploaded to the `photos` bucket under the dealership's
+own folder, and reordered by dragging — the first is the cover. Pasting a URL
+still works, but it is the side door now.
+
+---
+
+## Making a storefront theirs
+
+Everything above the cars is editable in **Storefront → Your words**: the
+eyebrow (yes, "Used car sales" is a field), the headline, the opening
+paragraph, three highlights, an about section, address and opening hours, and
+the terms shown at checkout. Each falls back to a sensible default when blank.
+
+A storefront also sets the browser tab, the favicon (their emoji or uploaded
+logo) and the phone status-bar colour, and restores all three on the way out —
+so `/d/verde-rentals` reads as Verde's own site, not a page on ours.
+
+Prices are per-dealership: each one picks NGN, USD, GBP, EUR and five others in
+settings, and every figure on the storefront, the dashboard and the order book
+follows it. Forecourt bills its own plans in one currency, separately.
+
+---
+
+## Payments
+
+There is one switch for the whole platform, in the staff console:
+
+| Provider | What happens |
+|---|---|
+| **Test mode** (default) | The full flow runs — a real `payments` row, a real reference, a real settled status — with a simulated card step. No keys, no account. |
+| **Paystack** / **Stripe** | The same buttons redirect to their hosted checkout, and only the provider's webhook may settle a payment. |
+
+Going live is deployment, not a rewrite:
+
+```bash
+supabase functions deploy payments --no-verify-jwt
+supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…      # or STRIPE_SECRET_KEY
+# point the provider's webhook at <project>.functions.supabase.co/payments
+# then pick the provider in /platform → Payments
+```
+
+The client cannot fake a payment once that switch moves: `settle_payment()`
+refuses outright when a real provider is configured, and only the edge function
+holds the service-role key that bypasses it. See
+[`supabase/functions/payments`](supabase/functions/payments/index.ts).
+
+Dealerships choose what customers may do — enquire (always), pay a deposit, or
+pay in full — and the customer picks from what is offered. Deposits are a
+percentage or a flat amount, set per dealership.
 
 ---
 
@@ -108,6 +166,14 @@ REACT_APP_SUPABASE_URL=https://yourproject.supabase.co
 REACT_APP_SUPABASE_ANON_KEY=your-anon-key
 # 3. Restart `npm start` — env vars are read at build time
 ```
+
+**Then set the redirect URLs**, or confirmation emails will land nowhere:
+Supabase → Authentication → URL Configuration → set **Site URL** to your app
+(`http://localhost:3000` while developing) and add
+`http://localhost:3000/auth/callback` plus your production equivalent to
+**Redirect URLs**. Signup sends people to `/auth/callback`, which finishes the
+exchange, creates the tenant and drops them in the dashboard; without those
+entries Supabase sends them somewhere that does nothing.
 
 Both adapters expose the same functions with the same shapes, so no screen
 changes.
@@ -177,13 +243,15 @@ rules through Storage → Policies in the dashboard instead.
 ```
 src/
   backend/      demo store, Supabase adapter, and the facade that picks one
-  components/   icons, toasts, modals, the availability pill
-  lib/          tiny history router, formatting helpers
+  components/   icons, toasts, modals, uploader, payment sheet, availability pill
+  lib/          tiny history router, money, rate-card and finance maths, image prep
   marketing/    the public Forecourt site + signup
   storefront/   a tenant's public storefront
   dashboard/    a tenant's admin: inventory, orders, rentals, branding, plan
   platform/     Forecourt's own staff console
   styles/       design tokens + one stylesheet per surface
+supabase/
+  functions/    the payments edge function (checkout, verify, webhook)
 ```
 
 ## Design notes

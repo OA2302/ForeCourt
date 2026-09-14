@@ -14,7 +14,7 @@ const LOGOS = ['🚘', '🏁', '🌿', '⚡', '🔧', '🏆'];
  * security refuses a dealership with no signed-in user behind it, and the
  * membership row that grants access is written alongside it in Postgres.
  */
-export default function SignupModal({ plan = 'starter', session, onClose }) {
+export default function SignupModal({ plan = 'free', session, onClose }) {
   // Someone already signed in (an account with no storefront yet) skips the
   // credentials step — they just need the tenant.
   const needsAccount = LIVE && !session;

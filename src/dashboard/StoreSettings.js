@@ -1,14 +1,21 @@
-import { useState, useRef } from 'react';
-import { updateDealership, slugAvailable, uploadLogo, removeLogo } from '../backend';
+import { useState, useRef, useEffect } from 'react';
+import { updateDealership, slugAvailable, uploadLogo, removeLogo, paymentsMode } from '../backend';
 import { Spinner, toast } from '../components/Ui';
 import { IExternal, IUpload, ITrash } from '../components/Icons';
 import { slugify, tint, inkOn } from '../lib/format';
+import { CURRENCIES, symbolFor } from '../lib/money';
 import { prepareLogo, isImageLogo } from '../lib/image';
 import { Link } from '../lib/router';
 import Mark from '../components/Mark';
 
 const PRESETS = ['#2451d6', '#1f6feb', '#0f8a5f', '#0d9488', '#b4472c', '#c2410c', '#6d28d9', '#be185d', '#15171c'];
 const LOGOS = ['🚘', '🏁', '🌿', '⚡', '🔧', '🚙', '🏆', '🛞', '✨', '🧭'];
+const TERM_CHOICES = [12, 24, 36, 48, 60, 72];
+const HIGHLIGHT_HINTS = [
+  'e.g. Every car inspected before it goes out',
+  'e.g. Part exchange welcome, valued the same day',
+  'e.g. 6 months warranty as standard',
+];
 
 export default function StoreSettings({ dealership, reload }) {
   const [form, setForm] = useState({ ...dealership });
@@ -17,8 +24,29 @@ export default function StoreSettings({ dealership, reload }) {
   const [errors, setErrors] = useState({});
   const fileInput = useRef(null);
 
+  const [provider, setProvider] = useState('simulated');
+  useEffect(() => { paymentsMode().then((m) => setProvider(m.provider)).catch(() => {}); }, []);
+
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setMode = (k, v) => setForm((f) => ({ ...f, modes: { ...f.modes, [k]: v } }));
+
+  const setHighlight = (i, value) => setForm((f) => {
+    const next = [...(f.highlights || [])];
+    next[i] = value;
+    // Trailing blanks would render as empty ticks on the storefront.
+    while (next.length && !next[next.length - 1]) next.pop();
+    return { ...f, highlights: next };
+  });
+
+  const toggleTerm = (t) => setForm((f) => {
+    const on = (f.financeTerms || []).includes(t);
+    const next = on ? f.financeTerms.filter((x) => x !== t) : [...(f.financeTerms || []), t];
+    return { ...f, financeTerms: next.sort((a, b) => a - b) };
+  });
+
+  const sym = symbolFor(form.currency);
+  const defaultEyebrow = form.modes.sale && form.modes.rent ? 'Buy or rent'
+    : form.modes.rent ? 'Vehicle rental' : 'Used car sales';
 
   const dirty = JSON.stringify(form) !== JSON.stringify(dealership);
 
@@ -247,15 +275,264 @@ export default function StoreSettings({ dealership, reload }) {
             </div>
           </div>
 
-          <div className="form-acts">
-            <button type="button" className="btn btn-ghost" onClick={() => { setForm({ ...dealership }); setErrors({}); }} disabled={saving || !dirty}>
-              Discard
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={saving || !dirty}>
-              {saving ? <><Spinner size={14} />Saving…</> : 'Save storefront'}
-            </button>
+        </div>
+      </div>
+
+      {/* ── Their words ─────────────────────────────────────── */}
+      <div className="sec">
+        <div className="sec-hd">
+          <div>
+            <div className="sec-h">Your words</div>
+            <div className="sec-s">
+              What your storefront says above the cars. Leave anything blank and we use a sensible default.
+            </div>
           </div>
         </div>
+        <div className="sec-bd">
+          <div className="fgrid">
+            <div className="field">
+              <label className="label">Eyebrow</label>
+              <input className="input" value={form.heroEyebrow || ''} disabled={saving}
+                onChange={(e) => set('heroEyebrow', e.target.value)}
+                placeholder={defaultEyebrow} />
+              <span className="hint">The small line above your name — currently “{form.heroEyebrow || defaultEyebrow}”.</span>
+            </div>
+
+            <div className="field">
+              <label className="label">Headline</label>
+              <input className="input" value={form.heroTitle || ''} disabled={saving}
+                onChange={(e) => set('heroTitle', e.target.value)} placeholder={form.name} />
+              <span className="hint">Defaults to your dealership name.</span>
+            </div>
+
+            <div className="field full">
+              <label className="label">Opening paragraph</label>
+              <textarea className="input" value={form.heroBlurb || ''} disabled={saving}
+                onChange={(e) => set('heroBlurb', e.target.value)}
+                placeholder={form.tagline || 'What you do, in a sentence.'} />
+            </div>
+
+            <div className="field full">
+              <label className="label">Three things you want people to know</label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {[0, 1, 2].map((i) => (
+                  <input
+                    key={i} className="input" disabled={saving}
+                    value={(form.highlights || [])[i] || ''}
+                    onChange={(e) => setHighlight(i, e.target.value)}
+                    placeholder={HIGHLIGHT_HINTS[i]}
+                  />
+                ))}
+              </div>
+              <span className="hint">They appear as ticks under your headline.</span>
+            </div>
+
+            <div className="field">
+              <label className="label">About heading</label>
+              <input className="input" value={form.aboutTitle || ''} disabled={saving}
+                onChange={(e) => set('aboutTitle', e.target.value)} placeholder={`About ${form.name || 'us'}`} />
+            </div>
+
+            <div className="field">
+              <label className="label">Opening hours</label>
+              <input className="input" value={form.hours || ''} disabled={saving}
+                onChange={(e) => set('hours', e.target.value)} placeholder="Mon–Fri 9–6 · Sat 9–5" />
+            </div>
+
+            <div className="field full">
+              <label className="label">About your dealership</label>
+              <textarea className="input" value={form.aboutBody || ''} disabled={saving} style={{ minHeight: 110 }}
+                onChange={(e) => set('aboutBody', e.target.value)}
+                placeholder="How long you have been going, how you buy your stock, what customers can expect." />
+              <span className="hint">This is the part that makes the site read like yours rather than a template.</span>
+            </div>
+
+            <div className="field full">
+              <label className="label">Address</label>
+              <input className="input" value={form.address || ''} disabled={saving}
+                onChange={(e) => set('address', e.target.value)} placeholder="212 Northgate, Leeds LS2 8QT" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Selling ─────────────────────────────────────────── */}
+      {form.modes.sale && (
+        <div className="sec">
+          <div className="sec-hd">
+            <div>
+              <div className="sec-h">Selling</div>
+              <div className="sec-s">Finance, and the terms that apply to every car you sell.</div>
+            </div>
+          </div>
+          <div className="sec-bd">
+            <label className="check">
+              <input type="checkbox" checked={Boolean(form.financeEnabled)} disabled={saving}
+                onChange={(e) => set('financeEnabled', e.target.checked)} />
+              <span>
+                <strong>Advertise finance</strong><br />
+                <span className="hint">Listings get a monthly figure and a calculator buyers can move.</span>
+              </span>
+            </label>
+
+            {form.financeEnabled && (
+              <div className="fgrid" style={{ marginTop: 14 }}>
+                <div className="field">
+                  <label className="label">Representative APR (%)</label>
+                  <input className="input" type="number" step="0.1" value={form.financeApr ?? ''} disabled={saving}
+                    onChange={(e) => set('financeApr', e.target.value === '' ? '' : Number(e.target.value))} />
+                </div>
+                <div className="field">
+                  <label className="label">Minimum deposit (%)</label>
+                  <input className="input" type="number" value={form.financeDepositPct ?? ''} disabled={saving}
+                    onChange={(e) => set('financeDepositPct', e.target.value === '' ? '' : Number(e.target.value))} />
+                </div>
+                <div className="field full">
+                  <label className="label">Terms you offer</label>
+                  <div className="chips">
+                    {TERM_CHOICES.map((t) => (
+                      <button key={t} type="button" disabled={saving}
+                        className={`chip${(form.financeTerms || []).includes(t) ? ' on' : ''}`}
+                        onClick={() => toggleTerm(t)} aria-pressed={(form.financeTerms || []).includes(t)}>
+                        {t} months
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="field full" style={{ marginTop: 14 }}>
+              <label className="label">What every car comes with</label>
+              <textarea className="input" value={form.saleTerms || ''} disabled={saving}
+                onChange={(e) => set('saleTerms', e.target.value)}
+                placeholder="12 months MOT, a fresh service and 6 months warranty. Part exchange welcome." />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Hiring ──────────────────────────────────────────── */}
+      {form.modes.rent && (
+        <div className="sec">
+          <div className="sec-hd">
+            <div>
+              <div className="sec-h">Hiring</div>
+              <div className="sec-s">House rules. Any vehicle can override these with its own.</div>
+            </div>
+          </div>
+          <div className="sec-bd">
+            <div className="fgrid">
+              <div className="field">
+                <label className="label">Security deposit ({sym})</label>
+                <input className="input" type="number" value={form.rentalDeposit ?? ''} disabled={saving}
+                  onChange={(e) => set('rentalDeposit', e.target.value === '' ? null : Number(e.target.value))}
+                  placeholder="250" />
+                <span className="hint">Held against damage, refunded on return.</span>
+              </div>
+              <div className="field">
+                <label className="label">Minimum hire (days)</label>
+                <input className="input" type="number" value={form.rentalMinDays ?? ''} disabled={saving}
+                  onChange={(e) => set('rentalMinDays', e.target.value === '' ? '' : Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label className="label">Minimum driver age</label>
+                <input className="input" type="number" value={form.rentalMinAge ?? ''} disabled={saving}
+                  onChange={(e) => set('rentalMinAge', e.target.value === '' ? '' : Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label className="label">Mileage included per day</label>
+                <input className="input" type="number" value={form.rentalMileage ?? ''} disabled={saving}
+                  onChange={(e) => set('rentalMileage', e.target.value === '' ? null : Number(e.target.value))}
+                  placeholder="200" />
+              </div>
+              <div className="field full">
+                <label className="check">
+                  <input type="checkbox" checked={Boolean(form.rentalInsurance)} disabled={saving}
+                    onChange={(e) => set('rentalInsurance', e.target.checked)} />
+                  <span><strong>Insurance included in your rates</strong><br />
+                    <span className="hint">Off tells customers to arrange their own cover.</span></span>
+                </label>
+              </div>
+              <div className="field full">
+                <label className="label">Hire terms</label>
+                <textarea className="input" value={form.rentalTerms || ''} disabled={saving}
+                  onChange={(e) => set('rentalTerms', e.target.value)}
+                  placeholder="Minimum age 21 with two years of licence. 200 miles a day included, then per mile after." />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Money ───────────────────────────────────────────── */}
+      <div className="sec">
+        <div className="sec-hd">
+          <div>
+            <div className="sec-h">Taking payment</div>
+            <div className="sec-s">What a customer can do at checkout, and in which currency.</div>
+          </div>
+        </div>
+        <div className="sec-bd">
+          <div className="fgrid">
+            <div className="field">
+              <label className="label">Currency</label>
+              <select className="input" value={form.currency || 'USD'} disabled={saving}
+                onChange={(e) => set('currency', e.target.value)}>
+                {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label} ({c.symbol})</option>)}
+              </select>
+              <span className="hint">Prices, orders and bookings all use this.</span>
+            </div>
+
+            <div className="field">
+              <label className="label">Deposit</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input className="input" type="number" value={form.depositPct ?? ''}
+                  disabled={saving || Number(form.depositFlat) > 0} style={{ maxWidth: 92 }}
+                  onChange={(e) => set('depositPct', e.target.value === '' ? '' : Number(e.target.value))} />
+                <span style={{ alignSelf: 'center', color: 'var(--muted)', fontSize: 13 }}>% or</span>
+                <input className="input" type="number" value={form.depositFlat ?? ''} disabled={saving}
+                  onChange={(e) => set('depositFlat', e.target.value === '' ? null : Number(e.target.value))}
+                  placeholder={`flat ${sym}`} />
+              </div>
+              <span className="hint">A flat amount wins over the percentage when both are set.</span>
+            </div>
+
+            <div className="field full" style={{ gap: 10 }}>
+              <label className="check">
+                <input type="checkbox" checked={Boolean(form.acceptDeposit)} disabled={saving}
+                  onChange={(e) => set('acceptDeposit', e.target.checked)} />
+                <span><strong>Let customers pay a deposit online</strong><br />
+                  <span className="hint">Reserves the vehicle; you settle the balance in person.</span></span>
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={Boolean(form.acceptFull)} disabled={saving}
+                  onChange={(e) => set('acceptFull', e.target.checked)} />
+                <span><strong>Let customers pay in full online</strong><br />
+                  <span className="hint">For hires especially, this is how most bookings get confirmed.</span></span>
+              </label>
+            </div>
+
+            <div className="field full">
+              <div className="notice quiet">
+                <span>
+                  {provider === 'simulated'
+                    ? 'Forecourt is in test mode: checkout runs end to end but no card is charged. Once the platform connects Paystack or Stripe, these same buttons take real money.'
+                    : `Payments are live through ${provider}.`}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="form-acts sticky">
+        <button type="button" className="btn btn-ghost" onClick={() => { setForm({ ...dealership }); setErrors({}); }} disabled={saving || !dirty}>
+          Discard
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={saving || !dirty}>
+          {saving ? <><Spinner size={14} />Saving…</> : 'Save storefront'}
+        </button>
       </div>
     </form>
   );

@@ -2,11 +2,11 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { getDealership, listVehicles } from '../backend';
 import { Link } from '../lib/router';
 import { Loading, Empty, toast } from '../components/Ui';
-import { ISearch, IHeart, IStore } from '../components/Icons';
+import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe } from '../components/Icons';
 import Mark from '../components/Mark';
-import { compactMoney } from '../lib/format';
+import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
-import useBrand from './useBrand';
+import useBrand, { useSiteIdentity } from './useBrand';
 import VehicleCard from './VehicleCard';
 import VehicleDetail from './VehicleDetail';
 import CheckoutModal from './CheckoutModal';
@@ -36,6 +36,7 @@ export default function Storefront({ slug }) {
   const [checkout, setCheckout] = useState(null);
 
   useBrand(dealership);
+  useSiteIdentity(dealership);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -49,10 +50,6 @@ export default function Storefront({ slug }) {
 
   useEffect(() => { load(); }, [load]);
 
-  useEffect(() => {
-    if (dealership) document.title = `${dealership.name} · Forecourt`;
-  }, [dealership]);
-
   const toggleFav = useCallback((id) => {
     setFavs((prev) => {
       const next = new Set(prev);
@@ -61,11 +58,12 @@ export default function Storefront({ slug }) {
     });
   }, []);
 
-  // A vehicle belongs in rent view only if it has a daily rate, and in sale
-  // view only if it has a price — a dealership that does both usually has
-  // some cars in one column and some in the other.
+  // Sale and hire are separate offers on a vehicle, so a car shows up in the
+  // Buy column, the Rent column, or both, exactly as the dealer set it.
   const inMode = useCallback(
-    (v) => (mode === 'rent' ? Number(v.dailyRate) > 0 : Number(v.price) > 0),
+    (v) => (mode === 'rent'
+      ? (v.forRent ?? v.dailyRate != null) && Number(v.dailyRate) > 0
+      : (v.forSale ?? v.price != null) && Number(v.price) > 0),
     [mode]
   );
 
@@ -106,6 +104,8 @@ export default function Storefront({ slug }) {
     const values = live.map((v) => Number(mode === 'rent' ? v.dailyRate : v.price) || 0);
     return Math.min(...values);
   }, [vehicles, inMode, mode]);
+
+  const currency = dealership?.currency || 'USD';
 
   if (loading) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Opening storefront…" /></div>;
 
@@ -158,9 +158,11 @@ export default function Storefront({ slug }) {
       {/* ── Hero ────────────────────────────────────────────── */}
       <section className="store-hero">
         <div className="wrap">
-          <div className="eyebrow">{rentOnly ? 'Vehicle rental' : both ? 'Buy or rent' : 'Used car sales'}</div>
-          <h1>{dealership.name}</h1>
-          <p className="store-hero-sub">{dealership.tagline}</p>
+          <div className="eyebrow">
+            {dealership.heroEyebrow || (rentOnly ? 'Vehicle rental' : both ? 'Buy or rent' : 'Used car sales')}
+          </div>
+          <h1>{dealership.heroTitle || dealership.name}</h1>
+          <p className="store-hero-sub">{dealership.heroBlurb || dealership.tagline}</p>
 
           <div className="store-hero-meta">
             <div>
@@ -169,7 +171,7 @@ export default function Storefront({ slug }) {
             </div>
             {priceRange != null && (
               <div>
-                <div className="hero-stat-n mono">{compactMoney(priceRange)}{mode === 'rent' ? '/day' : ''}</div>
+                <div className="hero-stat-n mono">{compactMoney(priceRange, currency)}{mode === 'rent' ? '/day' : ''}</div>
                 <div className="hero-stat-l">Starting from</div>
               </div>
             )}
@@ -178,6 +180,14 @@ export default function Storefront({ slug }) {
               <div className="hero-stat-l">Call the desk</div>
             </div>
           </div>
+
+          {dealership.highlights?.length > 0 && (
+            <div className="usps">
+              {dealership.highlights.filter(Boolean).map((h) => (
+                <span className="usp" key={h}><ICheck />{h}</span>
+              ))}
+            </div>
+          )}
 
           {both && (
             <div className="mode-switch" style={{ marginTop: 26 }}>
@@ -226,6 +236,7 @@ export default function Storefront({ slug }) {
               <VehicleCard
                 key={v.id}
                 vehicle={v}
+                dealership={dealership}
                 mode={mode}
                 isFav={favs.has(v.id)}
                 onFav={toggleFav}
@@ -237,13 +248,48 @@ export default function Storefront({ slug }) {
         )}
       </main>
 
+      {/* ── In their own words ──────────────────────────────── */}
+      {(dealership.aboutBody || dealership.hours || dealership.address) && (
+        <section className="store-about">
+          <div className="wrap store-about-in">
+            {dealership.aboutBody && (
+              <div>
+                <h2 className="about-h">{dealership.aboutTitle || `About ${dealership.name}`}</h2>
+                <p className="about-p">{dealership.aboutBody}</p>
+              </div>
+            )}
+            <div className="about-facts">
+              {dealership.address && (
+                <div className="about-fact">
+                  <span className="about-fact-k"><IGlobe />Where to find us</span>
+                  <span>{dealership.address}</span>
+                </div>
+              )}
+              {dealership.hours && (
+                <div className="about-fact">
+                  <span className="about-fact-k"><ICal />Opening hours</span>
+                  <span>{dealership.hours}</span>
+                </div>
+              )}
+              {(mode === 'rent' ? dealership.rentalTerms : dealership.saleTerms) && (
+                <div className="about-fact">
+                  <span className="about-fact-k"><ICheck />{mode === 'rent' ? 'Hire terms' : 'Every car comes with'}</span>
+                  <span>{mode === 'rent' ? dealership.rentalTerms : dealership.saleTerms}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* ── Footer ──────────────────────────────────────────── */}
       <footer className="store-foot">
         <div className="wrap store-foot-in">
           <div>
             <div style={{ fontWeight: 650, color: 'var(--ink)' }}>{dealership.name}</div>
-            <div style={{ marginTop: 4 }}>{dealership.city}</div>
+            <div style={{ marginTop: 4 }}>{dealership.address || dealership.city}</div>
             <div>{dealership.email} · {dealership.phone}</div>
+            {dealership.hours && <div style={{ marginTop: 4 }}>{dealership.hours}</div>}
           </div>
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
             <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
@@ -254,6 +300,7 @@ export default function Storefront({ slug }) {
       {detail && (
         <VehicleDetail
           vehicle={detail}
+          dealership={dealership}
           mode={mode}
           isFav={favs.has(detail.id)}
           onFav={toggleFav}

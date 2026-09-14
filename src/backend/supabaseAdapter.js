@@ -18,20 +18,51 @@ export const supabase = isConfigured
   : null;
 
 const BRAND_BUCKET = 'brand';
+const PHOTO_BUCKET = 'photos';
 
 const fail = (label) => (error) => { throw new Error(`${label}: ${error.message}`); };
 
 // ── Row ⇄ app shape ────────────────────────────────────────────────────────
+// snake_case in Postgres, camelCase in React, one translation layer between.
 const toDealership = (r) => r && ({
   id: r.id, slug: r.slug, name: r.name, tagline: r.tagline || '', city: r.city || '',
   email: r.email || '', phone: r.phone || '', logo: r.logo || '🚘', accent: r.accent || '#2451d6',
   modes: { sale: r.sells !== false, rent: Boolean(r.rents) },
   plan: r.plan || 'starter', status: r.status || 'active', createdAt: r.created_at,
+  currency: r.currency || 'USD',
+
+  // Their words. Null means "use the default the storefront supplies".
+  heroEyebrow: r.hero_eyebrow ?? null, heroTitle: r.hero_title ?? null, heroBlurb: r.hero_blurb ?? null,
+  highlights: r.highlights || [], aboutTitle: r.about_title ?? null, aboutBody: r.about_body ?? null,
+  address: r.address || '', hours: r.hours || '',
+  saleTerms: r.sale_terms || '', rentalTerms: r.rental_terms || '',
+
+  financeEnabled: Boolean(r.finance_enabled), financeApr: r.finance_apr ?? 9.9,
+  financeDepositPct: r.finance_deposit_pct ?? 10, financeTerms: r.finance_terms || [24, 36, 48, 60],
+
+  rentalDeposit: r.rental_deposit ?? null, rentalMinDays: r.rental_min_days ?? 1,
+  rentalMinAge: r.rental_min_age ?? 21, rentalMileage: r.rental_mileage ?? null,
+  rentalInsurance: r.rental_insurance !== false,
+
+  acceptDeposit: Boolean(r.accept_deposit), acceptFull: Boolean(r.accept_full),
+  depositPct: r.deposit_pct ?? 10, depositFlat: r.deposit_flat ?? null,
+  payoutAccount: r.payout_account || '',
+
+  planStatus: r.plan_status || 'active', planRenewsAt: r.plan_renews_at, planReference: r.plan_reference,
 });
 
 const fromDealership = (d) => ({
   slug: d.slug, name: d.name, tagline: d.tagline, city: d.city, email: d.email, phone: d.phone,
-  logo: d.logo, accent: d.accent, plan: d.plan, status: d.status,
+  logo: d.logo, accent: d.accent, plan: d.plan, status: d.status, currency: d.currency,
+  hero_eyebrow: d.heroEyebrow, hero_title: d.heroTitle, hero_blurb: d.heroBlurb,
+  highlights: d.highlights, about_title: d.aboutTitle, about_body: d.aboutBody,
+  address: d.address, hours: d.hours, sale_terms: d.saleTerms, rental_terms: d.rentalTerms,
+  finance_enabled: d.financeEnabled, finance_apr: d.financeApr,
+  finance_deposit_pct: d.financeDepositPct, finance_terms: d.financeTerms,
+  rental_deposit: d.rentalDeposit, rental_min_days: d.rentalMinDays, rental_min_age: d.rentalMinAge,
+  rental_mileage: d.rentalMileage, rental_insurance: d.rentalInsurance,
+  accept_deposit: d.acceptDeposit, accept_full: d.acceptFull,
+  deposit_pct: d.depositPct, deposit_flat: d.depositFlat, payout_account: d.payoutAccount,
   ...(d.modes ? { sells: d.modes.sale, rents: d.modes.rent } : {}),
 });
 
@@ -43,6 +74,21 @@ const toVehicle = (r) => r && ({
   featured: r.featured || false, status: r.status || 'listed',
   description: r.description || '', features: r.features || [], images: r.images || [],
   createdAt: r.created_at,
+
+  // Which offers this vehicle carries. Older rows predate the flags, so fall
+  // back to whichever price they hold.
+  forSale: r.for_sale ?? r.price != null,
+  forRent: r.for_rent ?? r.daily_rate != null,
+
+  wasPrice: r.was_price ?? null, condition: r.condition || 'Used', colour: r.colour || '',
+  doors: r.doors ?? null, engine: r.engine || '', reg: r.reg || '', owners: r.owners ?? null,
+  serviceHistory: r.service_history || '', warrantyMonths: r.warranty_months ?? null,
+  financeAvailable: r.finance_available !== false,
+
+  weeklyRate: r.weekly_rate ?? null, monthlyRate: r.monthly_rate ?? null,
+  securityDeposit: r.security_deposit ?? null, mileageAllowance: r.mileage_allowance ?? null,
+  minDays: r.min_days ?? null, minAge: r.min_age ?? null,
+  insuranceIncluded: r.insurance_included ?? null,
 });
 
 const fromVehicle = (v) => ({
@@ -51,12 +97,25 @@ const fromVehicle = (v) => ({
   mileage: v.mileage, fuel_type: v.fuelType, transmission: v.transmission, seats: v.seats,
   stock: v.stock, high_demand: v.highDemand, featured: v.featured, status: v.status,
   description: v.description, features: v.features, images: v.images,
+  for_sale: v.forSale, for_rent: v.forRent,
+  was_price: v.wasPrice ?? null, condition: v.condition, colour: v.colour, doors: v.doors ?? null,
+  engine: v.engine, reg: v.reg, owners: v.owners ?? null, service_history: v.serviceHistory,
+  warranty_months: v.warrantyMonths ?? null, finance_available: v.financeAvailable,
+  weekly_rate: v.weeklyRate ?? null, monthly_rate: v.monthlyRate ?? null,
+  security_deposit: v.securityDeposit ?? null, mileage_allowance: v.mileageAllowance ?? null,
+  min_days: v.minDays ?? null, min_age: v.minAge ?? null, insurance_included: v.insuranceIncluded ?? null,
 });
 
 const toOrder = (r) => r && ({
   id: r.id, dealershipId: r.dealership_id, vehicleId: r.vehicle_id, vehicleName: r.vehicle_name,
   customerName: r.customer_name, customerEmail: r.customer_email, amount: r.amount,
   status: r.status, createdAt: r.created_at,
+  currency: r.currency || 'USD', intent: r.intent || 'enquiry',
+  paymentStatus: r.payment_status || 'unpaid', amountPaid: Number(r.amount_paid || 0),
+  paymentRef: r.payment_ref || '', paymentProvider: r.payment_provider || '',
+  financeWanted: Boolean(r.finance_wanted), financeDeposit: r.finance_deposit ?? null,
+  financeTerm: r.finance_term ?? null, financeMonthly: r.finance_monthly ?? null,
+  note: r.note || '',
 });
 
 const toBooking = (r) => r && ({
@@ -64,6 +123,10 @@ const toBooking = (r) => r && ({
   customerName: r.customer_name, customerEmail: r.customer_email,
   from: r.starts_on, to: r.ends_on, days: r.days, total: r.total,
   status: r.status, createdAt: r.created_at,
+  currency: r.currency || 'USD', intent: r.intent || 'enquiry',
+  paymentStatus: r.payment_status || 'unpaid', amountPaid: Number(r.amount_paid || 0),
+  paymentRef: r.payment_ref || '', paymentProvider: r.payment_provider || '',
+  depositDue: r.deposit_due ?? null, breakdown: r.breakdown || null, note: r.note || '',
 });
 
 // Only send the columns the caller actually changed.
@@ -99,8 +162,19 @@ export async function createDealership(d) {
 
 export async function updateDealership(id, patch) {
   const payload = {
-    ...pick(patch, { slug: 'slug', name: 'name', tagline: 'tagline', city: 'city', email: 'email',
-      phone: 'phone', logo: 'logo', accent: 'accent', plan: 'plan', status: 'status' }),
+    ...pick(patch, {
+      slug: 'slug', name: 'name', tagline: 'tagline', city: 'city', email: 'email',
+      phone: 'phone', logo: 'logo', accent: 'accent', plan: 'plan', status: 'status',
+      currency: 'currency', heroEyebrow: 'hero_eyebrow', heroTitle: 'hero_title', heroBlurb: 'hero_blurb',
+      highlights: 'highlights', aboutTitle: 'about_title', aboutBody: 'about_body',
+      address: 'address', hours: 'hours', saleTerms: 'sale_terms', rentalTerms: 'rental_terms',
+      financeEnabled: 'finance_enabled', financeApr: 'finance_apr',
+      financeDepositPct: 'finance_deposit_pct', financeTerms: 'finance_terms',
+      rentalDeposit: 'rental_deposit', rentalMinDays: 'rental_min_days', rentalMinAge: 'rental_min_age',
+      rentalMileage: 'rental_mileage', rentalInsurance: 'rental_insurance',
+      acceptDeposit: 'accept_deposit', acceptFull: 'accept_full',
+      depositPct: 'deposit_pct', depositFlat: 'deposit_flat', payoutAccount: 'payout_account',
+    }),
     ...(patch.modes ? { sells: patch.modes.sale, rents: patch.modes.rent } : {}),
   };
   const { data, error } = await supabase.from('dealerships').update(payload).eq('id', id).select().single();
@@ -137,11 +211,31 @@ export async function uploadLogo(dealershipId, file) {
 
 /** Best-effort cleanup of a logo we uploaded earlier; ignores anything else. */
 export async function removeLogo(logoUrl) {
-  const marker = `/storage/v1/object/public/${BRAND_BUCKET}/`;
-  const at = String(logoUrl || '').indexOf(marker);
+  return dropFile(BRAND_BUCKET, logoUrl);
+}
+
+export async function uploadPhoto(dealershipId, file) {
+  const ext = (file.name?.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+  const path = `${dealershipId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(path, file, {
+    cacheControl: '31536000', upsert: false, contentType: file.type || undefined,
+  });
+  if (error) fail('uploadPhoto')(error);
+  const { data } = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export async function removePhoto(photoUrl) {
+  return dropFile(PHOTO_BUCKET, photoUrl);
+}
+
+/** Deletes a file we hosted; a pasted third-party URL is left well alone. */
+async function dropFile(bucket, url) {
+  const marker = `/storage/v1/object/public/${bucket}/`;
+  const at = String(url || '').indexOf(marker);
   if (at === -1) return;
-  const path = decodeURIComponent(String(logoUrl).slice(at + marker.length).split('?')[0]);
-  await supabase.storage.from(BRAND_BUCKET).remove([path]);
+  const path = decodeURIComponent(String(url).slice(at + marker.length).split('?')[0]);
+  await supabase.storage.from(bucket).remove([path]);
 }
 
 // ── Vehicles ───────────────────────────────────────────────────────────────
@@ -171,6 +265,12 @@ export async function updateVehicle(id, patch) {
     dailyRate: 'daily_rate', mileage: 'mileage', fuelType: 'fuel_type', transmission: 'transmission',
     seats: 'seats', stock: 'stock', highDemand: 'high_demand', featured: 'featured',
     status: 'status', description: 'description', features: 'features', images: 'images',
+    forSale: 'for_sale', forRent: 'for_rent', wasPrice: 'was_price', condition: 'condition',
+    colour: 'colour', doors: 'doors', engine: 'engine', reg: 'reg', owners: 'owners',
+    serviceHistory: 'service_history', warrantyMonths: 'warranty_months',
+    financeAvailable: 'finance_available', weeklyRate: 'weekly_rate', monthlyRate: 'monthly_rate',
+    securityDeposit: 'security_deposit', mileageAllowance: 'mileage_allowance',
+    minDays: 'min_days', minAge: 'min_age', insuranceIncluded: 'insurance_included',
   });
   const { data, error } = await supabase.from('vehicles').update(payload).eq('id', id).select().single();
   if (error) fail('updateVehicle')(error);
@@ -200,6 +300,9 @@ export async function createOrder(o) {
   const { data, error } = await supabase.from('orders').insert({
     dealership_id: o.dealershipId, vehicle_id: o.vehicleId, vehicle_name: o.vehicleName,
     customer_name: o.customerName, customer_email: o.customerEmail, amount: o.amount, status: 'pending',
+    currency: o.currency || 'USD', intent: o.intent || 'enquiry', note: o.note || '',
+    finance_wanted: Boolean(o.financeWanted), finance_deposit: o.financeDeposit ?? null,
+    finance_term: o.financeTerm ?? null, finance_monthly: o.financeMonthly ?? null,
   }).select().single();
   if (error) fail('createOrder')(error);
   return toOrder(data);
@@ -225,6 +328,8 @@ export async function createBooking(b) {
     dealership_id: b.dealershipId, vehicle_id: b.vehicleId, vehicle_name: b.vehicleName,
     customer_name: b.customerName, customer_email: b.customerEmail,
     starts_on: b.from, ends_on: b.to, days: b.days, total: b.total, status: 'pending',
+    currency: b.currency || 'USD', intent: b.intent || 'enquiry', note: b.note || '',
+    deposit_due: b.depositDue ?? null, breakdown: b.breakdown || null,
   }).select().single();
   if (error) fail('createBooking')(error);
   return toBooking(data);
@@ -234,6 +339,89 @@ export async function updateBookingStatus(id, status) {
   const { data, error } = await supabase.from('bookings').update({ status }).eq('id', id).select().single();
   if (error) fail('updateBookingStatus')(error);
   return toBooking(data);
+}
+
+// ── Payments ───────────────────────────────────────────────────────────────
+// The provider lives in one row in Postgres. While it says 'simulated' the
+// whole flow runs end to end with no keys and no card — same rows, same
+// statuses, same screens — and the moment it names a real provider the checkout
+// step hands off to the edge function instead. Nothing else in the app changes.
+const toPayment = (r) => r && ({
+  id: r.id, dealershipId: r.dealership_id, kind: r.kind, subjectId: r.subject_id,
+  provider: r.provider, reference: r.reference, amount: Number(r.amount || 0),
+  currency: r.currency || 'USD', status: r.status, email: r.email || '',
+  detail: r.detail || {}, createdAt: r.created_at, settledAt: r.settled_at,
+});
+
+export async function paymentsMode() {
+  const { data, error } = await supabase
+    .from('platform_settings').select('payments_provider, plan_currency').eq('id', 1).maybeSingle();
+  if (error || !data) return { provider: 'simulated', planCurrency: 'USD' };
+  return { provider: data.payments_provider || 'simulated', planCurrency: data.plan_currency || 'USD' };
+}
+
+export async function setPaymentsProvider(provider) {
+  const { data, error } = await supabase.rpc('set_payments_provider', { p_provider: provider });
+  if (error) fail('setPaymentsProvider')(error);
+  return data;
+}
+
+export async function startPayment({ kind, dealershipId, subjectId, amount, currency, email, detail }) {
+  const { data, error } = await supabase.rpc('start_payment', {
+    p_kind: kind,
+    p_dealership: dealershipId ?? null,
+    p_subject: subjectId ?? null,
+    p_amount: amount,
+    p_currency: currency || 'USD',
+    p_email: email || '',
+    p_detail: detail || {},
+  });
+  if (error) fail('startPayment')(error);
+  return toPayment(Array.isArray(data) ? data[0] : data);
+}
+
+/**
+ * Hands a pending payment to the provider and returns the URL to send the
+ * customer to. Only called once a real provider is configured — see
+ * supabase/functions/payments for the server half.
+ */
+export async function checkoutUrl(payment, returnUrl) {
+  const { data, error } = await supabase.functions.invoke('payments', {
+    body: { action: 'checkout', reference: payment.reference, returnUrl },
+  });
+  if (error) throw new Error(`Could not reach the payment provider: ${error.message}`);
+  if (!data?.url) throw new Error(data?.error || 'The payment provider did not return a checkout link.');
+  return data.url;
+}
+
+/** Simulated mode only — live payments are settled by the provider webhook. */
+export async function settlePayment(reference) {
+  const { data, error } = await supabase.rpc('settle_payment', { p_reference: reference });
+  if (error) fail('settlePayment')(error);
+  return toPayment(Array.isArray(data) ? data[0] : data);
+}
+
+/** After a redirect back from a live provider: ask the server what happened. */
+export async function verifyPayment(reference) {
+  const { data, error } = await supabase.functions.invoke('payments', {
+    body: { action: 'verify', reference },
+  });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function getPayment(reference) {
+  const { data, error } = await supabase.from('payments').select('*').eq('reference', reference).maybeSingle();
+  if (error) fail('getPayment')(error);
+  return toPayment(data);
+}
+
+export async function listPayments(dealershipId) {
+  let q = supabase.from('payments').select('*').order('created_at', { ascending: false }).limit(100);
+  if (dealershipId) q = q.eq('dealership_id', dealershipId);
+  const { data, error } = await q;
+  if (error) fail('listPayments')(error);
+  return (data || []).map(toPayment);
 }
 
 // ── Platform staff ─────────────────────────────────────────────────────────
@@ -301,6 +489,10 @@ export async function signUp({ email, password, fullName, dealership }) {
     email,
     password,
     options: {
+      // Where the confirmation link lands. Without this Supabase sends people
+      // to the project's Site URL, which is why a confirmed account used to
+      // open a page that did nothing.
+      emailRedirectTo: `${window.location.origin}/auth/callback`,
       data: {
         full_name: fullName || '',
         ...(dealership ? { pending_dealership: fromDealership(dealership) } : {}),
@@ -326,7 +518,58 @@ export async function signIn(email, password) {
 }
 
 export async function resetPassword(email) {
-  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${window.location.origin}/auth/callback?intent=recovery`,
+  });
+  if (error) throw error;
+}
+
+/**
+ * Finishes whatever the emailed link started. Supabase sends people back in one
+ * of three shapes depending on the project's settings, and all three land here:
+ *   ?code=…            PKCE — exchange it for a session
+ *   #access_token=…    implicit — the client library has already consumed it
+ *   ?token_hash=&type= the newer verify links
+ * Returns the session it ended up with, or throws with something readable.
+ */
+export async function completeAuthCallback() {
+  const url = new URL(window.location.href);
+  const q = url.searchParams;
+  const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+
+  const problem = q.get('error_description') || hash.get('error_description') || q.get('error') || hash.get('error');
+  if (problem) throw new Error(decodeURIComponent(problem).replace(/\+/g, ' '));
+
+  const code = q.get('code');
+  if (code) {
+    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error) throw error;
+  }
+
+  const tokenHash = q.get('token_hash');
+  const type = q.get('type');
+  if (!code && tokenHash && type) {
+    const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+    if (error) throw error;
+  }
+
+  // detectSessionInUrl already handled #access_token before we got here.
+  return loadSession();
+}
+
+export async function updatePassword(password) {
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw error;
+  return loadSession();
+}
+
+/** Send the confirmation email again — links expire, and spam folders happen. */
+export async function resendConfirmation(email) {
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email,
+    options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+  });
   if (error) throw error;
 }
 

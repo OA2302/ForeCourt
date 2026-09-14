@@ -9,6 +9,8 @@ import { useState, useEffect, useCallback } from 'react';
  *   /d/:slug           a dealership storefront
  *   /dashboard[/:tab]  dealer CMS for the signed-in dealership
  *   /platform          Forecourt staff console
+ *   /auth/callback     where emailed confirm and reset links land
+ *   /pay/return        where a hosted checkout sends the customer back
  */
 
 let listeners = [];
@@ -43,6 +45,8 @@ export function parse(path) {
   if (parts[0] === 'd' && parts[1]) return { name: 'store', slug: parts[1], path };
   if (parts[0] === 'dashboard') return { name: 'dashboard', tab: parts[1] || 'overview', path };
   if (parts[0] === 'platform') return { name: 'platform', path };
+  if (parts[0] === 'auth') return { name: 'auth', path };
+  if (parts[0] === 'pay') return { name: 'pay', path };
   if (parts[0] === 'pricing') return { name: 'marketing', anchor: 'pricing', path };
   return { name: 'notfound', path };
 }

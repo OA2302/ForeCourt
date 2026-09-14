@@ -39,6 +39,45 @@ create table if not exists public.dealerships (
   created_at timestamptz not null default now()
 );
 
+-- Everything a dealership can say and charge on its own storefront. Added
+-- separately so an existing project upgrades in place.
+alter table public.dealerships
+  add column if not exists currency        text    not null default 'USD',
+  -- The words on their storefront. Null means "use the sensible default".
+  add column if not exists hero_eyebrow    text,
+  add column if not exists hero_title      text,
+  add column if not exists hero_blurb      text,
+  add column if not exists highlights      text[]  not null default '{}',
+  add column if not exists about_title     text,
+  add column if not exists about_body      text,
+  add column if not exists address         text    default '',
+  add column if not exists hours           text    default '',
+  add column if not exists sale_terms      text    default '',
+  add column if not exists rental_terms    text    default '',
+  -- Finance, the way a real forecourt advertises it.
+  add column if not exists finance_enabled     boolean not null default false,
+  add column if not exists finance_apr         numeric not null default 9.9,
+  add column if not exists finance_deposit_pct int     not null default 10,
+  add column if not exists finance_terms       int[]   not null default '{24,36,48,60}',
+  -- Rental house rules, inherited by every vehicle that does not override them.
+  add column if not exists rental_deposit    numeric,
+  add column if not exists rental_min_days   int     not null default 1,
+  add column if not exists rental_min_age    int     not null default 21,
+  add column if not exists rental_mileage    int,
+  add column if not exists rental_insurance  boolean not null default true,
+  -- What a customer may do at checkout. Enquiry is always allowed.
+  add column if not exists accept_deposit  boolean not null default false,
+  add column if not exists accept_full     boolean not null default false,
+  add column if not exists deposit_pct     int     not null default 10,
+  add column if not exists deposit_flat    numeric,
+  -- Where their money lands once a provider is connected (Paystack subaccount
+  -- code, Stripe account id). Null means the platform account collects.
+  add column if not exists payout_account  text,
+  -- Subscription state for their own plan.
+  add column if not exists plan_status     text not null default 'active',
+  add column if not exists plan_renews_at  timestamptz,
+  add column if not exists plan_reference  text;
+
 -- Who may operate which dealership. Platform staff hold a row with a null
 -- dealership_id — they are not tied to one tenant, they oversee all of them.
 create table if not exists public.memberships (
@@ -82,6 +121,37 @@ create table if not exists public.vehicles (
 );
 create index if not exists vehicles_by_dealership on public.vehicles (dealership_id, created_at desc);
 
+-- Sale and rental are independent offers on the same vehicle: a car can be for
+-- sale, in the hire fleet, or both, and each side carries its own terms.
+alter table public.vehicles
+  add column if not exists for_sale   boolean not null default true,
+  add column if not exists for_rent   boolean not null default false,
+  -- Forecourt-standard sale detail.
+  add column if not exists was_price        numeric,
+  add column if not exists condition        text default 'Used',
+  add column if not exists colour           text default '',
+  add column if not exists doors            int,
+  add column if not exists engine           text default '',
+  add column if not exists reg              text default '',
+  add column if not exists owners           int,
+  add column if not exists service_history  text default '',
+  add column if not exists warranty_months  int,
+  add column if not exists finance_available boolean not null default true,
+  -- Rate card and hire terms.
+  add column if not exists weekly_rate       numeric,
+  add column if not exists monthly_rate      numeric,
+  add column if not exists security_deposit  numeric,
+  add column if not exists mileage_allowance int,
+  add column if not exists min_days          int,
+  add column if not exists min_age           int,
+  add column if not exists insurance_included boolean;
+
+-- Older rows predate the flags: infer the offer from whichever price they hold.
+update public.vehicles
+   set for_sale = (price is not null),
+       for_rent = (daily_rate is not null)
+ where for_sale = true and for_rent = false and daily_rate is not null;
+
 -- ── Sales ─────────────────────────────────────────────────────────────────
 create table if not exists public.orders (
   id             uuid primary key default gen_random_uuid(),
@@ -95,6 +165,21 @@ create table if not exists public.orders (
   created_at     timestamptz not null default now()
 );
 create index if not exists orders_by_dealership on public.orders (dealership_id, created_at desc);
+
+-- What the customer chose at checkout: enquire, put a deposit down, or pay in
+-- full — and, if they asked for finance, the shape of the deal they want.
+alter table public.orders
+  add column if not exists currency         text not null default 'USD',
+  add column if not exists intent           text not null default 'enquiry',  -- enquiry | deposit | full
+  add column if not exists payment_status   text not null default 'unpaid',   -- unpaid | paid
+  add column if not exists amount_paid      numeric not null default 0,
+  add column if not exists payment_ref      text,
+  add column if not exists payment_provider text,
+  add column if not exists finance_wanted   boolean not null default false,
+  add column if not exists finance_deposit  numeric,
+  add column if not exists finance_term     int,
+  add column if not exists finance_monthly  numeric,
+  add column if not exists note             text default '';
 
 -- ── Rentals ───────────────────────────────────────────────────────────────
 create table if not exists public.bookings (
@@ -114,6 +199,39 @@ create table if not exists public.bookings (
 );
 create index if not exists bookings_by_dealership on public.bookings (dealership_id, created_at desc);
 
+-- `breakdown` keeps the rate card the quote was built from, so a booking can
+-- still be explained to the customer months later even if the rates moved.
+alter table public.bookings
+  add column if not exists currency         text not null default 'USD',
+  add column if not exists intent           text not null default 'enquiry',
+  add column if not exists payment_status   text not null default 'unpaid',
+  add column if not exists amount_paid      numeric not null default 0,
+  add column if not exists payment_ref      text,
+  add column if not exists payment_provider text,
+  add column if not exists deposit_due      numeric,
+  add column if not exists breakdown        jsonb,
+  add column if not exists note             text default '';
+
+-- ── Money that actually moved ─────────────────────────────────────────────
+-- One row per attempt, written by the app when it starts a checkout and by the
+-- provider webhook when it settles. Reconciliation lives here, not in the UI.
+create table if not exists public.payments (
+  id            uuid primary key default gen_random_uuid(),
+  dealership_id uuid references public.dealerships(id) on delete set null,
+  kind          text not null,                    -- plan | order | booking
+  subject_id    uuid,                             -- the order/booking it settles
+  provider      text not null default 'simulated',
+  reference     text unique not null,
+  amount        numeric not null,
+  currency      text not null default 'USD',
+  status        text not null default 'pending',  -- pending | paid | failed | refunded
+  email         text default '',
+  detail        jsonb,
+  created_at    timestamptz not null default now(),
+  settled_at    timestamptz
+);
+create index if not exists payments_by_dealership on public.payments (dealership_id, created_at desc);
+
 -- ── Stock decrement that cannot race ──────────────────────────────────────
 -- Two buyers hitting the last unit at once: the conditional update means only
 -- one of them wins, and the loser gets 'out of stock' rather than a negative.
@@ -132,6 +250,147 @@ begin
   get diagnostics affected = row_count;
   if affected = 0 then
     raise exception 'vehicle is out of stock';
+  end if;
+end;
+$$;
+
+-- ── Payments ──────────────────────────────────────────────────────────────
+-- One switch decides whether money is real. Until a provider is connected the
+-- platform runs 'simulated': the same flow, the same rows, no card. Flip it to
+-- 'paystack' or 'stripe' (platform console, or the statement below) once the
+-- edge function holds a secret key, and the client code path does not change.
+create table if not exists public.platform_settings (
+  id                 int primary key default 1 check (id = 1),
+  payments_provider  text not null default 'simulated',
+  plan_currency      text not null default 'USD',
+  updated_at         timestamptz not null default now()
+);
+insert into public.platform_settings (id) values (1) on conflict (id) do nothing;
+
+create or replace function public.set_payments_provider(p_provider text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can change the payments provider' using errcode = '42501';
+  end if;
+  if p_provider not in ('simulated', 'paystack', 'stripe') then
+    raise exception 'Unknown provider: %', p_provider;
+  end if;
+  update public.platform_settings set payments_provider = p_provider, updated_at = now() where id = 1;
+  return p_provider;
+end;
+$$;
+
+-- Opens a payment attempt. Shoppers are anonymous, so this is deliberately
+-- callable by anon — it only ever creates a pending row it just made up a
+-- reference for, and settling is a separate, guarded step.
+create or replace function public.start_payment(
+  p_kind text, p_dealership uuid, p_subject uuid,
+  p_amount numeric, p_currency text, p_email text, p_detail jsonb default '{}'::jsonb
+)
+returns public.payments
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  pay public.payments;
+begin
+  if p_kind not in ('plan', 'order', 'booking') then
+    raise exception 'Unknown payment kind: %', p_kind;
+  end if;
+  if coalesce(p_amount, 0) <= 0 then
+    raise exception 'A payment needs an amount';
+  end if;
+
+  insert into public.payments (dealership_id, kind, subject_id, provider, reference, amount, currency, email, detail)
+  values (
+    p_dealership, p_kind, p_subject,
+    (select payments_provider from public.platform_settings where id = 1),
+    'FC-' || upper(encode(gen_random_bytes(7), 'hex')),
+    p_amount, coalesce(nullif(p_currency, ''), 'USD'), coalesce(p_email, ''), coalesce(p_detail, '{}'::jsonb)
+  )
+  returning * into pay;
+  return pay;
+end;
+$$;
+
+-- Marks a payment settled and applies what it bought. Refuses outright once a
+-- real provider is connected: from then on only the webhook (service role,
+-- which bypasses RLS and this guard) may say that money arrived.
+create or replace function public.settle_payment(p_reference text)
+returns public.payments
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  pay      public.payments;
+  provider text;
+begin
+  select payments_provider into provider from public.platform_settings where id = 1;
+  if provider <> 'simulated' then
+    raise exception 'Payments are live — only the provider webhook can settle a payment' using errcode = '42501';
+  end if;
+
+  update public.payments
+     set status = 'paid', settled_at = now()
+   where reference = p_reference and status = 'pending'
+  returning * into pay;
+
+  if pay.id is null then
+    raise exception 'No pending payment with that reference';
+  end if;
+
+  perform public.apply_payment(pay.id);
+  select * into pay from public.payments where id = pay.id;
+  return pay;
+end;
+$$;
+
+-- What a settled payment actually changes. Called by settle_payment above and
+-- by the provider webhook once it has verified the charge.
+create or replace function public.apply_payment(p_payment uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  p public.payments;
+begin
+  select * into p from public.payments where id = p_payment;
+  if not found or p.status <> 'paid' then return; end if;
+
+  if p.kind = 'order' then
+    update public.orders
+       set payment_status = case when p.detail->>'intent' = 'full' then 'paid' else 'deposit_paid' end,
+           amount_paid    = coalesce(amount_paid, 0) + p.amount,
+           payment_ref    = p.reference,
+           payment_provider = p.provider,
+           status         = case when status = 'pending' then 'confirmed' else status end
+     where id = p.subject_id;
+
+  elsif p.kind = 'booking' then
+    update public.bookings
+       set payment_status = case when p.detail->>'intent' = 'full' then 'paid' else 'deposit_paid' end,
+           amount_paid    = coalesce(amount_paid, 0) + p.amount,
+           payment_ref    = p.reference,
+           payment_provider = p.provider,
+           status         = case when status = 'pending' then 'confirmed' else status end
+     where id = p.subject_id;
+
+  elsif p.kind = 'plan' then
+    update public.dealerships
+       set plan           = coalesce(p.detail->>'plan', plan),
+           plan_status    = 'active',
+           plan_renews_at = now() + interval '30 days',
+           plan_reference = p.reference
+     where id = p.dealership_id;
   end if;
 end;
 $$;
@@ -384,6 +643,10 @@ $$;
 -- new_dealership_for is never callable from outside — the two entry points
 -- below are already running as its owner when they call it.
 revoke all on function public.new_dealership_for(uuid, jsonb)  from public;
+revoke all on function public.apply_payment(uuid)              from public;
+revoke all on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) from public;
+revoke all on function public.settle_payment(text)             from public;
+revoke all on function public.set_payments_provider(text)      from public;
 revoke all on function public.create_dealership(jsonb)         from public;
 revoke all on function public.claim_membership()               from public;
 revoke all on function public.grant_platform_admin(text)       from public;
@@ -396,6 +659,12 @@ grant execute on function public.claim_membership()           to authenticated;
 grant execute on function public.grant_platform_admin(text)   to authenticated;
 grant execute on function public.revoke_platform_admin(text)  to authenticated;
 grant execute on function public.list_platform_admins()       to authenticated;
+grant execute on function public.set_payments_provider(text)  to authenticated;
+-- Shoppers are anonymous when they pay, so these two are open to anon. Neither
+-- can invent money: start_payment only opens a pending row, and settle_payment
+-- refuses the moment a real provider is connected.
+grant execute on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) to anon, authenticated;
+grant execute on function public.settle_payment(text)         to anon, authenticated;
 
 -- ── Row-level security ────────────────────────────────────────────────────
 alter table public.dealerships             enable row level security;
@@ -404,6 +673,18 @@ alter table public.platform_admin_invites  enable row level security;
 alter table public.vehicles                enable row level security;
 alter table public.orders                  enable row level security;
 alter table public.bookings                enable row level security;
+alter table public.payments                enable row level security;
+alter table public.platform_settings       enable row level security;
+
+-- Payments are written only through start_payment/settle_payment (or the
+-- provider webhook, which runs as the service role and bypasses RLS).
+drop policy if exists payments_read on public.payments;
+create policy payments_read on public.payments
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+-- Everyone needs to know whether money is real here; nobody but staff sets it.
+drop policy if exists settings_read on public.platform_settings;
+create policy settings_read on public.platform_settings for select using (true);
 
 -- Dealerships: anyone may read an active storefront; only its own staff (or
 -- platform staff) may change it. Creation goes through create_dealership(),
@@ -519,5 +800,39 @@ drop policy if exists brand_delete on storage.objects;
 create policy brand_delete on storage.objects
   for delete to authenticated using (
     bucket_id = 'brand'
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+  );
+
+-- Vehicle photography. Same folder rule, roomier limit — these are car photos,
+-- not 40px marks, though the browser shrinks them to 1600px before they land.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('photos', 'photos', true, 6291456, array['image/png','image/jpeg','image/webp','image/avif'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists photos_read on storage.objects;
+create policy photos_read on storage.objects
+  for select using (bucket_id = 'photos');
+
+drop policy if exists photos_insert on storage.objects;
+create policy photos_insert on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'photos'
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+  );
+
+drop policy if exists photos_update on storage.objects;
+create policy photos_update on storage.objects
+  for update to authenticated using (
+    bucket_id = 'photos'
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+  );
+
+drop policy if exists photos_delete on storage.objects;
+create policy photos_delete on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'photos'
     and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
   );

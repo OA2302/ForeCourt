@@ -1,5 +1,6 @@
 import { ICar, ITag, IKey, IChart, IExternal, IPlus } from '../components/Icons';
-import { money, compactMoney, date, shortDate } from '../lib/format';
+import { date, shortDate } from '../lib/format';
+import { moneyIn, compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { Link } from '../lib/router';
 import { Empty } from '../components/Ui';
@@ -17,6 +18,7 @@ const Stat = ({ label, value, note, icon }) => (
 );
 
 export default function Overview({ dealership, vehicles, orders, bookings, onGo }) {
+  const money = moneyIn(dealership.currency);
   const live = vehicles.filter((v) => !isOut(v));
   const plan = PLANS[dealership.plan] || PLANS.starter;
 
@@ -44,11 +46,11 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
         <Stat label="Listings live" value={live.length} icon={<ICar />}
           note={`${vehicles.length} total${plan.listings !== Infinity ? ` of ${plan.listings} allowed` : ''}`} />
         {dealership.modes.sale && (
-          <Stat label="Sales booked" value={compactMoney(salesRevenue)} icon={<ITag />}
+          <Stat label="Sales booked" value={compactMoney(salesRevenue, dealership.currency)} icon={<ITag />}
             note={`${orders.length} order${orders.length !== 1 ? 's' : ''} all time`} />
         )}
         {dealership.modes.rent && (
-          <Stat label="Rental income" value={compactMoney(rentRevenue)} icon={<IKey />}
+          <Stat label="Rental income" value={compactMoney(rentRevenue, dealership.currency)} icon={<IKey />}
             note={`${bookings.length} booking${bookings.length !== 1 ? 's' : ''} all time`} />
         )}
         <Stat label="Needs attention" value={openOrders + openBookings} icon={<IChart />}

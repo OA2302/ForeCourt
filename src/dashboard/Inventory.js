@@ -1,9 +1,11 @@
 import { useState, useMemo } from 'react';
-import { addVehicle, updateVehicle, deleteVehicle } from '../backend';
+import { addVehicle, updateVehicle, deleteVehicle, removePhoto, PLANS } from '../backend';
 import { Empty, Confirm, toast } from '../components/Ui';
-import { ISearch, IEdit, ITrash, IBolt, IPlus } from '../components/Icons';
-import { money, miles } from '../lib/format';
+import { ISearch, IEdit, ITrash, IBolt, IPlus, ITag, IKey } from '../components/Icons';
+import { miles } from '../lib/format';
+import { moneyIn } from '../lib/money';
 import { isOut } from '../components/Availability';
+import { navigate } from '../lib/router';
 import VehicleForm from './VehicleForm';
 
 export default function Inventory({ dealership, vehicles, reload }) {
@@ -14,6 +16,12 @@ export default function Inventory({ dealership, vehicles, reload }) {
   const [filter, setFilter] = useState('all');
 
   const modes = dealership.modes;
+  const money = moneyIn(dealership.currency);
+
+  // Plans cap how much stock a storefront may carry. Hit it and the way out is
+  // an upgrade, not a silent failure on save.
+  const plan = PLANS[dealership.plan] || PLANS.free;
+  const atCap = vehicles.length >= plan.listings;
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -33,6 +41,7 @@ export default function Inventory({ dealership, vehicles, reload }) {
 
   const save = async (data) => {
     if (editing === 'new') {
+      if (atCap) { toast(`The ${plan.name} plan stops at ${plan.listings} listings.`, 'error'); return; }
       await addVehicle({ ...data, dealershipId: dealership.id });
       toast('Vehicle added', 'success');
     } else {
@@ -57,6 +66,8 @@ export default function Inventory({ dealership, vehicles, reload }) {
 
   const remove = async (v) => {
     await deleteVehicle(v.id);
+    // Their photos are no use to anyone now.
+    await Promise.all((v.images || []).map((url) => removePhoto(url).catch(() => {})));
     toast(`${v.name} removed`, 'info');
     setConfirm(null);
     reload();
@@ -75,6 +86,7 @@ export default function Inventory({ dealership, vehicles, reload }) {
         <div className="sec-bd">
           <VehicleForm
             initial={editing === 'new' ? null : editing}
+            dealership={dealership}
             modes={modes}
             onSave={save}
             onCancel={() => setEditing(null)}
@@ -94,8 +106,20 @@ export default function Inventory({ dealership, vehicles, reload }) {
             <div className="sec-h">Inventory</div>
             <div className="sec-s">{vehicles.length} listing{vehicles.length !== 1 ? 's' : ''} · {live} available · {vehicles.length - live} out</div>
           </div>
-          <button className="btn btn-primary btn-sm" onClick={() => setEditing('new')}><IPlus />Add vehicle</button>
+          <button className="btn btn-primary btn-sm" onClick={() => setEditing('new')} disabled={atCap}>
+            <IPlus />Add vehicle
+          </button>
         </div>
+
+        {atCap && (
+          <div className="notice">
+            <span>
+              You are using all <strong>{plan.listings}</strong> listings on the {plan.name} plan.
+              Upgrade to add more, or take one off sale.
+            </span>
+            <button className="btn btn-sm btn-primary" onClick={() => navigate('/dashboard/billing')}>See plans</button>
+          </div>
+        )}
 
         <div className="toolbar">
           <div className="search-box">
@@ -149,16 +173,17 @@ export default function Inventory({ dealership, vehicles, reload }) {
                     </div>
 
                     <div className="inv-prices">
-                      {v.price > 0 && (
+                      {v.forSale && v.price > 0 && (
                         <div>
-                          <div className="inv-price-k">Sale</div>
+                          <div className="inv-price-k"><ITag />Sale</div>
                           <div className="inv-price-v mono">{money(v.price)}</div>
                         </div>
                       )}
-                      {v.dailyRate > 0 && (
+                      {v.forRent && v.dailyRate > 0 && (
                         <div>
-                          <div className="inv-price-k">Per day</div>
+                          <div className="inv-price-k"><IKey />Per day</div>
                           <div className="inv-price-v mono">{money(v.dailyRate)}</div>
+                          {v.weeklyRate > 0 && <div className="inv-price-note">{money(v.weeklyRate)}/week</div>}
                         </div>
                       )}
                     </div>

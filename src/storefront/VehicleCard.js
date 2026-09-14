@@ -1,11 +1,26 @@
 import { IHeart, IGauge, IGear, IUsers, IFuel } from '../components/Icons';
 import Availability, { isOut } from '../components/Availability';
-import { money, miles } from '../lib/format';
+import { miles } from '../lib/format';
+import { moneyIn } from '../lib/money';
+import { financeQuote } from '../lib/pricing';
 
-export default function VehicleCard({ vehicle, mode, isFav, onFav, onOpen, onAct }) {
+export default function VehicleCard({ vehicle, dealership, mode, isFav, onFav, onOpen, onAct }) {
   const out = isOut(vehicle);
   const rent = mode === 'rent';
   const shot = vehicle.images?.[0];
+  const money = moneyIn(dealership?.currency);
+
+  const reduced = !rent && vehicle.wasPrice > 0 && vehicle.wasPrice > vehicle.price;
+
+  // The monthly figure is what buyers actually compare, so it goes on the card.
+  const monthly = !rent && dealership?.financeEnabled && vehicle.financeAvailable && vehicle.price > 0
+    ? financeQuote({
+      price: vehicle.price,
+      deposit: Math.round((vehicle.price * (dealership.financeDepositPct || 10)) / 100),
+      apr: dealership.financeApr,
+      months: dealership.financeTerms?.[2] || 48,
+    }).monthly
+    : null;
 
   return (
     <article className={`v-card${out ? ' out' : ''}`}>
@@ -16,8 +31,11 @@ export default function VehicleCard({ vehicle, mode, isFav, onFav, onOpen, onAct
 
         <div className="v-shot-tags">
           {vehicle.featured && !out && <span className="tag tag-featured">Featured</span>}
+          {reduced && <span className="tag tag-cut">Reduced</span>}
           <span className="tag">{vehicle.bodyType}</span>
         </div>
+
+        {vehicle.images?.length > 1 && <span className="v-shot-count">{vehicle.images.length} photos</span>}
 
         <button
           className={`v-fav${isFav ? ' on' : ''}`}
@@ -37,7 +55,9 @@ export default function VehicleCard({ vehicle, mode, isFav, onFav, onOpen, onAct
           </div>
           <div className="v-price mono">
             {rent ? money(vehicle.dailyRate) : money(vehicle.price)}
-            {rent && <small>per day</small>}
+            {rent
+              ? <small>per day</small>
+              : reduced && <small className="was">{money(vehicle.wasPrice)}</small>}
           </div>
         </div>
 
@@ -48,7 +68,17 @@ export default function VehicleCard({ vehicle, mode, isFav, onFav, onOpen, onAct
           <span className="v-spec"><IUsers />{vehicle.seats}</span>
         </div>
 
-        <Availability vehicle={vehicle} mode={mode} />
+        <div className="v-pillrow">
+          <Availability vehicle={vehicle} mode={mode} />
+          {rent && vehicle.weeklyRate > 0 && (
+            <span className="pill pill-grey">{money(vehicle.weeklyRate)} a week</span>
+          )}
+          {!rent && monthly != null && (
+            <span className="pill pill-grey">{money(monthly)}/mo finance</span>
+          )}
+          {!rent && vehicle.forRent && <span className="pill pill-grey">Also for hire</span>}
+          {rent && vehicle.forSale && <span className="pill pill-grey">Also for sale</span>}
+        </div>
 
         <div className="v-foot">
           <button className="btn btn-ghost btn-sm grow" onClick={() => onOpen(vehicle)}>Details</button>

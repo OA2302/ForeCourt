@@ -33,9 +33,24 @@ export const listBookings      = (...a) => api.listBookings(...a);
 export const createBooking     = (...a) => api.createBooking(...a);
 export const updateBookingStatus = (...a) => api.updateBookingStatus(...a);
 
-/** Branding uploads: a real bucket with Supabase, an inline data URL in demo. */
+/** Image uploads: real buckets with Supabase, inline data URLs in demo. */
 export const uploadLogo        = (...a) => api.uploadLogo(...a);
 export const removeLogo        = (...a) => api.removeLogo(...a);
+export const uploadPhoto       = (...a) => api.uploadPhoto(...a);
+export const removePhoto       = (...a) => api.removePhoto(...a);
+
+/**
+ * Payments. Identical surface whether the platform is simulating or charging
+ * a real card — only `paymentsMode().provider` tells them apart.
+ */
+export const paymentsMode        = (...a) => api.paymentsMode(...a);
+export const setPaymentsProvider = (...a) => api.setPaymentsProvider(...a);
+export const startPayment        = (...a) => api.startPayment(...a);
+export const settlePayment       = (...a) => api.settlePayment(...a);
+export const checkoutUrl         = (...a) => api.checkoutUrl(...a);
+export const verifyPayment       = (...a) => api.verifyPayment(...a);
+export const getPayment          = (...a) => api.getPayment(...a);
+export const listPayments        = (...a) => api.listPayments(...a);
 
 /** Platform staff — the admins who oversee every tenant. */
 export const listPlatformAdmins  = (...a) => api.listPlatformAdmins(...a);
@@ -45,6 +60,9 @@ export const revokePlatformAdmin = (...a) => api.revokePlatformAdmin(...a);
 export const signUp            = (...a) => api.signUp(...a);
 export const signIn            = (...a) => api.signIn(...a);
 export const resetPassword     = (...a) => api.resetPassword(...a);
+export const updatePassword    = (...a) => api.updatePassword(...a);
+export const resendConfirmation = (...a) => api.resendConfirmation(...a);
+export const completeAuthCallback = (...a) => api.completeAuthCallback(...a);
 export const getSession        = () => api.getSession();
 export const signOut           = () => api.signOut();
 

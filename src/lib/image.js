@@ -1,11 +1,10 @@
 /**
- * Client-side image prep for uploaded logos. A dealer will hand you a 4 MB
- * phone photo of their signage; the storefront needs a 512px mark. Shrinking
- * before the upload keeps us under the bucket's limit and keeps storefronts
- * fast, and it is the difference between a logo that loads and one that does not.
+ * Client-side image prep for anything a dealer uploads. They will hand you a
+ * 6 MB photo straight off a phone; the storefront needs a 1600px shot and a
+ * 512px mark. Shrinking before the upload keeps us inside the bucket limits,
+ * keeps storefronts fast, and is the difference between a photo that loads on
+ * a phone on 3G and one that does not.
  */
-
-const MAX_BYTES = 2 * 1024 * 1024;
 
 /** Formats we hand through untouched — a canvas would flatten or freeze them. */
 const AS_IS = ['image/svg+xml', 'image/gif'];
@@ -22,22 +21,18 @@ const loadImage = (file) => new Promise((resolve, reject) => {
   img.src = url;
 });
 
-/**
- * Validates, then squares off and shrinks to `max` px on the long edge.
- * Returns a File ready to upload — the original when nothing needs doing.
- */
-export async function prepareLogo(file, max = 512) {
+async function shrink(file, { max, limit, quality, keepAlpha }) {
   if (!file) throw new Error('No file chosen.');
-  if (!/^image\//.test(file.type || '')) throw new Error('Pick an image — PNG, JPG, WEBP or SVG.');
+  if (!/^image\//.test(file.type || '')) throw new Error('Pick an image — PNG, JPG or WEBP.');
 
   if (AS_IS.includes(file.type)) {
-    if (file.size > MAX_BYTES) throw new Error(`That file is ${prettySize(file.size)} — keep logos under 2 MB.`);
+    if (file.size > limit) throw new Error(`That file is ${prettySize(file.size)} — keep it under ${prettySize(limit)}.`);
     return file;
   }
 
   const img = await loadImage(file);
   const scale = Math.min(1, max / Math.max(img.width, img.height));
-  if (scale === 1 && file.size <= MAX_BYTES) return file;
+  if (scale === 1 && file.size <= limit) return file;
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -46,15 +41,30 @@ export async function prepareLogo(file, max = 512) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-  // PNG keeps transparency, which most marks rely on; photos go out as JPEG.
-  const type = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
+  // PNG keeps transparency, which marks rely on; photographs go out as JPEG.
+  const type = keepAlpha && file.type !== 'image/jpeg' ? 'image/png' : 'image/jpeg';
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
   if (!blob) return file;
-  if (blob.size > MAX_BYTES) throw new Error('That image is too heavy even after resizing — try a simpler one.');
+  if (blob.size > limit) throw new Error('That image is too heavy even after resizing — try a simpler one.');
 
-  const name = (file.name || 'logo').replace(/\.[^.]+$/, '') + (type === 'image/jpeg' ? '.jpg' : '.png');
+  const name = (file.name || 'image').replace(/\.[^.]+$/, '') + (type === 'image/jpeg' ? '.jpg' : '.png');
   return new File([blob], name, { type });
 }
+
+/** A storefront mark: small, square-ish, transparency preserved. */
+export const prepareLogo = (file) =>
+  shrink(file, { max: 512, limit: 2 * 1024 * 1024, quality: 0.92, keepAlpha: true });
+
+/** A vehicle photo: wide, detailed, but never more than a phone can load fast. */
+export const preparePhoto = (file) =>
+  shrink(file, { max: 1600, limit: 6 * 1024 * 1024, quality: 0.86, keepAlpha: false });
+
+/**
+ * Demo mode has no bucket, so photos are inlined as data URLs in localStorage —
+ * a few full-size shots would blow the 5 MB quota and silently lose the lot.
+ */
+export const prepareDemoPhoto = (file) =>
+  shrink(file, { max: 900, limit: 900 * 1024, quality: 0.7, keepAlpha: false });
 
 export const toDataUrl = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
