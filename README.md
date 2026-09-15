@@ -144,21 +144,25 @@ row-level security already keeps a dealership to its own orders, so Northgate
 never learns their buyer also rents in Lisbon. The sign-in renders inside the
 storefront in that dealership's colours, so it still reads as theirs.
 
-**No passwords.** A shopper enters their email and a six-digit code, in the same
-modal, mid-checkout — a confirmation link would send them to their inbox and
-back to a page that has forgotten the car. If the code has not been switched on
-in the email template yet (see SMTP, below), the link in that same email works
-too and brings them back to the storefront they started from. It also means there is no redirect URL
-involved, so this keeps working untouched if dealerships ever get their own
-domains. Staff keep email and password; different people, different needs.
+**Email and password**, the same as staff use — [`CustomerAuth`](src/customer/CustomerAuth.js)
+is a small sign-in-or-create-account form that folds into the checkout as a
+step, pops in a modal from the storefront nav, or stands alone on `/account`.
+It shares `signUp()` / `signIn()` / `resetPassword()` with the dealer and
+platform flows in [the backend facade](src/backend/index.js) — nothing
+customer-specific in the account itself, only the `customer_profiles` and
+`saved_vehicles` rows that go with it. A signup can still need email
+confirmation, depending on the project's settings, and `CustomerAuth` handles
+that the same way a dealer's own signup does, with a "check your inbox" screen.
 
 The account lives at `/account`: orders and bookings across every dealership,
 saved vehicles, and the name and phone that get filled in for them next time.
 Saving a car asks you to sign in first — a heart kept in a browser belongs to
 nobody, and cannot follow you to your phone.
 
-Demo mode accepts any six digits, so the whole flow is testable with no
-Supabase project at all.
+Demo mode keeps its own small password store in `localStorage` — not real
+security, but demo mode already keeps everything in the clear, so it is no
+different a promise than anything else there. The whole flow is testable with
+no Supabase project at all.
 
 ---
 
@@ -276,15 +280,10 @@ and both bite in production:
 
 So set up SMTP — Resend, Brevo, Mailgun and SendGrid all have free tiers big
 enough to start, and Supabase takes the host, port, user and password under
-Authentication → Emails → SMTP Settings. Once it is on, the templates unlock:
-add `{{ .Token }}` to **Magic link or OTP** so the six-digit code appears in the
-body.
-
-Until you get to it, customer sign-in still works. The email Supabase sends by
-default carries a link rather than a code, and the link lands on
-`/auth/callback`, which signs the shopper in and returns them to the storefront
-they came from — so the sign-in screen offers both and either one gets them
-through.
+Authentication → Emails → SMTP Settings. This matters more than it might look:
+every signup that needs confirming and every password reset is an email, and
+the built-in mailer's rate limit is the kind of thing that only shows up once
+real customers are signing up.
 
 One deployment note: [`vercel.json`](vercel.json) rewrites every path to
 `index.html`. This app does its own routing, so without that rewrite anything

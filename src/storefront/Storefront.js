@@ -366,8 +366,8 @@ export default function Storefront({ slug, session, onSession }) {
 
       {authOpen && (
         <Modal
-          title={`Sign in to ${dealership.name}`}
-          subtitle="Your orders and saved cars, kept against your email."
+          title="Your account"
+          subtitle={`One Forecourt account gets you into ${dealership.name} and everywhere else.`}
           onClose={() => setAuthOpen(false)}
         >
           <CustomerAuth

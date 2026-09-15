@@ -70,11 +70,10 @@ export const grantPlatformAdmin  = (...a) => api.grantPlatformAdmin(...a);
 export const revokePlatformAdmin = (...a) => api.revokePlatformAdmin(...a);
 
 /**
- * Shoppers. A customer is an authenticated user with no membership — they sign
- * in with a one-time code, which keeps the whole thing inside the checkout.
+ * Shoppers. A customer is an authenticated user with no membership — signUp()
+ * and signIn() below handle their account the same as a dealer's or a platform
+ * admin's, and claim_membership() in Postgres gives it the 'customer' role.
  */
-export const sendLoginCode       = (...a) => api.sendLoginCode(...a);
-export const verifyLoginCode     = (...a) => api.verifyLoginCode(...a);
 export const getCustomerProfile  = (...a) => api.getCustomerProfile(...a);
 export const saveCustomerProfile = (...a) => api.saveCustomerProfile(...a);
 export const myOrders            = (...a) => api.myOrders(...a);

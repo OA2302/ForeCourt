@@ -323,7 +323,7 @@ export default function CheckoutModal({
         <Field
           label="Email"
           error={errors.email}
-          hint={signedIn ? 'Signed in — this order will be saved to your account.' : 'We send a six-digit code to confirm it is you.'}
+          hint={signedIn ? 'Signed in — this order will be saved to your account.' : 'You will sign in or create an account on the next step.'}
         >
           <input className={`input${errors.email ? ' bad' : ''}`} type="email" value={email}
             onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"

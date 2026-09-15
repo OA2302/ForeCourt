@@ -88,7 +88,7 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
         </Link>
         <div className="auth-card">
           <h1 className="auth-h">Your orders and saved cars</h1>
-          <p className="auth-p">Sign in with your email to see everything you have ordered or booked.</p>
+          <p className="auth-p">Sign in, or create an account to see everything you have ordered or booked.</p>
           <CustomerAuth onDone={() => window.location.reload()} />
         </div>
         <p className="auth-foot"><Link to="/">Back to Forecourt</Link></p>

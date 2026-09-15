@@ -421,31 +421,11 @@ export async function removeBlock(id) {
 }
 
 // ── Customers ──────────────────────────────────────────────────────────────
-// Shoppers sign in with a one-time code rather than a password. Nothing leaves
-// the page, so a customer can be identified mid-checkout without losing the car
-// they were looking at — and there is no redirect URL to allow-list, which is
-// what would otherwise break the moment a dealership gets its own domain.
-//
-// Supabase sends a magic link by default: put {{ .Token }} in the Magic Link
-// email template (Authentication → Emails) so the six digits actually arrive.
-export async function sendLoginCode(email) {
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: { shouldCreateUser: true },
-  });
-  if (error) throw error;
-  return { sent: true };
-}
-
-export async function verifyLoginCode(email, code) {
-  const { error } = await supabase.auth.verifyOtp({ email, token: String(code).trim(), type: 'email' });
-  if (error) {
-    throw new Error(/expired|invalid/i.test(error.message)
-      ? 'That code is wrong or has expired — send a new one.'
-      : error.message);
-  }
-  return loadSession();
-}
+// Shoppers get an ordinary email + password account, the same shape as staff —
+// signUp()/signIn()/resetPassword() below already handle any account with no
+// dealership attached, and claim_membership() in Postgres gives it the
+// 'customer' role the moment there is a session. Nothing customer-specific to
+// add here; only the profile and saved-vehicle rows that go with the account.
 
 /** The id of whoever is signed in, read from the local session — no round trip. */
 async function currentUserId() {

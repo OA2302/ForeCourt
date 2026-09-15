@@ -268,22 +268,49 @@ export async function signInAsPlatform() {
   return setSession({ role: 'platform', name: 'Forecourt staff' });
 }
 
-/** Demo mode keeps no credentials — signing up just opens the storefront. */
-export async function signUp({ email, fullName, dealership }) {
-  const d = await createDealership(dealership);
+/**
+ * Shopper sign-up. A dealer opening a storefront never reaches this in demo
+ * mode — SignupModal calls createDealership()+signInAsDealer() directly, since
+ * demo mode has no real account behind a tenant — so this is customer-only.
+ * Passwords live in the demo profile store; nowhere near real security, but
+ * demo mode already keeps everything in plain localStorage, so it is no
+ * different a promise from anything else here.
+ */
+export async function signUp({ email, password, fullName }) {
+  await delay(380);
+  const addr = String(email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr)) throw new Error('That email looks off');
+  if (!password || password.length < 8) throw new Error('Password needs to be at least 8 characters');
+
+  const d = db();
+  if (Object.values(d.profiles).some((p) => p.email === addr)) {
+    throw new Error('That email already has an account — sign in instead.');
+  }
+
+  const profile = { userId: uid('cust'), email: addr, fullName: (fullName || '').trim(), phone: '', password };
+  d.profiles[profile.userId] = profile;
+  save();
+
   const session = setSession({
-    role: 'dealer', dealershipId: d.id, email,
-    name: fullName || `${d.name} admin`,
+    role: 'customer', userId: profile.userId, email: addr, name: profile.fullName || addr,
   });
   return { confirmationRequired: false, session };
 }
 
-export async function signIn() {
-  throw new Error('Demo mode has no passwords — pick a dashboard instead.');
+export async function signIn(email, password) {
+  await delay(300);
+  const addr = String(email || '').trim().toLowerCase();
+  const profile = Object.values(db().profiles).find((p) => p.email === addr);
+  if (!profile || profile.password !== password) {
+    throw new Error('That email and password do not match.');
+  }
+  return setSession({
+    role: 'customer', userId: profile.userId, email: addr, name: profile.fullName || addr,
+  });
 }
 
 export async function resetPassword() {
-  throw new Error('Demo mode has no passwords.');
+  throw new Error('Demo mode sends no email — sign in with the password you used to sign up, or use Reset in the top bar to start fresh.');
 }
 
 export async function signOut() {
@@ -376,36 +403,9 @@ export async function removeBlock(id) {
 }
 
 // ── Customers ──────────────────────────────────────────────────────────────
-// No email to send, so any six digits will do. The shape of the flow is the
-// same as the real one, which is the point: the screens cannot tell them apart.
-export async function sendLoginCode(email) {
-  await delay(400);
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email || ''))) {
-    throw new Error('That email looks off');
-  }
-  return { sent: true, demo: true };
-}
-
-export async function verifyLoginCode(email, code) {
-  await delay(500);
-  if (!/^\d{6}$/.test(String(code || '').trim())) {
-    throw new Error('Six digits, please — in demo mode any six will do.');
-  }
-  const addr = String(email).trim().toLowerCase();
-  const d = db();
-  // One customer per email, so signing back in finds the same orders.
-  const existing = Object.values(d.profiles).find((x) => x.email === addr);
-  const profile = existing || { userId: uid('cust'), email: addr, fullName: '', phone: '' };
-  d.profiles[profile.userId] = profile;
-  save();
-
-  return setSession({
-    role: 'customer',
-    userId: profile.userId,
-    email: addr,
-    name: profile.fullName || addr,
-  });
-}
+// signUp() and signIn() above are the customer account functions; nothing
+// customer-specific left to add here beyond the profile and saved-vehicle
+// stores below.
 
 export async function getCustomerProfile() {
   const me = getSession();
@@ -576,7 +576,7 @@ export async function listPayments(dealershipId) {
 
 // ── Auth links ─────────────────────────────────────────────────────────────
 export async function completeAuthCallback() { return getSession(); }
-export async function updatePassword() { throw new Error('Demo mode has no passwords.'); }
+export async function updatePassword() { throw new Error('Demo mode sends no email, so there is no reset link to land here from.'); }
 export async function resendConfirmation() { throw new Error('Demo mode sends no email.'); }
 
 // ── Platform staff ─────────────────────────────────────────────────────────
