@@ -576,7 +576,25 @@ export async function listPayments(dealershipId) {
 
 // ── Auth links ─────────────────────────────────────────────────────────────
 export async function completeAuthCallback() { return getSession(); }
-export async function updatePassword() { throw new Error('Demo mode sends no email, so there is no reset link to land here from.'); }
+/**
+ * Works for a customer session (their password lives in the profile store
+ * this same file keeps). Dealer and platform demo sessions never had a
+ * password to begin with — signing in there means picking a dashboard, not
+ * authenticating — so changing one is a clear error rather than a silent
+ * no-op.
+ */
+export async function updatePassword(password) {
+  await delay(200);
+  if (!password || password.length < 8) throw new Error('At least 8 characters.');
+  const me = getSession();
+  const profile = me?.userId && db().profiles[me.userId];
+  if (!profile) {
+    throw new Error('This account has no password to change — demo staff accounts sign in by picking a dashboard.');
+  }
+  profile.password = password;
+  save();
+  return me;
+}
 export async function resendConfirmation() { throw new Error('Demo mode sends no email.'); }
 
 // ── Platform staff ─────────────────────────────────────────────────────────

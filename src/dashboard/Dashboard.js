@@ -2,9 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { getDealership, listVehicles, listOrders, listBookings, signOut } from '../backend';
 import { navigate, Link } from '../lib/router';
 import { Loading, Empty, toast } from '../components/Ui';
-import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield } from '../components/Icons';
+import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers } from '../components/Icons';
 import Mark from '../components/Mark';
 import useBrand from '../storefront/useBrand';
+import AccountSettings from '../components/AccountSettings';
 import Overview from './Overview';
 import Inventory from './Inventory';
 import Orders from './Orders';
@@ -13,7 +14,7 @@ import Billing from './Billing';
 
 const TITLES = {
   overview: 'Overview', inventory: 'Inventory', orders: 'Sales orders',
-  rentals: 'Rental bookings', storefront: 'Storefront', billing: 'Plan & billing',
+  rentals: 'Rental bookings', storefront: 'Storefront', billing: 'Plan & billing', account: 'Account',
 };
 
 export default function Dashboard({ session, tab, onSignOut }) {
@@ -79,6 +80,7 @@ export default function Dashboard({ session, tab, onSignOut }) {
   const settingsNav = [
     { id: 'storefront', label: 'Storefront', icon: <IStore /> },
     { id: 'billing', label: 'Plan & billing', icon: <ICard /> },
+    { id: 'account', label: 'Account', icon: <IUsers /> },
   ];
 
   const body = {
@@ -88,6 +90,7 @@ export default function Dashboard({ session, tab, onSignOut }) {
     rentals: <Orders kind="rent" rows={bookings} dealership={dealership} reload={load} />,
     storefront: <StoreSettings dealership={dealership} reload={load} />,
     billing: <Billing dealership={dealership} vehicles={vehicles} reload={load} />,
+    account: <AccountSettings session={session} />,
   }[tab] || <Empty icon="🧭" title="Nothing here" message="Pick a section from the sidebar." />;
 
   const Item = ({ item }) => (

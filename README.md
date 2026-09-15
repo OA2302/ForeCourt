@@ -154,10 +154,14 @@ customer-specific in the account itself, only the `customer_profiles` and
 confirmation, depending on the project's settings, and `CustomerAuth` handles
 that the same way a dealer's own signup does, with a "check your inbox" screen.
 
-The account lives at `/account`: orders and bookings across every dealership,
-saved vehicles, and the name and phone that get filled in for them next time.
-Saving a car asks you to sign in first — a heart kept in a browser belongs to
-nobody, and cannot follow you to your phone.
+The account lives at `/account`: your details, **Orders** (purchases only) and
+**Rentals** (bookings only) kept as two separate sections rather than one
+blended list, saved vehicles, and an **Account settings** panel to change your
+password without a reset email — the same [`AccountSettings`](src/components/AccountSettings.js)
+component also sits in a dealer's own dashboard under Settings → Account,
+since it is really "change the password on this session", not a
+customer-specific thing. Saving a car asks you to sign in first — a heart kept
+in a browser belongs to nobody, and cannot follow you to your phone.
 
 Demo mode keeps its own small password store in `localStorage` — not real
 security, but demo mode already keeps everything in the clear, so it is no
@@ -292,6 +296,28 @@ refresh.
 
 Both adapters expose the same functions with the same shapes, so no screen
 changes.
+
+### Seeding real content into production
+
+[`scripts/seed-production.mjs`](scripts/seed-production.mjs) writes three real
+dealerships straight to your live Supabase project — real accounts, real
+storefront copy, real vehicles with real photos — the same path an actual
+dealer signing up would take (`create_dealership()`, the `photos` bucket),
+nothing shortcut through a service-role key. The car names, years, body types
+and reference prices come from CrownAuto's own `CarsData.js`; the photos are
+the same 50 files already sitting in `src/images/`.
+
+```bash
+node --env-file=.env scripts/seed-production.mjs
+```
+
+Needs **Confirm email: off** (Authentication → Sign In / Providers → Email) —
+otherwise `signUp()` returns no session and each dealership is skipped with a
+clear warning rather than a silent half-write. Prints the three dealer
+accounts' email/password and storefront URLs when it finishes; re-running
+signs into an already-created account instead of failing, but does not
+de-duplicate vehicles, so delete a tenant from the platform console first if
+you want a clean re-seed.
 
 ---
 

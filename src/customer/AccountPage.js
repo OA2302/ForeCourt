@@ -10,6 +10,7 @@ import Mark from '../components/Mark';
 import { date, shortDate, miles } from '../lib/format';
 import { money } from '../lib/money';
 import CustomerAuth from './CustomerAuth';
+import AccountSettings from '../components/AccountSettings';
 
 const TONE = {
   pending: 'amber', confirmed: 'accent', completed: 'green',
@@ -158,12 +159,14 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
             </div>
           </form>
 
+          <AccountSettings session={session} />
+
           {/* ── Orders ──────────────────────────────────────── */}
           {orders.length > 0 && (
             <div className="sec">
               <div className="sec-hd">
                 <div>
-                  <div className="sec-h"><ITag />Purchases</div>
+                  <div className="sec-h"><ITag />Orders</div>
                   <div className="sec-s">{orders.length} order{orders.length !== 1 ? 's' : ''}.</div>
                 </div>
               </div>
@@ -207,7 +210,7 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
             <div className="sec">
               <div className="sec-hd">
                 <div>
-                  <div className="sec-h"><IKey />Hires</div>
+                  <div className="sec-h"><IKey />Rentals</div>
                   <div className="sec-s">{bookings.length} booking{bookings.length !== 1 ? 's' : ''}.</div>
                 </div>
               </div>

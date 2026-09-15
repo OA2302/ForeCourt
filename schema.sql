@@ -1064,5 +1064,5 @@ drop policy if exists photos_delete on storage.objects;
 create policy photos_delete on storage.objects
   for delete to authenticated using (
     bucket_id = 'photos'
-    and ((storage.foldername(name))-[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
   );
