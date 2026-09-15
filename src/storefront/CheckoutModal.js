@@ -489,9 +489,22 @@ export default function CheckoutModal({
           </div>
         )}
 
-        <Field label="Anything we should know?" hint="Collection date, questions, anything else — optional.">
-          <textarea className="input" value={note} onChange={(e) => setNote(e.target.value)}
-            placeholder="I have a 2016 Focus to part exchange…" disabled={saving} style={{ minHeight: 60 }} />
+        <Field
+          label="Anything we should know?"
+          hint={rent
+            ? 'A child seat, an early pick-up, anything else — optional.'
+            : testDrive
+              ? 'Which model or trim you want to try, or a better time to reach you — optional.'
+              : 'A preferred collection date, or a question before you commit — optional.'}
+        >
+          <textarea className="input" value={note} onChange={(e) => setNote(e.target.value)} disabled={saving}
+            style={{ minHeight: 60 }}
+            placeholder={rent
+              ? "I'll need a child seat for a 4-year-old…"
+              : testDrive
+                ? "Would the automatic be available to try as well…"
+                : 'Is the service history complete…'}
+          />
         </Field>
       </div>
     </Modal>
