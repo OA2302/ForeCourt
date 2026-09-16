@@ -22,7 +22,7 @@ const blank = {
   forSale: true, price: '', wasPrice: '', warrantyMonths: '', financeAvailable: true,
 
   forRent: false, dailyRate: '', weeklyRate: '', monthlyRate: '',
-  securityDeposit: '', mileageAllowance: '', minDays: '', minAge: '', insuranceIncluded: true,
+  securityDeposit: '', mileageAllowance: '', minDays: '', maxDays: '', minAge: '', insuranceIncluded: true,
 };
 
 /**
@@ -49,6 +49,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
       securityDeposit: initial?.securityDeposit ?? '',
       mileageAllowance: initial?.mileageAllowance ?? '',
       minDays: initial?.minDays ?? '',
+      maxDays: initial?.maxDays ?? '',
       minAge: initial?.minAge ?? '',
       year: initial?.year ?? '',
       mileage: initial?.mileage ?? '',
@@ -86,6 +87,9 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
     if (form.forRent && !form.dailyRate) e.dailyRate = 'A daily rate is required — the week and month rates are optional';
     if (form.forSale && form.wasPrice && Number(form.wasPrice) <= Number(form.price)) {
       e.wasPrice = 'The old price should be higher than the new one';
+    }
+    if (form.forRent && form.maxDays && form.minDays && Number(form.maxDays) < Number(form.minDays)) {
+      e.maxDays = 'Should be at or above the minimum hire';
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -132,6 +136,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
         securityDeposit: form.forRent ? num(form.securityDeposit) : null,
         mileageAllowance: form.forRent ? num(form.mileageAllowance) : null,
         minDays: form.forRent ? num(form.minDays) : null,
+        maxDays: form.forRent ? num(form.maxDays) : null,
         minAge: form.forRent ? num(form.minAge) : null,
         insuranceIncluded: form.forRent ? Boolean(form.insuranceIncluded) : null,
       });
@@ -420,6 +425,16 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
               <input className="input" type="number" value={form.minDays}
                 onChange={(e) => set('minDays', e.target.value)}
                 placeholder={String(dealership?.rentalMinDays || 1)} disabled={saving} />
+            </div>
+
+            <div className="field">
+              <label className="label">Maximum hire (days)</label>
+              <input className={`input${errors.maxDays ? ' bad' : ''}`} type="number" value={form.maxDays}
+                onChange={(e) => set('maxDays', e.target.value)}
+                placeholder={dealership?.rentalMaxDays ? String(dealership.rentalMaxDays) : 'No limit'} disabled={saving} />
+              {errors.maxDays
+                ? <span className="err">{errors.maxDays}</span>
+                : <span className="hint">Blank means no limit — you can't predict every long-term hire.</span>}
             </div>
 
             <div className="field">

@@ -211,7 +211,14 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
                         const d = storeFor(o.dealershipId);
                         return (
                           <tr key={o.id}>
-                            <td style={{ fontWeight: 600 }}>{o.vehicleName}</td>
+                            <td style={{ fontWeight: 600 }}>
+                              {o.vehicleName}
+                              {o.dealerNote && (
+                                <div className="row-quote" style={{ borderLeft: '2px solid var(--accent)' }}>
+                                  {d?.name || 'The dealership'} says: {o.dealerNote}
+                                </div>
+                              )}
+                            </td>
                             <td>
                               {d ? <Link to={`/d/${d.slug}`} className="link-quiet">{d.name}<IExternal /></Link> : '—'}
                             </td>
@@ -262,7 +269,14 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
                         const d = storeFor(b.dealershipId);
                         return (
                           <tr key={b.id}>
-                            <td style={{ fontWeight: 600 }}>{b.vehicleName}</td>
+                            <td style={{ fontWeight: 600 }}>
+                              {b.vehicleName}
+                              {b.dealerNote && (
+                                <div className="row-quote" style={{ borderLeft: '2px solid var(--accent)' }}>
+                                  {d?.name || 'The dealership'} says: {b.dealerNote}
+                                </div>
+                              )}
+                            </td>
                             <td>
                               {d ? <Link to={`/d/${d.slug}`} className="link-quiet">{d.name}<IExternal /></Link> : '—'}
                             </td>

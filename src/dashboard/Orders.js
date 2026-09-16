@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { updateOrderStatus, updateBookingStatus, refundPayment, paymentsMode, notify } from '../backend';
-import { Empty, Confirm, toast } from '../components/Ui';
+import { updateOrderStatus, updateBookingStatus, refundPayment, setDealerNote, paymentsMode, notify } from '../backend';
+import { Empty, Confirm, Modal, Spinner, toast } from '../components/Ui';
 import { date, shortDate, dateTime } from '../lib/format';
 import { moneyIn } from '../lib/money';
 
@@ -22,6 +22,9 @@ export default function Orders({ kind, rows, dealership, reload }) {
   const [open, setOpen] = useState(null);
   const [refundTarget, setRefundTarget] = useState(null);
   const [pendingCancel, setPendingCancel] = useState(null);
+  const [noteTarget, setNoteTarget] = useState(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
   const [provider, setProvider] = useState('simulated');
   const rent = kind === 'rent';
   const flow = rent ? RENT_FLOW : ORDER_FLOW;
@@ -69,6 +72,22 @@ export default function Orders({ kind, rows, dealership, reload }) {
     }
     setBusy(null);
     setRefundTarget(null);
+  };
+
+  const openNote = (r) => { setNoteDraft(r.dealerNote || ''); setNoteTarget(r); };
+
+  const saveNote = async () => {
+    setNoteSaving(true);
+    try {
+      const kind = rent ? 'booking' : 'order';
+      await setDealerNote({ kind, subjectId: noteTarget.id, note: noteDraft.trim() });
+      await reload();
+      toast('Note saved', 'success');
+      setNoteTarget(null);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    setNoteSaving(false);
   };
 
   const revenue = rows
@@ -125,6 +144,9 @@ export default function Orders({ kind, rows, dealership, reload }) {
                           {r.customerPhone}
                         </a>
                       )}
+                      <button type="button" className="row-note link" onClick={() => openNote(r)}>
+                        {r.dealerNote ? 'edit your note' : 'add a note for them'}
+                      </button>
                     </td>
                     <td>
                       <div>{r.vehicleName}</div>
@@ -226,6 +248,32 @@ export default function Orders({ kind, rows, dealership, reload }) {
           onConfirm={async () => { await setStatus(pendingCancel.row.id, pendingCancel.status); setPendingCancel(null); }}
           onCancel={() => setPendingCancel(null)}
         />
+      )}
+
+      {noteTarget && (
+        <Modal
+          title={`Note for ${noteTarget.customerName}`}
+          subtitle="Shows on their account page — not sent as an email."
+          onClose={() => setNoteTarget(null)}
+          footer={
+            <>
+              <button className="btn btn-ghost" onClick={() => setNoteTarget(null)} disabled={noteSaving}>Cancel</button>
+              <button className="btn btn-primary grow" onClick={saveNote} disabled={noteSaving}>
+                {noteSaving ? <Spinner size={14} /> : 'Save note'}
+              </button>
+            </>
+          }
+        >
+          <textarea
+            className="input"
+            style={{ minHeight: 90 }}
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            placeholder="Waiting on the finance company, ready for collection Friday, anything else worth telling them…"
+            disabled={noteSaving}
+            autoFocus
+          />
+        </Modal>
       )}
     </div>
   );

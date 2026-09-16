@@ -33,6 +33,9 @@ export const listBookings      = (...a) => api.listBookings(...a);
 export const createBooking     = (...a) => api.createBooking(...a);
 export const updateBookingStatus = (...a) => api.updateBookingStatus(...a);
 
+/** A word from the dealer to the customer about one order or booking. */
+export const setDealerNote     = (...a) => api.setDealerNote(...a);
+
 /**
  * Availability is derived from what holds a vehicle — a confirmed or paid order,
  * a live booking, or dates the dealer blocked — never from a counter that some

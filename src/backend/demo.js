@@ -248,6 +248,16 @@ export async function updateBookingStatus(id, status) {
   return clone(list[i]);
 }
 
+export async function setDealerNote({ kind, subjectId, note }) {
+  await delay(120);
+  const list = kind === 'booking' ? db().bookings : db().orders;
+  const i = list.findIndex((r) => r.id === subjectId);
+  if (i === -1) throw new Error(`${kind === 'booking' ? 'Booking' : 'Order'} not found`);
+  list[i].dealerNote = note || '';
+  save();
+  return clone(list[i]);
+}
+
 // ── Session ────────────────────────────────────────────────────────────────
 // Demo mode has no passwords: signing in means picking which dealership you
 // are operating as. The Supabase adapter swaps this for real auth.

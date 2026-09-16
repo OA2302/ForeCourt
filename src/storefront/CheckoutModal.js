@@ -2,11 +2,12 @@ import { useState, useEffect } from 'react';
 import { Modal, Field, Spinner, toast } from '../components/Ui';
 import PaymentSheet from '../components/PaymentSheet';
 import { ICheck, ITag, IKey, ICard } from '../components/Icons';
-import { daysBetween, today, addDays } from '../lib/format';
+import { daysBetween, today, addDays, shortDate, groupDateRanges } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { rentalQuote, financeQuote, depositDue, payOptions, saleActions } from '../lib/pricing';
 import {
-  createOrder, createBooking, startPayment, paymentsMode, getCustomerProfile, rentalConflicts, notify,
+  createOrder, createBooking, startPayment, paymentsMode, getCustomerProfile, rentalConflicts,
+  rentalBlockedDays, notify,
 } from '../backend';
 import CustomerAuth from '../customer/CustomerAuth';
 
@@ -60,8 +61,20 @@ export default function CheckoutModal({
   const [pxMileage, setPxMileage] = useState('');
 
   const [taken, setTaken] = useState(0);
+  const [blocked, setBlocked] = useState([]);
 
   useEffect(() => { paymentsMode().then((m) => setProvider(m.provider)).catch(() => {}); }, []);
+
+  // So a customer can see what's already taken before they pick a date, not
+  // just get refused after. Same source the date picker's own check uses.
+  useEffect(() => {
+    if (!rent) return undefined;
+    let cancelled = false;
+    rentalBlockedDays(vehicle.id)
+      .then((days) => { if (!cancelled) setBlocked(days || []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [rent, vehicle.id]);
 
   // A returning customer should not retype what they told us last time.
   useEffect(() => {
@@ -86,6 +99,7 @@ export default function CheckoutModal({
 
   const fleet = Math.max(0, Number(vehicle.stock || 0));
   const datesFree = !rent || taken < fleet;
+  const blockedRanges = groupDateRanges(blocked).slice(0, 8);
 
   const days = daysBetween(from, to);
   const quote = rent ? rentalQuote(vehicle, days, dealership) : null;
@@ -108,6 +122,7 @@ export default function CheckoutModal({
       if (!from || !to) e.dates = 'Pick both dates';
       else if (new Date(to) <= new Date(from)) e.dates = 'Return date must be after pick-up';
       else if (days < quote.terms.minDays) e.dates = `${dealership.name} hires this one for ${quote.terms.minDays} days or more`;
+      else if (quote.terms.maxDays && days > quote.terms.maxDays) e.dates = `${dealership.name} hires this one for up to ${quote.terms.maxDays} days at a time — for longer, ask them directly`;
       else if (!datesFree) e.dates = 'Those dates are taken — try another pick-up or return day';
       if (dealership.rentalTerms && !agreed) e.agree = 'You need to agree to the hire terms to continue';
     }
@@ -355,15 +370,26 @@ export default function CheckoutModal({
 
         {rent && (
           <Field label="Pick-up and drop-off" error={errors.dates}
-            hint={`${quote.terms.minDays} day minimum · drivers ${quote.terms.minAge} and over`}>
+            hint={quote.terms.maxDays
+              ? `${quote.terms.minDays}–${quote.terms.maxDays} days · drivers ${quote.terms.minAge} and over`
+              : `${quote.terms.minDays} day minimum · drivers ${quote.terms.minAge} and over`}>
             <div className="rent-dates">
               <input className="input" type="date" value={from} min={today()}
                 onChange={(e) => setFrom(e.target.value)} disabled={saving} aria-label="Pick-up date" />
               <input className="input" type="date" value={to} min={addDays(from, 1)}
                 onChange={(e) => setTo(e.target.value)} disabled={saving} aria-label="Return date" />
             </div>
-            {rent && !datesFree && (
+            {!datesFree && (
               <span className="err">Taken for those dates — try a different pick-up or return day.</span>
+            )}
+            {blockedRanges.length > 0 && (
+              <div className="blocked-hint">
+                Already booked: {blockedRanges.map((r, i) => (
+                  <span key={r.from} className="mono">
+                    {i > 0 && ', '}{r.from === r.to ? shortDate(r.from) : `${shortDate(r.from)}–${shortDate(r.to)}`}
+                  </span>
+                ))}
+              </div>
             )}
           </Field>
         )}

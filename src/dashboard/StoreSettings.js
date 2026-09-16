@@ -473,6 +473,13 @@ export default function StoreSettings({ dealership, reload }) {
                   onChange={(e) => set('rentalMinDays', e.target.value === '' ? '' : Number(e.target.value))} />
               </div>
               <div className="field">
+                <label className="label">Maximum hire (days)</label>
+                <input className="input" type="number" value={form.rentalMaxDays ?? ''} disabled={saving}
+                  placeholder="No limit"
+                  onChange={(e) => set('rentalMaxDays', e.target.value === '' ? null : Number(e.target.value))} />
+                <span className="hint">The default for every vehicle — a car can still set its own.</span>
+              </div>
+              <div className="field">
                 <label className="label">Minimum driver age</label>
                 <input className="input" type="number" value={form.rentalMinAge ?? ''} disabled={saving}
                   onChange={(e) => set('rentalMinAge', e.target.value === '' ? '' : Number(e.target.value))} />

@@ -5,21 +5,25 @@ import {
 describe('rentalTerms', () => {
   it('falls back from vehicle to dealership to hard default', () => {
     expect(rentalTerms({}, {})).toEqual({
-      minDays: 1, minAge: 21, mileage: null, deposit: 0, insurance: true,
+      minDays: 1, maxDays: null, minAge: 21, mileage: null, deposit: 0, insurance: true,
     });
   });
 
   it('lets a vehicle override the dealership default', () => {
     const terms = rentalTerms(
-      { minDays: 3, minAge: 25, mileageAllowance: 100, securityDeposit: 250, insuranceIncluded: false },
-      { rentalMinDays: 1, rentalMinAge: 21, rentalMileage: 200, rentalDeposit: 0, rentalInsurance: true },
+      { minDays: 3, maxDays: 21, minAge: 25, mileageAllowance: 100, securityDeposit: 250, insuranceIncluded: false },
+      { rentalMinDays: 1, rentalMaxDays: 90, rentalMinAge: 21, rentalMileage: 200, rentalDeposit: 0, rentalInsurance: true },
     );
-    expect(terms).toEqual({ minDays: 3, minAge: 25, mileage: 100, deposit: 250, insurance: false });
+    expect(terms).toEqual({ minDays: 3, maxDays: 21, minAge: 25, mileage: 100, deposit: 250, insurance: false });
   });
 
   it('uses the dealership house rule when the vehicle sets nothing', () => {
-    const terms = rentalTerms({}, { rentalMinDays: 2, rentalMinAge: 23, rentalMileage: 150, rentalDeposit: 100 });
-    expect(terms).toEqual({ minDays: 2, minAge: 23, mileage: 150, deposit: 100, insurance: true });
+    const terms = rentalTerms({}, { rentalMinDays: 2, rentalMaxDays: 60, rentalMinAge: 23, rentalMileage: 150, rentalDeposit: 100 });
+    expect(terms).toEqual({ minDays: 2, maxDays: 60, minAge: 23, mileage: 150, deposit: 100, insurance: true });
+  });
+
+  it('has no maximum when neither the vehicle nor the dealership sets one', () => {
+    expect(rentalTerms({}, { rentalMinDays: 2 }).maxDays).toBeNull();
   });
 });
 

@@ -26,6 +26,18 @@ export const addDays = (isoDate, n) => {
   return d.toISOString().slice(0, 10);
 };
 
+/** Collapses a list of YYYY-MM-DD strings into consecutive [from, to] runs. */
+export const groupDateRanges = (dates) => {
+  const days = [...new Set(dates)].filter(Boolean).sort();
+  const ranges = [];
+  for (const d of days) {
+    const last = ranges[ranges.length - 1];
+    if (last && addDays(last.to, 1) === d) last.to = d;
+    else ranges.push({ from: d, to: d });
+  }
+  return ranges;
+};
+
 export const slugify = (s) =>
   (s || '')
     .toLowerCase()

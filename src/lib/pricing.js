@@ -11,6 +11,7 @@ const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v)
 export function rentalTerms(vehicle = {}, dealership = {}) {
   return {
     minDays: num(vehicle.minDays) || num(dealership.rentalMinDays) || 1,
+    maxDays: num(vehicle.maxDays) ?? num(dealership.rentalMaxDays) ?? null,
     minAge: num(vehicle.minAge) || num(dealership.rentalMinAge) || 21,
     mileage: num(vehicle.mileageAllowance) ?? num(dealership.rentalMileage) ?? null,
     deposit: num(vehicle.securityDeposit) ?? num(dealership.rentalDeposit) ?? 0,

@@ -41,6 +41,7 @@ const toDealership = (r) => r && ({
   financeDepositPct: r.finance_deposit_pct ?? 10, financeTerms: r.finance_terms || [24, 36, 48, 60],
 
   rentalDeposit: r.rental_deposit ?? null, rentalMinDays: r.rental_min_days ?? 1,
+  rentalMaxDays: r.rental_max_days ?? null,
   rentalMinAge: r.rental_min_age ?? 21, rentalMileage: r.rental_mileage ?? null,
   rentalInsurance: r.rental_insurance !== false,
 
@@ -65,7 +66,8 @@ const fromDealership = (d) => ({
   address: d.address, hours: d.hours, sale_terms: d.saleTerms, rental_terms: d.rentalTerms,
   finance_enabled: d.financeEnabled, finance_apr: d.financeApr,
   finance_deposit_pct: d.financeDepositPct, finance_terms: d.financeTerms,
-  rental_deposit: d.rentalDeposit, rental_min_days: d.rentalMinDays, rental_min_age: d.rentalMinAge,
+  rental_deposit: d.rentalDeposit, rental_min_days: d.rentalMinDays, rental_max_days: d.rentalMaxDays,
+  rental_min_age: d.rentalMinAge,
   rental_mileage: d.rentalMileage, rental_insurance: d.rentalInsurance,
   accept_deposit: d.acceptDeposit, accept_full: d.acceptFull,
   deposit_pct: d.depositPct, deposit_flat: d.depositFlat, payout_account: d.payoutAccount,
@@ -97,7 +99,7 @@ const toVehicle = (r) => r && ({
 
   weeklyRate: r.weekly_rate ?? null, monthlyRate: r.monthly_rate ?? null,
   securityDeposit: r.security_deposit ?? null, mileageAllowance: r.mileage_allowance ?? null,
-  minDays: r.min_days ?? null, minAge: r.min_age ?? null,
+  minDays: r.min_days ?? null, maxDays: r.max_days ?? null, minAge: r.min_age ?? null,
   insuranceIncluded: r.insurance_included ?? null,
 });
 
@@ -113,7 +115,8 @@ const fromVehicle = (v) => ({
   warranty_months: v.warrantyMonths ?? null, finance_available: v.financeAvailable,
   weekly_rate: v.weeklyRate ?? null, monthly_rate: v.monthlyRate ?? null,
   security_deposit: v.securityDeposit ?? null, mileage_allowance: v.mileageAllowance ?? null,
-  min_days: v.minDays ?? null, min_age: v.minAge ?? null, insurance_included: v.insuranceIncluded ?? null,
+  min_days: v.minDays ?? null, max_days: v.maxDays ?? null, min_age: v.minAge ?? null,
+  insurance_included: v.insuranceIncluded ?? null,
 });
 
 const toOrder = (r) => r && ({
@@ -125,7 +128,7 @@ const toOrder = (r) => r && ({
   paymentRef: r.payment_ref || '', paymentProvider: r.payment_provider || '',
   financeWanted: Boolean(r.finance_wanted), financeDeposit: r.finance_deposit ?? null,
   financeTerm: r.finance_term ?? null, financeMonthly: r.finance_monthly ?? null,
-  note: r.note || '',
+  note: r.note || '', dealerNote: r.dealer_note || '',
   customerId: r.customer_id || null, customerPhone: r.customer_phone || '',
   testDriveAt: r.test_drive_at || null,
   pxWanted: Boolean(r.px_wanted), pxReg: r.px_reg || '',
@@ -141,6 +144,7 @@ const toBooking = (r) => r && ({
   paymentStatus: r.payment_status || 'unpaid', amountPaid: Number(r.amount_paid || 0),
   paymentRef: r.payment_ref || '', paymentProvider: r.payment_provider || '',
   depositDue: r.deposit_due ?? null, breakdown: r.breakdown || null, note: r.note || '',
+  dealerNote: r.dealer_note || '',
   customerId: r.customer_id || null, customerPhone: r.customer_phone || '',
 });
 
@@ -185,7 +189,8 @@ export async function updateDealership(id, patch) {
       address: 'address', hours: 'hours', saleTerms: 'sale_terms', rentalTerms: 'rental_terms',
       financeEnabled: 'finance_enabled', financeApr: 'finance_apr',
       financeDepositPct: 'finance_deposit_pct', financeTerms: 'finance_terms',
-      rentalDeposit: 'rental_deposit', rentalMinDays: 'rental_min_days', rentalMinAge: 'rental_min_age',
+      rentalDeposit: 'rental_deposit', rentalMinDays: 'rental_min_days', rentalMaxDays: 'rental_max_days',
+      rentalMinAge: 'rental_min_age',
       rentalMileage: 'rental_mileage', rentalInsurance: 'rental_insurance',
       acceptDeposit: 'accept_deposit', acceptFull: 'accept_full',
       depositPct: 'deposit_pct', depositFlat: 'deposit_flat', payoutAccount: 'payout_account',
@@ -289,7 +294,7 @@ export async function updateVehicle(id, patch) {
     serviceHistory: 'service_history', warrantyMonths: 'warranty_months',
     financeAvailable: 'finance_available', weeklyRate: 'weekly_rate', monthlyRate: 'monthly_rate',
     securityDeposit: 'security_deposit', mileageAllowance: 'mileage_allowance',
-    minDays: 'min_days', minAge: 'min_age', insuranceIncluded: 'insurance_included',
+    minDays: 'min_days', maxDays: 'max_days', minAge: 'min_age', insuranceIncluded: 'insurance_included',
   });
   const { data, error } = await supabase.from('vehicles').update(payload).eq('id', id).select().single();
   if (error) fail('updateVehicle')(error);
@@ -366,6 +371,19 @@ export async function updateBookingStatus(id, status) {
   return toBooking(data);
 }
 
+/**
+ * A word from the dealer to the customer about this specific order or
+ * booking — "we're waiting on the finance company", "ready for collection
+ * Friday" — distinct from the note the customer left at checkout. Shows up
+ * on the customer's own account page, not buried in an email thread.
+ */
+export async function setDealerNote({ kind, subjectId, note }) {
+  const table = kind === 'booking' ? 'bookings' : 'orders';
+  const { data, error } = await supabase.from(table)
+    .update({ dealer_note: note || '' }).eq('id', subjectId).select().single();
+  if (error) fail('setDealerNote')(error);
+  return kind === 'booking' ? toBooking(data) : toOrder(data);
+}
 
 
 // ── Availability ───────────────────────────────────────────────────────────

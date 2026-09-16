@@ -62,6 +62,7 @@ alter table public.dealerships
   -- Rental house rules, inherited by every vehicle that does not override them.
   add column if not exists rental_deposit    numeric,
   add column if not exists rental_min_days   int     not null default 1,
+  add column if not exists rental_max_days   int,
   add column if not exists rental_min_age    int     not null default 21,
   add column if not exists rental_mileage    int,
   add column if not exists rental_insurance  boolean not null default true,
@@ -153,6 +154,7 @@ alter table public.vehicles
   add column if not exists security_deposit  numeric,
   add column if not exists mileage_allowance int,
   add column if not exists min_days          int,
+  add column if not exists max_days          int,
   add column if not exists min_age           int,
   add column if not exists insurance_included boolean;
 
@@ -197,7 +199,10 @@ alter table public.orders
   add column if not exists px_wanted        boolean not null default false,
   add column if not exists px_reg           text default '',
   add column if not exists px_mileage       int,
-  add column if not exists px_notes         text default '';
+  add column if not exists px_notes         text default '',
+  -- The dealer's own word to the customer about this order — separate from
+  -- `note`, which is what the customer told the dealer at checkout.
+  add column if not exists dealer_note      text default '';
 
 -- ── Rentals ───────────────────────────────────────────────────────────────
 create table if not exists public.bookings (
@@ -228,7 +233,8 @@ alter table public.bookings
   add column if not exists payment_provider text,
   add column if not exists deposit_due      numeric,
   add column if not exists breakdown        jsonb,
-  add column if not exists note             text default '';
+  add column if not exists note             text default '',
+  add column if not exists dealer_note      text default '';
 
 -- ── Availability ──────────────────────────────────────────────────────────
 -- A vehicle is unavailable because something is holding it, never because a
