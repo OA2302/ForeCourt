@@ -125,17 +125,17 @@ const marina = {
 const vertex = {
   email: 'owner@vertex-performance.forecourt-seed.com',
   dealership: {
-    slug: 'vertex-performance-garage', name: 'Vertex Performance Garage', tagline: 'Specialist performance cars — buy outright, or take one for the weekend first.',
+    slug: 'vertex-performance-garage', name: 'Vertex Performance Garage', tagline: 'Specialist performance cars, for sale and for hire.',
     city: 'Miami, FL', email: 'desk@vertexperformance.example', phone: '+1 305 555 0142',
     logo: '🏎️', accent: '#c0392b', sells: true, rents: true, plan: 'scale',
   },
   extra: {
     currency: 'USD',
     hero_eyebrow: 'Performance cars · Miami, FL',
-    hero_blurb: 'Sold outright, or hired by the day so you know exactly what you are buying into. Every car here earns its keep on a track day, not just a driveway.',
-    highlights: ['Weekend rental credited against purchase', 'Every car dyno-checked before listing', 'Finance from 9.9% APR'],
-    about_title: 'Drive it before you buy it',
-    about_body: 'Most performance cars get bought on a ten-minute test drive and regretted a year later. Ours go out on hire first — spend a weekend with the Huracan before you commit, and if you buy it we take the rental off the price. Slower way to sell a car, much better way to keep a customer.',
+    hero_blurb: 'Every car here is for sale and for hire — buy outright, hire it by the day, or hire first and put the weekend toward the price if you decide to keep it.',
+    highlights: ['Weekend hire credited against purchase', 'Every car dyno-checked before listing', 'Finance from 9.9% APR'],
+    about_title: 'One fleet, sale or hire',
+    about_body: 'Most performance cars get bought on a ten-minute test drive, or hired for one loud afternoon and never thought about again. We run one fleet that takes both seriously — hire the Huracan for a weekend and see how it actually lives with you, or buy it outright if you already know. Either way, a hire that turns into a purchase comes off the price.',
     address: '2100 Biscayne Blvd, Miami, FL 33137',
     hours: 'Tue–Sat 10–7 · Sunday by appointment',
     sale_terms: 'Every car comes with a 3-month drivetrain warranty and a full pre-purchase inspection report. Trade-ins considered.',

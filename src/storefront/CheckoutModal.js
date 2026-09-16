@@ -39,6 +39,7 @@ export default function CheckoutModal({
   const [email, setEmail] = useState(session?.email || '');
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
+  const [agreed, setAgreed] = useState(false);
   const [from, setFrom] = useState(today());
   const [to, setTo] = useState(addDays(today(), 3));
   const [errors, setErrors] = useState({});
@@ -108,6 +109,7 @@ export default function CheckoutModal({
       else if (new Date(to) <= new Date(from)) e.dates = 'Return date must be after pick-up';
       else if (days < quote.terms.minDays) e.dates = `${dealership.name} hires this one for ${quote.terms.minDays} days or more`;
       else if (!datesFree) e.dates = 'Those dates are taken — try another pick-up or return day';
+      if (dealership.rentalTerms && !agreed) e.agree = 'You need to agree to the hire terms to continue';
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -463,6 +465,18 @@ export default function CheckoutModal({
                 />
               )}
             </div>
+          </div>
+        )}
+
+        {rent && dealership.rentalTerms && (
+          <div className="field">
+            <label className="label">Hire agreement</label>
+            <p className="hint" style={{ lineHeight: 1.6 }}>{dealership.rentalTerms}</p>
+            <label className="check" style={{ marginTop: 8 }}>
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={saving} />
+              <span>I agree to {dealership.name}'s hire terms above.</span>
+            </label>
+            {errors.agree && <span className="err">{errors.agree}</span>}
           </div>
         )}
 

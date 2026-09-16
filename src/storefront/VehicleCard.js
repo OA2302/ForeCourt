@@ -25,8 +25,11 @@ export default function VehicleCard({
     }).monthly
     : null;
 
-  // Sale: reserving is the real first step, not "buy". Hire: pick dates.
-  const actionLabel = rent ? 'Check dates' : can.reserve ? 'Reserve' : 'Enquire';
+  // A card in a grid is not the place to guess which one action a shopper
+  // wants — enquire, test drive, reserve, finance, buy outright are all live
+  // options once the checkout opens. "Buy now" / "Rent now" is the plain,
+  // familiar entry point; the form itself asks what they actually want to do.
+  const actionLabel = rent ? 'Rent now' : 'Buy now';
   const outLabel = rent ? 'Booked' : vehicle.stock > 0 ? 'Reserved' : 'Sold';
 
   return (
@@ -92,7 +95,7 @@ export default function VehicleCard({
           <button className="btn btn-ghost btn-sm grow" onClick={() => onOpen(vehicle)}>Details</button>
           <button
             className="btn btn-primary btn-sm grow"
-            onClick={() => onAct(vehicle, rent ? 'rent' : can.reserve ? 'reserve' : 'enquiry')}
+            onClick={() => onAct(vehicle, rent ? 'rent' : 'enquiry')}
             disabled={out || isOwner}
             title={isOwner ? 'This is your own listing' : undefined}
           >

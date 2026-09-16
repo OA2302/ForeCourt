@@ -249,8 +249,14 @@ create table if not exists public.vehicle_blocks (
 );
 create index if not exists blocks_by_vehicle on public.vehicle_blocks (vehicle_id, starts_on);
 
--- How many units of each vehicle on a storefront are spoken for. A sale holds a
--- unit once the dealer confirms it or money has actually arrived.
+-- How many units of each vehicle on a storefront are spoken for right now. A
+-- sale holds a unit once the dealer confirms it or money has actually arrived;
+-- a hire holds one while a live booking covers today. This is what the grid's
+-- Available/Reserved pill reads — it originally only looked at orders, so a
+-- fully-booked rental car still showed "Available" on the storefront list
+-- until you opened it and picked dates. The date-specific check for a
+-- particular pick-up/return range is rental_conflicts(), below; this is its
+-- "right now, at a glance" counterpart.
 create or replace function public.dealership_availability(p_dealership uuid)
 returns table (vehicle_id uuid, held int)
 language sql
@@ -265,6 +271,14 @@ as $$
              and o.status <> 'cancelled'
              and (o.status in ('confirmed', 'completed')
                   or o.payment_status in ('deposit_paid', 'paid')))
+         +
+         (select count(*)::int
+            from public.bookings b
+           where b.vehicle_id = v.id
+             and b.status not in ('cancelled', 'returned')
+             and (b.status in ('confirmed', 'active')
+                  or b.payment_status in ('deposit_paid', 'paid'))
+             and b.starts_on <= current_date and b.ends_on > current_date)
     from public.vehicles v
    where v.dealership_id = p_dealership;
 $$;
@@ -450,7 +464,12 @@ begin
   values (
     p_dealership, p_kind, p_subject,
     (select payments_provider from public.platform_settings where id = 1),
-    'FC-' || upper(encode(gen_random_bytes(7), 'hex')),
+    -- gen_random_uuid() is native to Postgres (pg_catalog), unlike
+    -- gen_random_bytes() which pgcrypto installs into Supabase's `extensions`
+    -- schema — invisible to a function pinned to search_path = public, which
+    -- these all are on purpose. Sidestepping the extension avoids relying on
+    -- exactly where it happens to be installed.
+    'FC-' || upper(left(replace(gen_random_uuid()::text, '-', ''), 14)),
     p_amount, coalesce(nullif(p_currency, ''), 'USD'), coalesce(p_email, ''), coalesce(p_detail, '{}'::jsonb)
   )
   returning * into pay;

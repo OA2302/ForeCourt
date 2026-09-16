@@ -2,15 +2,16 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   myOrders, myBookings, listSavedVehicles, listVehicles, listDealerships,
   getCustomerProfile, saveCustomerProfile, unsaveVehicle, signOut,
+  startPayment, paymentsMode,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Spinner, toast } from '../components/Ui';
-import { IStore, ILogout, IExternal, ICar, IHeart, ITag, IKey } from '../components/Icons';
-import Mark from '../components/Mark';
+import { IStore, ILogout, IExternal, ICar, IHeart, ITag, IKey, ICard } from '../components/Icons';
 import { date, shortDate, miles } from '../lib/format';
 import { money } from '../lib/money';
 import CustomerAuth from './CustomerAuth';
 import AccountSettings from '../components/AccountSettings';
+import PaymentSheet from '../components/PaymentSheet';
 
 const TONE = {
   pending: 'amber', confirmed: 'accent', completed: 'green',
@@ -30,6 +31,9 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
   const [stores, setStores] = useState([]);
   const [profile, setProfile] = useState({ fullName: '', phone: '' });
   const [savingProfile, setSavingProfile] = useState(false);
+  const [provider, setProvider] = useState('simulated');
+  const [paying, setPaying] = useState(null);   // { kind, row } currently in the payment sheet
+  const [payment, setPayment] = useState(null); // the opened payments row
 
   const load = useCallback(async () => {
     if (!session) { setLoading(false); return; }
@@ -52,6 +56,7 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
 
   useEffect(() => { document.title = 'Your account · Forecourt'; }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { paymentsMode().then((m) => setProvider(m.provider)).catch(() => {}); }, []);
 
   const storeFor = (id) => stores.find((d) => d.id === id);
 
@@ -70,6 +75,31 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
     try {
       await unsaveVehicle(v.id);
       setSaved((list) => list.filter((x) => x.id !== v.id));
+    } catch (err) { toast(err.message, 'error'); }
+  };
+
+  /**
+   * What a dealer confirming an enquiry actually needed: a way for the
+   * customer to pay afterward, not only at the moment the order was placed.
+   * The balance is whatever is left of the total, so this covers a deposit
+   * top-up as well as paying in full for the first time.
+   */
+  const balanceDue = (kind, row) => {
+    const total = Number(kind === 'order' ? row.amount : row.total) || 0;
+    return Math.max(0, total - Number(row.amountPaid || 0));
+  };
+
+  const payNow = async (kind, row) => {
+    const due = balanceDue(kind, row);
+    if (due <= 0) return;
+    try {
+      const opened = await startPayment({
+        kind, dealershipId: row.dealershipId, subjectId: row.id,
+        amount: due, currency: row.currency, email: session.email,
+        detail: { intent: 'full', vehicle: row.vehicleName, dealership: storeFor(row.dealershipId)?.name },
+      });
+      setPaying({ kind, row });
+      setPayment(opened);
     } catch (err) { toast(err.message, 'error'); }
   };
 
@@ -190,6 +220,12 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
                               {o.paymentStatus === 'paid' ? <span className="pill pill-green"><span className="pill-dot" />paid</span>
                                 : o.paymentStatus === 'deposit_paid' ? <span className="pill pill-accent"><span className="pill-dot" />deposit</span>
                                 : <span className="pill pill-grey">enquiry</span>}
+                              {o.status === 'confirmed' && balanceDue('order', o) > 0 && (
+                                <button className="btn btn-primary btn-sm" style={{ marginLeft: 8 }}
+                                  onClick={() => payNow('order', o)}>
+                                  <ICard />Pay {money(balanceDue('order', o), { currency: o.currency })}
+                                </button>
+                              )}
                             </td>
                             <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(o.createdAt)}</td>
                             <td>
@@ -236,6 +272,12 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
                             <td className="mono">{money(b.total, { currency: b.currency })}</td>
                             <td>
                               <span className={`pill pill-${TONE[b.status] || 'grey'}`} style={{ textTransform: 'capitalize' }}>{b.status}</span>
+                              {b.status === 'confirmed' && balanceDue('booking', b) > 0 && (
+                                <button className="btn btn-primary btn-sm" style={{ marginLeft: 8 }}
+                                  onClick={() => payNow('booking', b)}>
+                                  <ICard />Pay {money(balanceDue('booking', b), { currency: b.currency })}
+                                </button>
+                              )}
                             </td>
                           </tr>
                         );
@@ -289,21 +331,32 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
             </div>
           )}
 
-          {/* ── The other door ──────────────────────────────── */}
-          <div className="sec">
-            <div className="sec-bd">
-              <div className="notice quiet">
-                <Mark logo="🏁" className="store-card-mark" style={{ width: 34, height: 34, background: 'var(--surface-3)' }} />
-                <span>
-                  <strong>Sell or rent vehicles yourself?</strong><br />
-                  You can open a dealership storefront on this same account.
-                </span>
-                <button className="btn btn-sm btn-primary" onClick={onOpenStorefront}>Open a storefront</button>
-              </div>
-            </div>
-          </div>
+          {/* This account is a customer's; running a dealership from it is a
+              separate decision, not something to sell on every visit here. */}
+          <p style={{ fontSize: 12.5, color: 'var(--muted)', textAlign: 'center', marginTop: 4 }}>
+            Selling or renting out vehicles yourself?{' '}
+            <button type="button" className="link-quiet" style={{ fontSize: 'inherit' }} onClick={onOpenStorefront}>
+              Open a dealership storefront
+            </button>
+          </p>
         </div>
       </div>
+
+      {paying && payment && (
+        <PaymentSheet
+          payment={payment}
+          provider={provider}
+          title={`Pay for the ${paying.row.vehicleName}`}
+          summary={`${storeFor(paying.row.dealershipId)?.name || 'The dealership'} confirmed this — paying settles the balance.`}
+          onPaid={() => {
+            setPaying(null);
+            setPayment(null);
+            load();
+            toast('Payment received', 'success');
+          }}
+          onCancel={() => { setPaying(null); setPayment(null); }}
+        />
+      )}
     </div>
   );
 }

@@ -29,6 +29,18 @@ export default function App() {
     setReady(true);
   }, []);
 
+  // A number input scrolled over while focused silently changes its value —
+  // a long-standing browser quirk, not a feature. Blurring it the moment a
+  // wheel event reaches it means scrolling the page never edits a field
+  // someone did not mean to touch; typing is unaffected.
+  useEffect(() => {
+    const onWheel = (e) => {
+      if (document.activeElement?.type === 'number') document.activeElement.blur();
+    };
+    document.addEventListener('wheel', onWheel, { passive: true });
+    return () => document.removeEventListener('wheel', onWheel);
+  }, []);
+
   useEffect(() => { refresh(); }, [refresh]);
 
   // Sign-in and signup happen deep in the tree; they announce themselves here.

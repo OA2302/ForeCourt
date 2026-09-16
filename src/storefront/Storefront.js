@@ -3,7 +3,7 @@ import {
   getDealership, listVehicles, listSavedVehicles, saveVehicle, unsaveVehicle, dealershipAvailability,
 } from '../backend';
 import { Link } from '../lib/router';
-import { Loading, Empty, Modal, toast } from '../components/Ui';
+import { Loading, Empty, Modal } from '../components/Ui';
 import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe } from '../components/Icons';
 import Mark from '../components/Mark';
 import { compactMoney } from '../lib/money';
@@ -63,6 +63,23 @@ export default function Storefront({ slug, session, onSession }) {
   }, [slug]);
 
   useEffect(() => { load(); }, [load]);
+
+  /**
+   * After a checkout, stock and hold counts need re-fetching, but nothing
+   * else about the page should move — load() used to run wholesale here too,
+   * which meant finishing a rental booking snapped the Buy/Rent switch back
+   * to Buy (it always reset mode to the dealership's default) and dropped the
+   * whole grid behind a full-page spinner for what should be a quiet update.
+   */
+  const refreshAvailability = useCallback(async () => {
+    if (!dealership) return;
+    const [rows, availability] = await Promise.all([
+      listVehicles(dealership.id),
+      dealershipAvailability(dealership.id),
+    ]);
+    setVehicles(rows);
+    setHeld(availability || {});
+  }, [dealership]);
 
   // Saved cars belong to an account — nothing is kept for a browser that has
   // no way to prove whose browser it is.
@@ -385,10 +402,7 @@ export default function Storefront({ slug, session, onSession }) {
           session={session}
           mode={mode}
           onClose={() => setCheckout(null)}
-          onDone={() => {
-            load();
-            toast(mode === 'rent' ? 'Booking request sent' : 'Order placed', 'success');
-          }}
+          onDone={refreshAvailability}
         />
       )}
     </div>
