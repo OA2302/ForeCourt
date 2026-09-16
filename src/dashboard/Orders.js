@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { updateOrderStatus, updateBookingStatus, refundPayment, paymentsMode } from '../backend';
+import { updateOrderStatus, updateBookingStatus, refundPayment, paymentsMode, notify } from '../backend';
 import { Empty, Confirm, toast } from '../components/Ui';
 import { date, shortDate, dateTime } from '../lib/format';
 import { moneyIn } from '../lib/money';
@@ -59,7 +59,9 @@ export default function Orders({ kind, rows, dealership, reload }) {
     const r = refundTarget;
     setBusy(r.id);
     try {
-      await refundPayment({ kind: rent ? 'booking' : 'order', subjectId: r.id, reference: r.paymentRef, provider });
+      const kind = rent ? 'booking' : 'order';
+      await refundPayment({ kind, subjectId: r.id, reference: r.paymentRef, provider });
+      notify({ type: 'refunded', kind, subjectId: r.id, amount: r.amountPaid });
       await reload();
       toast('Refunded', 'success');
     } catch (err) {

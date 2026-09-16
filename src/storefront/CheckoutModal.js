@@ -6,7 +6,7 @@ import { daysBetween, today, addDays } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { rentalQuote, financeQuote, depositDue, payOptions, saleActions } from '../lib/pricing';
 import {
-  createOrder, createBooking, startPayment, paymentsMode, getCustomerProfile, rentalConflicts,
+  createOrder, createBooking, startPayment, paymentsMode, getCustomerProfile, rentalConflicts, notify,
 } from '../backend';
 import CustomerAuth from '../customer/CustomerAuth';
 
@@ -159,6 +159,7 @@ export default function CheckoutModal({
 
       setPlaced(row);
       onDone?.();
+      notify({ type: 'placed', kind: rent ? 'booking' : 'order', subjectId: row.id });
 
       if (!takesPayment) { setStep('done'); return; }
 
@@ -228,7 +229,12 @@ export default function CheckoutModal({
         summary={intent === 'deposit'
           ? `A ${money(deposit)} deposit holds it. The balance is settled with ${dealership.name}.`
           : `Paying ${dealership.name} in full.`}
-        onPaid={(paidRow) => { setSettled(paidRow); setStep('done'); onDone?.(); }}
+        onPaid={(paidRow) => {
+          setSettled(paidRow);
+          setStep('done');
+          onDone?.();
+          notify({ type: 'paid', kind: rent ? 'booking' : 'order', subjectId: placed.id });
+        }}
         onCancel={() => setStep('done')}
       />
     );

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   myOrders, myBookings, listSavedVehicles, listVehicles, listDealerships,
   getCustomerProfile, saveCustomerProfile, unsaveVehicle, signOut,
-  startPayment, paymentsMode,
+  startPayment, paymentsMode, notify,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Spinner, toast } from '../components/Ui';
@@ -350,6 +350,7 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
           title={`Pay for the ${paying.row.vehicleName}`}
           summary={`${storeFor(paying.row.dealershipId)?.name || 'The dealership'} confirmed this — paying settles the balance.`}
           onPaid={() => {
+            notify({ type: 'paid', kind: paying.kind, subjectId: paying.row.id });
             setPaying(null);
             setPayment(null);
             load();

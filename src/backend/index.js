@@ -60,6 +60,7 @@ export const setPaymentsProvider = (...a) => api.setPaymentsProvider(...a);
 export const startPayment        = (...a) => api.startPayment(...a);
 export const settlePayment       = (...a) => api.settlePayment(...a);
 export const refundPayment       = (...a) => api.refundPayment(...a);
+export const notify              = (...a) => api.notify(...a);
 export const checkoutUrl         = (...a) => api.checkoutUrl(...a);
 export const verifyPayment       = (...a) => api.verifyPayment(...a);
 export const getPayment          = (...a) => api.getPayment(...a);

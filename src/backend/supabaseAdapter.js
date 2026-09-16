@@ -578,6 +578,17 @@ export async function refundPayment({ kind, subjectId, reference, provider }) {
   return data;
 }
 
+/**
+ * The receipt/alert emails — best effort, never allowed to break the flow it
+ * describes. A missed email is a much smaller problem than a failed order, so
+ * this swallows its own errors rather than surfacing them to the customer.
+ */
+export async function notify({ type, kind, subjectId, amount }) {
+  try {
+    await supabase.functions.invoke('notify', { body: { type, kind, subjectId, amount } });
+  } catch { /* the transaction already happened; a missed email is not worth blocking on */ }
+}
+
 /** After a redirect back from a live provider: ask the server what happened. */
 export async function verifyPayment(reference) {
   const { data, error } = await supabase.functions.invoke('payments', {

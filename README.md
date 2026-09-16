@@ -325,6 +325,36 @@ every signup that needs confirming and every password reset is an email, and
 the built-in mailer's rate limit is the kind of thing that only shows up once
 real customers are signing up.
 
+### Receipts — the emails Supabase does not send
+
+Signup confirmations and password resets are Supabase Auth's job; a receipt
+for an order, a payment, or a refund is not — without
+[`supabase/functions/notify`](supabase/functions/notify/index.ts), placing an
+order or having a deposit refunded produced nothing but an in-app toast, which
+is not what anyone expects after paying for a car.
+
+```bash
+supabase functions deploy notify --no-verify-jwt
+supabase secrets set RESEND_API_KEY=re_…
+supabase secrets set SITE_URL=https://yourdomain.com     # so the emails can link back in
+```
+
+Uses Resend's plain HTTP API rather than SMTP — if you set up Resend for the
+step above, this is the same account, one more key. Until `RESEND_API_KEY` is
+set the function quietly does nothing rather than erroring, so a checkout is
+never blocked by a receipt failing to send. Four emails, fired by the client
+right after the thing they describe actually happens, fire-and-forget:
+
+| When | Customer gets | Dealer gets |
+|---|---|---|
+| An order or booking is placed | "We have your enquiry/request" | "New enquiry/booking request" |
+| A payment settles | A receipt | "Payment received" |
+| A refund is issued | "Refund issued" | — |
+
+Every email is built from a fresh read of the order/dealership in the
+database, never from anything the request claims — the same caution as the
+payments function's webhook handling.
+
 One deployment note: [`vercel.json`](vercel.json) rewrites every path to
 `index.html`. This app does its own routing, so without that rewrite anything
 but `/` — a storefront link, `/auth/callback`, `/pay/return` — 404s on a hard

@@ -604,6 +604,9 @@ export async function refundPayment({ kind, subjectId }) {
   return { refunded: true };
 }
 
+/** Demo mode has no mail server to hand this to — nothing to do here. */
+export async function notify() { /* no-op */ }
+
 export async function checkoutUrl() {
   throw new Error('Demo mode has no hosted checkout — payments are simulated in the app.');
 }
