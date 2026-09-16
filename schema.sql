@@ -801,12 +801,14 @@ begin
   if target is null then
     insert into public.platform_admin_invites (email, invited_by) values (addr, auth.uid())
     on conflict (email) do nothing;
+    perform public.log_action('admin.invited', addr);
     return 'invited';
   end if;
 
   insert into public.memberships (user_id, dealership_id, role)
   values (target, null, 'platform')
   on conflict (user_id) do update set role = 'platform', dealership_id = null;
+  perform public.log_action('admin.granted', addr);
   return 'granted';
 end;
 $$;
@@ -837,6 +839,7 @@ begin
   end if;
 
   delete from public.memberships where user_id = target and role = 'platform';
+  perform public.log_action('admin.revoked', addr);
   return 'revoked';
 end;
 $$;
@@ -861,6 +864,78 @@ as $$
    order by 3, 4;
 $$;
 
+-- ── Audit log ─────────────────────────────────────────────────────────────
+-- Staff can suspend a dealership, move its plan, or appoint another admin —
+-- none of it left a trace of who did it or when. Written only from inside a
+-- security-definer function (grants below give no client any direct insert),
+-- so this is a record of what the platform's own functions did, not a log a
+-- client could forge entries into.
+create table if not exists public.audit_log (
+  id         uuid primary key default gen_random_uuid(),
+  actor_id   uuid references auth.users(id) on delete set null,
+  actor_email text default '',
+  action     text not null,
+  target     text default '',
+  detail     jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists audit_log_recent on public.audit_log (created_at desc);
+
+create or replace function public.log_action(p_action text, p_target text, p_detail jsonb default '{}'::jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.audit_log (actor_id, actor_email, action, target, detail)
+  values (auth.uid(), coalesce((select email from auth.users where id = auth.uid())::text, ''), p_action, p_target, p_detail);
+end;
+$$;
+
+create or replace function public.list_audit_log(p_limit int default 100)
+returns setof public.audit_log
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select * from public.audit_log
+   where public.is_platform_staff()
+   order by created_at desc
+   limit greatest(1, least(p_limit, 500));
+$$;
+
+-- Suspending a tenant or moving its plan happens as a plain table update from
+-- the console (updateDealership()), not through a dedicated RPC — a trigger
+-- catches it regardless of which code path made the change, rather than
+-- relying on every future call site remembering to log itself. Only logs when
+-- platform staff acted on somebody else's dealership; a dealer changing their
+-- own plan through Billing is ordinary self-service, not something to flag.
+create or replace function public.log_dealership_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if public.is_platform_staff() and new.id <> coalesce(public.my_dealership(), '00000000-0000-0000-0000-000000000000'::uuid) then
+    if new.status is distinct from old.status then
+      perform public.log_action('dealership.status', new.slug, jsonb_build_object('from', old.status, 'to', new.status));
+    end if;
+    if new.plan is distinct from old.plan then
+      perform public.log_action('dealership.plan', new.slug, jsonb_build_object('from', old.plan, 'to', new.plan));
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists dealership_change_audit on public.dealerships;
+create trigger dealership_change_audit
+  after update on public.dealerships
+  for each row execute function public.log_dealership_change();
+
 -- Postgres grants EXECUTE to PUBLIC by default, which includes anon. These
 -- functions are security definer, so hand them out deliberately instead:
 -- revoke the blanket grant first, then give it back to signed-in users only.
@@ -877,6 +952,8 @@ revoke all on function public.claim_membership()               from public;
 revoke all on function public.grant_platform_admin(text)       from public;
 revoke all on function public.revoke_platform_admin(text)      from public;
 revoke all on function public.list_platform_admins()           from public;
+revoke all on function public.log_action(text, text, jsonb)    from public;
+revoke all on function public.list_audit_log(int)               from public;
 
 grant execute on function public.decrement_stock(uuid)        to anon, authenticated;
 -- Availability is public information; the rows behind it are not.
@@ -888,6 +965,8 @@ grant execute on function public.claim_membership()           to authenticated;
 grant execute on function public.grant_platform_admin(text)   to authenticated;
 grant execute on function public.revoke_platform_admin(text)  to authenticated;
 grant execute on function public.list_platform_admins()       to authenticated;
+-- log_action stays uncallable from outside; only staff read the log it fills.
+grant execute on function public.list_audit_log(int)          to authenticated;
 grant execute on function public.set_payments_provider(text)  to authenticated;
 -- Shoppers are anonymous when they pay, so these two are open to anon. Neither
 -- can invent money: start_payment only opens a pending row, and settle_payment
@@ -910,6 +989,14 @@ alter table public.platform_settings       enable row level security;
 alter table public.customer_profiles       enable row level security;
 alter table public.saved_vehicles          enable row level security;
 alter table public.vehicle_blocks          enable row level security;
+alter table public.audit_log               enable row level security;
+
+-- Staff can read what staff did. No insert/update/delete policy exists at
+-- all — log_action() is the only way a row gets written, and it runs as its
+-- owner regardless of RLS, so there is nothing here for a client to bypass.
+drop policy if exists audit_log_read on public.audit_log;
+create policy audit_log_read on public.audit_log
+  for select using (public.is_platform_staff());
 
 -- Blocked dates belong to the dealership. Shoppers feel them through
 -- rental_conflicts(), and never see the reason a car is off the road.

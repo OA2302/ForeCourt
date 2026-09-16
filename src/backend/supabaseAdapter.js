@@ -610,6 +610,20 @@ export async function listPlatformAdmins() {
   }));
 }
 
+/**
+ * Who did what: appointing/removing an admin, and suspending or moving a
+ * dealership's plan (the latter caught by a database trigger, so it is logged
+ * however the change was made, not only through a dedicated action).
+ */
+export async function listAuditLog(limit = 100) {
+  const { data, error } = await supabase.rpc('list_audit_log', { p_limit: limit });
+  if (error) fail('listAuditLog')(error);
+  return (data || []).map((r) => ({
+    id: r.id, actorEmail: r.actor_email || 'system', action: r.action,
+    target: r.target || '', detail: r.detail || {}, createdAt: r.created_at,
+  }));
+}
+
 /** Returns 'granted' when the account existed, 'invited' when it did not yet. */
 export async function grantPlatformAdmin(email) {
   const { data, error } = await supabase.rpc('grant_platform_admin', { p_email: email });

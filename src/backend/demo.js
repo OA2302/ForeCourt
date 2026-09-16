@@ -95,7 +95,21 @@ export async function updateDealership(id, patch) {
   const list = db().dealerships;
   const i = list.findIndex((x) => x.id === id);
   if (i === -1) throw new Error('Dealership not found');
-  list[i] = { ...list[i], ...patch };
+  const before = list[i];
+
+  // Mirrors the real database's trigger: only staff acting on a dealership
+  // that is not their own counts as an administrative action worth logging.
+  const me = getSession();
+  if (me?.role === 'platform') {
+    if (patch.status !== undefined && patch.status !== before.status) {
+      logAction('dealership.status', before.slug, { from: before.status, to: patch.status });
+    }
+    if (patch.plan !== undefined && patch.plan !== before.plan) {
+      logAction('dealership.plan', before.slug, { from: before.plan, to: patch.plan });
+    }
+  }
+
+  list[i] = { ...before, ...patch };
   save();
   return clone(list[i]);
 }
@@ -646,6 +660,29 @@ const saveAdmins = (list) => {
   try { localStorage.setItem(ADMIN_KEY, JSON.stringify(list)); } catch { /* ignore */ }
 };
 
+// ── Audit log ──────────────────────────────────────────────────────────────
+// Mirrors the real database's log_action()/trigger pair: who appointed or
+// removed an admin, who suspended a tenant or moved its plan.
+const AUDIT_KEY = 'forecourt.audit.v1';
+
+function logAction(action, target, detail) {
+  try {
+    const list = JSON.parse(localStorage.getItem(AUDIT_KEY) || '[]');
+    list.unshift({
+      id: uid('log'), actorEmail: getSession()?.email || getSession()?.name || 'staff',
+      action, target, detail, createdAt: new Date().toISOString(),
+    });
+    localStorage.setItem(AUDIT_KEY, JSON.stringify(list.slice(0, 200)));
+  } catch { /* the log is a nicety, never a blocker */ }
+}
+
+export async function listAuditLog(limit = 100) {
+  await delay(80);
+  try {
+    return JSON.parse(localStorage.getItem(AUDIT_KEY) || '[]').slice(0, limit);
+  } catch { return []; }
+}
+
 export async function listPlatformAdmins() {
   await delay(80);
   return [{ userId: 'demo', email: 'staff@forecourt.demo', pending: false, createdAt: new Date().toISOString() }]
@@ -661,6 +698,7 @@ export async function grantPlatformAdmin(email) {
     list.push({ userId: null, email: addr, pending: true, createdAt: new Date().toISOString() });
     saveAdmins(list);
   }
+  logAction('admin.invited', addr);
   return 'invited';
 }
 
@@ -669,5 +707,6 @@ export async function revokePlatformAdmin(email) {
   const addr = String(email || '').trim().toLowerCase();
   if (addr === 'staff@forecourt.demo') throw new Error('That is the demo staff account — it stays.');
   saveAdmins(admins().filter((a) => a.email !== addr));
+  logAction('admin.revoked', addr);
   return 'revoked';
 }

@@ -3,7 +3,7 @@ import {
   listDealerships, listVehicles, listOrders, listBookings,
   updateDealership, deleteDealership, signOut, PLANS,
   listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
-  paymentsMode, setPaymentsProvider, listPayments,
+  paymentsMode, setPaymentsProvider, listPayments, listAuditLog,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Confirm, Spinner, toast } from '../components/Ui';
@@ -43,6 +43,7 @@ export default function Platform({ session, onSignOut }) {
   const [busy, setBusy] = useState(null);
   const [provider, setProvider] = useState('simulated');
   const [payments, setPayments] = useState([]);
+  const [auditLog, setAuditLog] = useState([]);
 
   const load = useCallback(async () => {
     const [dealers, vehicles, orders, bookings] = await Promise.all([
@@ -72,6 +73,9 @@ export default function Platform({ session, onSignOut }) {
       setProvider(mode.provider);
       setPayments(rows);
     } catch (err) { console.warn('payments:', err.message); }
+
+    try { setAuditLog(await listAuditLog(50)); }
+    catch (err) { console.warn('listAuditLog:', err.message); }
 
     setLoading(false);
   }, []);
@@ -450,6 +454,45 @@ export default function Platform({ session, onSignOut }) {
                   write is still checked by row-level security.
                 </span>
               </p>
+            </div>
+          </div>
+
+          {/* ── Audit log ─────────────────────────────────────── */}
+          <div className="sec">
+            <div className="sec-hd">
+              <div>
+                <div className="sec-h">Audit log</div>
+                <div className="sec-s">
+                  Who suspended a tenant, moved a plan, or appointed another admin. Written by the database
+                  itself, not the browser — nothing here can be edited or deleted.
+                </div>
+              </div>
+            </div>
+            <div className="sec-bd flush">
+              {auditLog.length === 0 ? (
+                <Empty icon="🗒️" title="Nothing logged yet" message="Administrative actions will appear here as they happen." />
+              ) : (
+                <div className="tbl-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                  <table className="tbl">
+                    <thead>
+                      <tr><th>When</th><th>Who</th><th>Action</th><th>On</th><th>Detail</th></tr>
+                    </thead>
+                    <tbody>
+                      {auditLog.map((l) => (
+                        <tr key={l.id}>
+                          <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(l.createdAt)}</td>
+                          <td className="mono">{l.actorEmail}</td>
+                          <td>{l.action}</td>
+                          <td className="mono">{l.target || '—'}</td>
+                          <td style={{ fontSize: 12, color: 'var(--muted)' }}>
+                            {l.detail?.from !== undefined ? `${l.detail.from} → ${l.detail.to}` : ''}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         </div>

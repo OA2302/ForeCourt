@@ -399,6 +399,16 @@ Nobody can hand themselves the role from the browser: `memberships` has no
 client-side insert policy, and every grant goes through a security-definer
 function that checks the caller is already staff.
 
+**Every administrative action is logged** — appointing or removing an admin,
+suspending a tenant, moving its plan — visible at **/platform → Audit log**.
+Suspending and plan changes are caught by a database trigger on `dealerships`
+rather than a call each admin action has to remember to make, so it is logged
+however the change happened; it only fires when staff act on a dealership that
+is not their own, so a dealer moving their own plan through Billing is not
+flagged as an administrative action. `audit_log` has no client-side insert
+policy at all — only `log_action()`, called from inside these functions, can
+write to it.
+
 ---
 
 ## Branding: emoji or a real logo

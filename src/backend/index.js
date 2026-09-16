@@ -67,6 +67,7 @@ export const listPayments        = (...a) => api.listPayments(...a);
 
 /** Platform staff — the admins who oversee every tenant. */
 export const listPlatformAdmins  = (...a) => api.listPlatformAdmins(...a);
+export const listAuditLog        = (...a) => api.listAuditLog(...a);
 export const grantPlatformAdmin  = (...a) => api.grantPlatformAdmin(...a);
 export const revokePlatformAdmin = (...a) => api.revokePlatformAdmin(...a);
 
