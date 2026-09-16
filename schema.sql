@@ -354,6 +354,15 @@ alter table public.bookings
 create index if not exists orders_by_customer   on public.orders (customer_id, created_at desc);
 create index if not exists bookings_by_customer on public.bookings (customer_id, created_at desc);
 
+-- customer_id above had no ON DELETE behaviour, which defaults to blocking
+-- the delete outright — a customer who had ever ordered anything could not
+-- have their account removed at all. The dealer's record of the sale should
+-- outlive the account; only the link back to a now-gone person needs to go.
+alter table public.orders   drop constraint if exists orders_customer_id_fkey;
+alter table public.orders   add  constraint orders_customer_id_fkey   foreign key (customer_id) references auth.users(id) on delete set null;
+alter table public.bookings drop constraint if exists bookings_customer_id_fkey;
+alter table public.bookings add  constraint bookings_customer_id_fkey foreign key (customer_id) references auth.users(id) on delete set null;
+
 -- Saved vehicles follow the customer between devices, rather than dying with
 -- the browser tab they were saved in.
 create table if not exists public.saved_vehicles (

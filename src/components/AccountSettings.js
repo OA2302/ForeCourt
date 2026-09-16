@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { updatePassword } from '../backend';
-import { Spinner, toast } from './Ui';
+import { updatePassword, deleteAccount } from '../backend';
+import { Spinner, Confirm, toast } from './Ui';
+import { navigate } from '../lib/router';
 
 /**
  * The one thing every signed-in account needs and none of them had a way to
@@ -8,11 +9,12 @@ import { Spinner, toast } from './Ui';
  * Works the same for a customer on /account and a dealer in their dashboard —
  * both are just a Supabase session, so the same updateUser() call covers it.
  */
-export default function AccountSettings({ session }) {
+export default function AccountSettings({ session, onDeleted }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -33,6 +35,20 @@ export default function AccountSettings({ session }) {
     }
     setBusy(false);
   };
+
+  const remove = async () => {
+    try {
+      await deleteAccount();
+      toast('Account deleted', 'info');
+      onDeleted ? onDeleted() : navigate('/');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  // A dealer or platform account is attached to a storefront other people may
+  // depend on — that closure needs a conversation, not a button on this page.
+  const canSelfDelete = session?.role === 'customer';
 
   return (
     <div className="sec">
@@ -76,7 +92,32 @@ export default function AccountSettings({ session }) {
             </button>
           </div>
         </form>
+
+        {canSelfDelete && (
+          <div className="danger-zone">
+            <div>
+              <strong>Delete your account</strong>
+              <p className="hint">
+                Removes your profile and saved cars for good. Past orders stay with the dealerships that made
+                them, just no longer linked to you. This cannot be undone.
+              </p>
+            </div>
+            <button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>
+              Delete account
+            </button>
+          </div>
+        )}
       </div>
+
+      {confirmDelete && (
+        <Confirm
+          title="Delete your account?"
+          message="Your profile and saved cars are removed for good. Past orders stay with the dealerships that made them, just no longer linked to you. This cannot be undone."
+          confirmLabel="Delete account"
+          onConfirm={remove}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
     </div>
   );
 }

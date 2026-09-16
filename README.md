@@ -189,6 +189,21 @@ security, but demo mode already keeps everything in the clear, so it is no
 different a promise than anything else there. The whole flow is testable with
 no Supabase project at all.
 
+**Deleting an account** is a genuine self-service button in Account settings,
+not just a support request — removing `auth.users` needs the admin API, which
+the client's own key cannot call, so it goes through a small
+[`account`](supabase/functions/account/index.ts) edge function the same way a
+refund goes through the payments one: authorised from the caller's own session
+token, nothing the request claims. Scoped to customers on purpose — a dealer
+or platform account is attached to a storefront other people may depend on,
+and gets told to contact support instead of a button. Past orders are not
+deleted; `customer_id` just goes back to null, so the dealer keeps their record
+of the sale.
+
+```bash
+supabase functions deploy account --no-verify-jwt
+```
+
 ---
 
 ## Availability is derived, never decremented

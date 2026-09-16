@@ -91,6 +91,7 @@ export const resendConfirmation = (...a) => api.resendConfirmation(...a);
 export const completeAuthCallback = (...a) => api.completeAuthCallback(...a);
 export const getSession        = () => api.getSession();
 export const signOut           = () => api.signOut();
+export const deleteAccount     = () => api.deleteAccount();
 
 /** Demo-only affordances; no-ops (or throws) against a real backend. */
 export const signInAsDealer    = (...a) =>

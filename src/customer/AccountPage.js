@@ -189,7 +189,7 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
             </div>
           </form>
 
-          <AccountSettings session={session} />
+          <AccountSettings session={session} onDeleted={() => { onSignOut?.(); navigate('/'); }} />
 
           {/* ── Orders ──────────────────────────────────────── */}
           {orders.length > 0 && (

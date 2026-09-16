@@ -755,3 +755,17 @@ export async function signOut() {
   cachedSession = null;
   return null;
 }
+
+/**
+ * Removing the auth.users row is an admin-API call the client's own key
+ * cannot make, so this goes through the account edge function — scoped to
+ * customers; a dealer or platform account gets a clear refusal instead.
+ */
+export async function deleteAccount() {
+  const { data, error } = await supabase.functions.invoke('account', { body: { action: 'delete' } });
+  if (error) throw new Error(`Could not reach the account service: ${error.message}`);
+  if (data?.error) throw new Error(data.error);
+  await supabase.auth.signOut();
+  cachedSession = null;
+  return true;
+}

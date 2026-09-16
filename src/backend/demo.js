@@ -318,6 +318,26 @@ export async function signOut() {
   return setSession(null);
 }
 
+/**
+ * A demo customer really is deletable — there is no dealership attached, no
+ * admin-API call needed, just their own rows. Orders and bookings keep the
+ * sale on record but lose the link back to them, matching what the real
+ * backend does with customer_id -> null.
+ */
+export async function deleteAccount() {
+  await delay(300);
+  const me = getSession();
+  if (!me?.userId) throw new Error('Sign in first.');
+  const d = db();
+  delete d.profiles[me.userId];
+  d.saved = d.saved.filter((r) => r.userId !== me.userId);
+  d.orders.forEach((o) => { if (o.customerId === me.userId) o.customerId = null; });
+  d.bookings.forEach((b) => { if (b.customerId === me.userId) b.customerId = null; });
+  save();
+  setSession(null);
+  return true;
+}
+
 
 
 // ── Availability ───────────────────────────────────────────────────────────
