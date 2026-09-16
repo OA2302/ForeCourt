@@ -114,19 +114,40 @@ Going live is deployment, not a rewrite:
 
 ```bash
 supabase functions deploy payments --no-verify-jwt
-supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…      # or STRIPE_SECRET_KEY
+supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…      # or:
+supabase secrets set STRIPE_SECRET_KEY=sk_live_… STRIPE_WEBHOOK_SECRET=whsec_…
 # point the provider's webhook at <project>.functions.supabase.co/payments
 # then pick the provider in /platform → Payments
 ```
 
+Stripe needs a second secret. `STRIPE_SECRET_KEY` authenticates *to* Stripe;
+`STRIPE_WEBHOOK_SECRET` is issued separately when you register the endpoint in
+the Stripe dashboard, and is what lets the function tell a genuine webhook from
+anyone who found the URL and POSTed to it. Paystack signs with its API key
+directly, so it needs nothing extra.
+
 The client cannot fake a payment once that switch moves: `settle_payment()`
 refuses outright when a real provider is configured, and only the edge function
-holds the service-role key that bypasses it. See
+holds the service-role key that bypasses it. A webhook is only acted on once
+its signature checks out against that secret — the body is never trusted on
+its shape alone, and even then the amount is re-confirmed against the
+provider's own API rather than read out of the event. See
 [`supabase/functions/payments`](supabase/functions/payments/index.ts).
 
 Dealerships choose what customers may do — enquire (always), pay a deposit, or
 pay in full — and the customer picks from what is offered. Deposits are a
 percentage or a flat amount, set per dealership.
+
+**Refunds.** Every deposit is described to a customer as refundable, so there
+is a real way to give one back: a **refund** link next to any paid order or
+booking in the dealer dashboard, gated to the dealership that owns it (or
+platform staff) and checked from the caller's own session, not from anything
+the request claims. Test mode refunds instantly in Postgres; a live provider
+goes through the edge function's `refund` action, which calls Paystack's
+`/refund` or looks up the Stripe PaymentIntent behind the Checkout Session and
+refunds that. Cancelling a paid order does **not** refund it by itself — the
+dashboard stops you and asks, rather than leaving the money collected with no
+record it is owed back.
 
 ---
 

@@ -379,7 +379,8 @@ create table if not exists public.payments (
   email         text default '',
   detail        jsonb,
   created_at    timestamptz not null default now(),
-  settled_at    timestamptz
+  settled_at    timestamptz,
+  refunded_at   timestamptz
 );
 create index if not exists payments_by_dealership on public.payments (dealership_id, created_at desc);
 
@@ -507,6 +508,56 @@ begin
   perform public.apply_payment(pay.id);
   select * into pay from public.payments where id = pay.id;
   return pay;
+end;
+$$;
+
+-- A dealership's own settled payment, given back. Every deposit screen and
+-- storefront toggle promises a shopper "refundable" — until this existed,
+-- nothing in the app could actually honour that beyond a dealer cancelling
+-- the order and the money staying collected with no record it was owed back.
+-- Live payments refund through the payments edge function instead, the same
+-- split as settling: only it holds a key a real provider will act on.
+create or replace function public.refund_payment(p_kind text, p_subject uuid)
+returns int
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  provider text;
+  dealer   uuid;
+  n        int;
+begin
+  select payments_provider into provider from public.platform_settings where id = 1;
+  if provider <> 'simulated' then
+    raise exception 'Payments are live — refund through the payments function, not this one' using errcode = '42501';
+  end if;
+  if p_kind not in ('order', 'booking') then
+    raise exception 'Unknown payment kind: %', p_kind;
+  end if;
+
+  if p_kind = 'order' then select dealership_id into dealer from public.orders where id = p_subject;
+  else select dealership_id into dealer from public.bookings where id = p_subject;
+  end if;
+  if dealer is null or not (dealer = public.my_dealership() or public.is_platform_staff()) then
+    raise exception 'Not your order' using errcode = '42501';
+  end if;
+
+  update public.payments
+     set status = 'refunded', refunded_at = now()
+   where kind = p_kind and subject_id = p_subject and status = 'paid';
+  get diagnostics n = row_count;
+
+  if n > 0 then
+    -- amount_paid back to zero, not left showing what was refunded, so the
+    -- balance owed is correct again if the order stays open rather than
+    -- being cancelled alongside the refund.
+    if p_kind = 'order' then update public.orders set payment_status = 'refunded', amount_paid = 0 where id = p_subject;
+    else update public.bookings set payment_status = 'refunded', amount_paid = 0 where id = p_subject;
+    end if;
+  end if;
+
+  return n;
 end;
 $$;
 
@@ -810,6 +861,7 @@ revoke all on function public.new_dealership_for(uuid, jsonb)  from public;
 revoke all on function public.apply_payment(uuid)              from public;
 revoke all on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) from public;
 revoke all on function public.settle_payment(text)             from public;
+revoke all on function public.refund_payment(text, uuid)       from public;
 revoke all on function public.set_payments_provider(text)      from public;
 revoke all on function public.create_dealership(jsonb)         from public;
 revoke all on function public.claim_membership()               from public;
@@ -833,6 +885,9 @@ grant execute on function public.set_payments_provider(text)  to authenticated;
 -- refuses the moment a real provider is connected.
 grant execute on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) to anon, authenticated;
 grant execute on function public.settle_payment(text)         to anon, authenticated;
+-- Refunding is a dealer/platform action, never a shopper one — anon excluded
+-- on purpose, and the function itself still checks ownership before doing anything.
+grant execute on function public.refund_payment(text, uuid)   to authenticated;
 
 -- ── Row-level security ────────────────────────────────────────────────────
 alter table public.dealerships             enable row level security;

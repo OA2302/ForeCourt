@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { updateOrderStatus, updateBookingStatus } from '../backend';
-import { Empty, toast } from '../components/Ui';
+import { useState, useEffect } from 'react';
+import { updateOrderStatus, updateBookingStatus, refundPayment, paymentsMode } from '../backend';
+import { Empty, Confirm, toast } from '../components/Ui';
 import { date, shortDate, dateTime } from '../lib/format';
 import { moneyIn } from '../lib/money';
 
 const ORDER_FLOW = ['pending', 'confirmed', 'completed', 'cancelled'];
 const RENT_FLOW = ['pending', 'confirmed', 'active', 'returned', 'cancelled'];
+const PAID_STATES = ['paid', 'deposit_paid'];
 
 const TONE = {
   pending: 'amber', confirmed: 'accent', completed: 'green',
@@ -19,9 +20,14 @@ const TONE = {
 export default function Orders({ kind, rows, dealership, reload }) {
   const [busy, setBusy] = useState(null);
   const [open, setOpen] = useState(null);
+  const [refundTarget, setRefundTarget] = useState(null);
+  const [pendingCancel, setPendingCancel] = useState(null);
+  const [provider, setProvider] = useState('simulated');
   const rent = kind === 'rent';
   const flow = rent ? RENT_FLOW : ORDER_FLOW;
   const money = moneyIn(dealership?.currency);
+
+  useEffect(() => { paymentsMode().then((m) => setProvider(m.provider)).catch(() => {}); }, []);
 
   const setStatus = async (id, status) => {
     setBusy(id);
@@ -34,6 +40,33 @@ export default function Orders({ kind, rows, dealership, reload }) {
       toast(err.message, 'error');
     }
     setBusy(null);
+  };
+
+  /**
+   * Cancelling never touched the money — a dealer could cancel a paid order
+   * and nothing anywhere said it still owed a refund. This catches exactly
+   * that transition and asks, rather than letting it happen silently.
+   */
+  const chooseStatus = (r, status) => {
+    if (status === 'cancelled' && PAID_STATES.includes(r.paymentStatus)) {
+      setPendingCancel({ row: r, status });
+      return;
+    }
+    setStatus(r.id, status);
+  };
+
+  const doRefund = async () => {
+    const r = refundTarget;
+    setBusy(r.id);
+    try {
+      await refundPayment({ kind: rent ? 'booking' : 'order', subjectId: r.id, reference: r.paymentRef, provider });
+      await reload();
+      toast('Refunded', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    setBusy(null);
+    setRefundTarget(null);
   };
 
   const revenue = rows
@@ -134,8 +167,16 @@ export default function Orders({ kind, rows, dealership, reload }) {
                         <span className="pill pill-accent" title={`Deposit of ${money(r.amountPaid, { currency: r.currency })} received`}>
                           <span className="pill-dot" />deposit
                         </span>
+                      ) : r.paymentStatus === 'refunded' ? (
+                        <span className="pill pill-grey">refunded</span>
                       ) : (
                         <span className="pill pill-grey">enquiry</span>
+                      )}
+                      {PAID_STATES.includes(r.paymentStatus) && (
+                        <button type="button" className="row-note link" disabled={busy === r.id}
+                          onClick={() => setRefundTarget(r)}>
+                          refund
+                        </button>
                       )}
                     </td>
                     <td>
@@ -149,7 +190,7 @@ export default function Orders({ kind, rows, dealership, reload }) {
                         style={{ padding: '6px 26px 6px 9px', fontSize: 12.5 }}
                         value={r.status}
                         disabled={busy === r.id}
-                        onChange={(e) => setStatus(r.id, e.target.value)}
+                        onChange={(e) => chooseStatus(r, e.target.value)}
                         aria-label={`Status for ${r.customerName}`}
                       >
                         {flow.map((s) => (
@@ -163,6 +204,26 @@ export default function Orders({ kind, rows, dealership, reload }) {
             </table>
           </div>
         </div>
+      )}
+
+      {refundTarget && (
+        <Confirm
+          title={`Refund ${money(refundTarget.amountPaid, { currency: refundTarget.currency })}?`}
+          message={`This gives the money back to ${refundTarget.customerName}, through ${provider === 'simulated' ? 'test mode' : provider}. It cannot be undone from here.`}
+          confirmLabel="Refund"
+          onConfirm={doRefund}
+          onCancel={() => setRefundTarget(null)}
+        />
+      )}
+
+      {pendingCancel && (
+        <Confirm
+          title="This one was already paid"
+          message={`${money(pendingCancel.row.amountPaid, { currency: pendingCancel.row.currency })} has been taken from ${pendingCancel.row.customerName}. Cancelling does not refund it automatically — use "refund" in the Payment column first, or cancel now and refund separately.`}
+          confirmLabel="Cancel anyway"
+          onConfirm={async () => { await setStatus(pendingCancel.row.id, pendingCancel.status); setPendingCancel(null); }}
+          onCancel={() => setPendingCancel(null)}
+        />
       )}
     </div>
   );

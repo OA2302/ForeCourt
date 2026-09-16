@@ -557,6 +557,27 @@ export async function settlePayment(reference) {
   return toPayment(Array.isArray(data) ? data[0] : data);
 }
 
+/**
+ * Gives back a settled payment. Simulated mode does it directly in Postgres,
+ * the same split as settling one; live mode has to go through the edge
+ * function, since only it holds a key the real provider will act on. The
+ * function itself checks the caller owns the dealership this belongs to.
+ */
+export async function refundPayment({ kind, subjectId, reference, provider }) {
+  if (provider === 'simulated') {
+    const { data, error } = await supabase.rpc('refund_payment', { p_kind: kind, p_subject: subjectId });
+    if (error) fail('refundPayment')(error);
+    if (!data) throw new Error('No settled payment found to refund.');
+    return { refunded: true };
+  }
+  const { data, error } = await supabase.functions.invoke('payments', {
+    body: { action: 'refund', reference },
+  });
+  if (error) throw new Error(`Could not reach the payment provider: ${error.message}`);
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
 /** After a redirect back from a live provider: ask the server what happened. */
 export async function verifyPayment(reference) {
   const { data, error } = await supabase.functions.invoke('payments', {

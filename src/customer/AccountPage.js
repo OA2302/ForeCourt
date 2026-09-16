@@ -219,6 +219,7 @@ export default function AccountPage({ session, onSignOut, onOpenStorefront }) {
                             <td>
                               {o.paymentStatus === 'paid' ? <span className="pill pill-green"><span className="pill-dot" />paid</span>
                                 : o.paymentStatus === 'deposit_paid' ? <span className="pill pill-accent"><span className="pill-dot" />deposit</span>
+                                : o.paymentStatus === 'refunded' ? <span className="pill pill-grey">refunded</span>
                                 : <span className="pill pill-grey">enquiry</span>}
                               {o.status === 'confirmed' && balanceDue('order', o) > 0 && (
                                 <button className="btn btn-primary btn-sm" style={{ marginLeft: 8 }}

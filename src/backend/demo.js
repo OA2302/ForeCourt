@@ -553,6 +553,23 @@ export async function settlePayment(reference) {
   return clone(p);
 }
 
+/** The refund half — matches settlePayment's shape, in reverse. */
+export async function refundPayment({ kind, subjectId }) {
+  await delay(500);
+  const d = db();
+  const payment = d.payments.find((x) => x.kind === kind && x.subjectId === subjectId && x.status === 'paid');
+  if (!payment) throw new Error('No settled payment found to refund.');
+  payment.status = 'refunded';
+  payment.refundedAt = new Date().toISOString();
+
+  const table = kind === 'order' ? d.orders : kind === 'booking' ? d.bookings : null;
+  const row = table?.find((x) => x.id === subjectId);
+  if (row) { row.paymentStatus = 'refunded'; row.amountPaid = 0; }
+
+  save();
+  return { refunded: true };
+}
+
 export async function checkoutUrl() {
   throw new Error('Demo mode has no hosted checkout — payments are simulated in the app.');
 }
