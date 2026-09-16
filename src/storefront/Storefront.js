@@ -361,7 +361,11 @@ export default function Storefront({ slug, session, onSession }) {
             </div>
             {dealership.hours && <div style={{ marginTop: 4 }}>{dealership.hours}</div>}
           </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 14, fontSize: 12 }}>
+              <Link to="/terms" className="link-quiet">Terms</Link>
+              <Link to="/privacy" className="link-quiet">Privacy</Link>
+            </div>
             <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
           </div>
         </div>

@@ -139,3 +139,19 @@
   .mk-sec{padding:48px 0}
   .cta-band{padding:36px 22px}
 }
+
+/* ── Terms / Privacy ─────────────────────────────────────────── */
+.mk-nav-a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+.legal{padding:52px 0 72px}
+.legal-in{max-width:66ch}
+.legal h1{font-size:30px;font-weight:760;letter-spacing:-0.03em}
+.legal-updated{font-size:13px;color:var(--muted);margin-top:8px}
+.legal h2{
+  font-size:17px;font-weight:700;letter-spacing:-0.015em;
+  margin-top:34px;margin-bottom:10px;
+}
+.legal p{font-size:14.5px;line-height:1.75;color:var(--ink-2);margin-bottom:14px}
+.legal strong{color:var(--ink);font-weight:620}
+.legal-list{margin:0 0 14px;padding-left:20px;display:flex;flex-direction:column;gap:8px}
+.legal-list li{font-size:14.5px;line-height:1.65;color:var(--ink-2)}
+@media(max-width:600px){ .legal{padding:36px 0 56px} }

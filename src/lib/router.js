@@ -49,6 +49,8 @@ export function parse(path) {
   if (parts[0] === 'account') return { name: 'account', path };
   if (parts[0] === 'auth') return { name: 'auth', path };
   if (parts[0] === 'pay') return { name: 'pay', path };
+  if (parts[0] === 'terms') return { name: 'legal', doc: 'terms', path };
+  if (parts[0] === 'privacy') return { name: 'legal', doc: 'privacy', path };
   if (parts[0] === 'pricing') return { name: 'marketing', anchor: 'pricing', path };
   return { name: 'notfound', path };
 }

@@ -11,6 +11,7 @@ import Platform from './platform/Platform';
 import AuthCallback from './marketing/AuthCallback';
 import PayReturn from './marketing/PayReturn';
 import AccountPage from './customer/AccountPage';
+import Legal from './marketing/Legal';
 import { getAdminTenant, setAdminTenant } from './platform/adminTenant';
 
 import './styles/tokens.css';
@@ -118,6 +119,9 @@ export default function App() {
 
       case 'pay':
         return <PayReturn />;
+
+      case 'legal':
+        return <Legal doc={route.doc} />;
 
       case 'account':
         return (

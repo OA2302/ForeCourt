@@ -255,9 +255,13 @@ export default function Landing({ anchor, session }) {
             <span className="mk-logo-mark" style={{ width: 24, height: 24 }}><IStore /></span>Forecourt
           </div>
           <div>Multi-tenant dealership platform · {LIVE ? 'Supabase' : 'Demo mode'}</div>
-          <button className="btn btn-quiet btn-sm" onClick={() => navigate('/platform')}>
-            <IKey />Platform console
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <Link to="/terms" className="link-quiet">Terms</Link>
+            <Link to="/privacy" className="link-quiet">Privacy</Link>
+            <button className="btn btn-quiet btn-sm" onClick={() => navigate('/platform')}>
+              <IKey />Platform console
+            </button>
+          </div>
         </div>
       </footer>
 
