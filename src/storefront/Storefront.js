@@ -10,6 +10,7 @@ import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
 import { planFor, visibleIds } from '../lib/plans';
+import { rememberDealer } from '../lib/lastDealer';
 import CustomerAuth from '../customer/CustomerAuth';
 import VehicleCard from './VehicleCard';
 import VehicleDetail from './VehicleDetail';
@@ -54,6 +55,7 @@ export default function Storefront({ slug, session, onSession }) {
     if (!d) { setMissing(true); setLoading(false); return; }
     setDealership(d);
     setMode(d.modes.sale ? 'sale' : 'rent');
+    rememberDealer(d.slug);
     const [rows, availability] = await Promise.all([
       listVehicles(d.id),
       dealershipAvailability(d.id),

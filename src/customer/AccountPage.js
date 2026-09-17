@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  myOrders, myBookings, listSavedVehicles, listVehicles, listDealerships,
+  myOrders, myBookings, listSavedVehicles, listVehicles, listDealerships, getDealership,
   getCustomerProfile, saveCustomerProfile, unsaveVehicle, signOut,
   startPayment, paymentsMode, notify,
 } from '../backend';
@@ -9,6 +9,9 @@ import { Loading, Empty, Spinner, toast } from '../components/Ui';
 import { IStore, ILogout, IExternal, ICar, IHeart, ITag, IKey, ICard } from '../components/Icons';
 import { date, shortDate, miles } from '../lib/format';
 import { money } from '../lib/money';
+import useBrand, { useSiteIdentity } from '../storefront/useBrand';
+import { lastDealer } from '../lib/lastDealer';
+import Mark from '../components/Mark';
 import CustomerAuth from './CustomerAuth';
 import AccountSettings from '../components/AccountSettings';
 import PaymentSheet from '../components/PaymentSheet';
@@ -40,6 +43,18 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
   const [provider, setProvider] = useState('simulated');
   const [paying, setPaying] = useState(null);   // { kind, row } currently in the payment sheet
   const [payment, setPayment] = useState(null); // the opened payments row
+  const [brandDealer, setBrandDealer] = useState(null); // whichever storefront they arrived from
+
+  // Same trick the storefront itself uses — logo, colour, tab title and
+  // favicon all follow whichever dealership sent the customer here, so this
+  // page reads as part of that visit rather than a trip to a different site.
+  useBrand(brandDealer);
+  useSiteIdentity(brandDealer);
+  useEffect(() => {
+    const slug = lastDealer();
+    if (!slug) return;
+    getDealership(slug).then((d) => { if (d) setBrandDealer(d); }).catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     if (!session) { setLoading(false); return; }
@@ -60,7 +75,6 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
     setLoading(false);
   }, [session]);
 
-  useEffect(() => { document.title = tab === 'orders' ? 'Your orders · Forecourt' : 'Your account · Forecourt'; }, [tab]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { paymentsMode().then((m) => setProvider(m.provider)).catch(() => {}); }, []);
 
@@ -123,7 +137,8 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
     return (
       <div className="auth-page">
         <div className="mk-logo" style={{ marginBottom: 26 }}>
-          <span className="mk-logo-mark"><IStore /></span>Forecourt
+          <span className="mk-logo-mark">{brandDealer ? <Mark dealership={brandDealer} /> : <IStore />}</span>
+          {brandDealer ? brandDealer.name : 'Forecourt'}
         </div>
         <div className="auth-card">
           <h1 className="auth-h">{tab === 'orders' ? 'Your orders and bookings' : 'Your account'}</h1>
@@ -150,11 +165,16 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
     <div className="dash">
       <div className="dash-main">
         <header className="dash-top">
-          <div className="mk-logo" style={{ fontSize: 15 }}>
-            <span className="mk-logo-mark" style={{ width: 25, height: 25 }}><IStore /></span>Forecourt
+          <div className="mk-logo" style={{ fontSize: 15, minWidth: 0 }}>
+            <span className="mk-logo-mark" style={{ width: 25, height: 25, flexShrink: 0 }}>
+              {brandDealer ? <Mark dealership={brandDealer} /> : <IStore />}
+            </span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {brandDealer ? brandDealer.name : 'Forecourt'}
+            </span>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 13, color: 'var(--muted)' }}>{session.email}</span>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <span className="dash-top-email">{session.email}</span>
             <button className="btn btn-quiet btn-sm" onClick={leave}><ILogout />Sign out</button>
           </div>
         </header>
