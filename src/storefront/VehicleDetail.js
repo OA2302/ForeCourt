@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { IClose, ICheck, IHeart, IShield, IKey, ICal, ICard, ITag } from '../components/Icons';
+import { IClose, ICheck, IHeart, IShield, IKey, ICal, ICard, ITag, IArrow } from '../components/Icons';
 import Availability, { isOut } from '../components/Availability';
 import { miles } from '../lib/format';
 import { moneyIn } from '../lib/money';
@@ -13,11 +13,22 @@ export default function VehicleDetail({
   vehicle, dealership, mode, held = 0, isOwner, isFav, onFav, onAct, onClose,
 }) {
   const [i, setI] = useState(0);
+  const [tab, setTab] = useState('details');
   const images = vehicle.images || [];
   const out = isOut(vehicle, held);
   const can = saleActions(dealership, vehicle);
   const rent = mode === 'rent';
   const money = moneyIn(dealership?.currency);
+
+  // A hire has one way in — dates — so it keeps a single button and no tabs.
+  // A sale has up to five, which is what made the old footer a wall.
+  const showTabs = !rent && !out && !isOwner;
+
+  const primary = can.reserve
+    ? { action: 'reserve', icon: <IKey />, label: `Reserve · ${money(depositDue(dealership, vehicle.price))}` }
+    : can.full
+      ? { action: 'full', icon: <ICard />, label: `Buy now · ${money(vehicle.price)}` }
+      : { action: 'enquiry', icon: <ITag />, label: 'Enquire about this' };
 
   const prev = useCallback(() => setI((n) => (n - 1 + images.length) % images.length), [images.length]);
   const next = useCallback(() => setI((n) => (n + 1) % images.length), [images.length]);
@@ -86,7 +97,78 @@ export default function VehicleDetail({
           </div>
         )}
 
+        {showTabs && (
+          <div className="detail-tabs">
+            <button type="button" className={`detail-tab${tab === 'details' ? ' on' : ''}`}
+              onClick={() => setTab('details')}>Details</button>
+            <button type="button" className={`detail-tab${tab === 'options' ? ' on' : ''}`}
+              onClick={() => setTab('options')}>Ways to buy</button>
+          </div>
+        )}
+
         <div className="detail-body">
+          {showTabs && tab === 'options' ? (
+            <div className="opt-list">
+              <p className="opt-intro">
+                Four ways to take this further with {dealership.name}. Nothing here commits you to the car —
+                the form asks for your details first.
+              </p>
+
+              {can.reserve && (
+                <button type="button" className="opt" onClick={() => onAct(vehicle, 'reserve')}>
+                  <span className="opt-ic"><IKey /></span>
+                  <span>
+                    <strong>Reserve it · {money(depositDue(dealership, vehicle.price))}</strong>
+                    <span className="hint">
+                      {dealership.reserveRefundable === false ? 'A' : 'A refundable'} deposit takes it off the
+                      market for {dealership.reserveHoldHours || 48} hours while you arrange the rest.
+                    </span>
+                  </span>
+                </button>
+              )}
+
+              {can.testDrive && (
+                <button type="button" className="opt" onClick={() => onAct(vehicle, 'test_drive')}>
+                  <span className="opt-ic"><ICal /></span>
+                  <span>
+                    <strong>Book a test drive</strong>
+                    <span className="hint">Pick a time; they confirm it or offer the nearest slot. Free.</span>
+                  </span>
+                </button>
+              )}
+
+              {can.finance && (
+                <button type="button" className="opt" onClick={() => onAct(vehicle, 'finance')}>
+                  <span className="opt-ic"><ICard /></span>
+                  <span>
+                    <strong>Apply for finance</strong>
+                    <span className="hint">
+                      Send them the deposit and term you want. A decision in principle — no credit check yet.
+                    </span>
+                  </span>
+                </button>
+              )}
+
+              {can.full && (
+                <button type="button" className="opt" onClick={() => onAct(vehicle, 'full')}>
+                  <span className="opt-ic"><ICard /></span>
+                  <span>
+                    <strong>Buy outright online · {money(vehicle.price)}</strong>
+                    <span className="hint">Pay the full price now and arrange collection with them.</span>
+                  </span>
+                </button>
+              )}
+
+              <button type="button" className="opt" onClick={() => onAct(vehicle, 'enquiry')}>
+                <span className="opt-ic"><ITag /></span>
+                <span>
+                  <strong>Just ask a question</strong>
+                  <span className="hint">No payment, no commitment — they get back to you by email.</span>
+                </span>
+              </button>
+            </div>
+          ) : (
+          <>
           <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
             <Availability vehicle={vehicle} mode={mode} held={held} />
             {vehicle.featured && <span className="pill pill-accent">Featured</span>}
@@ -195,8 +277,11 @@ export default function VehicleDetail({
           {(rent ? dealership?.rentalTerms : dealership?.saleTerms) && (
             <p className="detail-terms">{rent ? dealership.rentalTerms : dealership.saleTerms}</p>
           )}
+          </>
+          )}
         </div>
 
+        {/* One action down here, never five — the rest live under "Ways to buy". */}
         <div className="detail-foot">
           <button className={`btn btn-ghost${isFav ? ' on' : ''}`} onClick={() => onFav(vehicle.id)}
             style={{ color: isFav ? 'var(--red)' : undefined }} title={isFav ? 'Saved' : 'Save this one'}>
@@ -220,41 +305,14 @@ export default function VehicleDetail({
             <button className="btn btn-primary grow" onClick={() => onAct(vehicle, 'rent')}>
               <ICal />Rent now
             </button>
+          ) : showTabs && tab === 'details' ? (
+            <button className="btn btn-primary grow" onClick={() => setTab('options')}>
+              Ways to buy this<IArrow />
+            </button>
           ) : (
-            <div className="detail-acts">
-              {can.reserve && (
-                <button className="btn btn-primary btn-block" onClick={() => onAct(vehicle, 'reserve')}>
-                  <IKey />Reserve · {money(depositDue(dealership, vehicle.price))}
-                </button>
-              )}
-              <div className="detail-acts-row">
-                {can.testDrive && (
-                  <button className="btn btn-ghost grow" onClick={() => onAct(vehicle, 'test_drive')}>
-                    <ICal />Book a test drive
-                  </button>
-                )}
-                <button className="btn btn-ghost grow" onClick={() => onAct(vehicle, 'enquiry')}>
-                  <ITag />Enquire
-                </button>
-              </div>
-              {can.finance && (
-                <button className="btn btn-ghost btn-block" onClick={() => onAct(vehicle, 'finance')}>
-                  <ICard />Apply for finance
-                </button>
-              )}
-              {can.full && (
-                <button className={`btn btn-block${can.reserve ? ' btn-ghost' : ' btn-primary'}`} onClick={() => onAct(vehicle, 'full')}>
-                  <ICard />Buy outright online
-                </button>
-              )}
-              {can.reserve && (
-                <p className="detail-foot-note">
-                  {money(depositDue(dealership, vehicle.price))}
-                  {dealership.reserveRefundable ? ' refundable' : ''} deposit holds it for{' '}
-                  {dealership.reserveHoldHours || 48} hours. The balance is arranged with {dealership.name}.
-                </p>
-              )}
-            </div>
+            <button className="btn btn-primary grow" onClick={() => onAct(vehicle, primary.action)}>
+              {primary.icon}{primary.label}
+            </button>
           )}
         </div>
       </aside>

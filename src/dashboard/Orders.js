@@ -3,6 +3,8 @@ import { updateOrderStatus, updateBookingStatus, refundPayment, setDealerNote, p
 import { Empty, Confirm, Modal, Spinner, toast } from '../components/Ui';
 import { date, shortDate, dateTime } from '../lib/format';
 import { moneyIn } from '../lib/money';
+import { navigate } from '../lib/router';
+import OrderDetail from './OrderDetail';
 
 const ORDER_FLOW = ['pending', 'confirmed', 'completed', 'cancelled'];
 const RENT_FLOW = ['pending', 'confirmed', 'active', 'returned', 'cancelled'];
@@ -25,7 +27,7 @@ const daysLate = (r) => Math.max(1, Math.round((Date.now() - new Date(`${r.to}T0
  * Sales orders and rental bookings are the same table with different columns,
  * so one component renders both — `kind` picks the shape.
  */
-export default function Orders({ kind, rows, dealership, reload }) {
+export default function Orders({ kind, rows, dealership, reload, openId }) {
   const [busy, setBusy] = useState(null);
   const [open, setOpen] = useState(null);
   const [refundTarget, setRefundTarget] = useState(null);
@@ -103,6 +105,109 @@ export default function Orders({ kind, rows, dealership, reload }) {
     .reduce((sum, r) => sum + Number(rent ? r.total : r.amount), 0);
   const overdueCount = rent ? rows.filter(overdue).length : 0;
 
+  // Shared by the table and the single-order page, so a refund started from
+  // either one gets the same confirmation.
+  const dialogs = (
+    <>
+      {refundTarget && (
+        <Confirm
+          title={`Refund ${money(refundTarget.amountPaid, { currency: refundTarget.currency })}?`}
+          message={`This gives the money back to ${refundTarget.customerName}, through ${provider === 'simulated' ? 'test mode' : provider}. It cannot be undone from here.`}
+          confirmLabel="Refund"
+          onConfirm={doRefund}
+          onCancel={() => setRefundTarget(null)}
+        />
+      )}
+
+      {pendingCancel && (
+        <Confirm
+          title="This one was already paid"
+          message={`${money(pendingCancel.row.amountPaid, { currency: pendingCancel.row.currency })} has been taken from ${pendingCancel.row.customerName}. Cancelling does not refund it automatically — refund it first, or cancel now and refund separately.`}
+          confirmLabel="Cancel anyway"
+          onConfirm={async () => { await setStatus(pendingCancel.row.id, pendingCancel.status); setPendingCancel(null); }}
+          onCancel={() => setPendingCancel(null)}
+        />
+      )}
+
+      {noteTarget && (
+        <Modal
+          title={`Note for ${noteTarget.customerName}`}
+          subtitle="Shows on their account page — not sent as an email."
+          onClose={() => setNoteTarget(null)}
+          footer={
+            <>
+              <button className="btn btn-ghost" onClick={() => setNoteTarget(null)} disabled={noteSaving}>Cancel</button>
+              <button className="btn btn-primary grow" onClick={saveNote} disabled={noteSaving}>
+                {noteSaving ? <Spinner size={14} /> : 'Save note'}
+              </button>
+            </>
+          }
+        >
+          <textarea
+            className="input"
+            style={{ minHeight: 90 }}
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            placeholder="Waiting on the finance company, ready for collection Friday, anything else worth telling them…"
+            disabled={noteSaving}
+            autoFocus
+          />
+        </Modal>
+      )}
+    </>
+  );
+
+  // ── One order, on its own page ──────────────────────────
+  const listPath = `/dashboard/${rent ? 'rentals' : 'orders'}`;
+  if (openId) {
+    const one = rows.find((r) => r.id === openId);
+    if (!one) {
+      return (
+        <div className="sec">
+          <div className="sec-bd">
+            <Empty
+              icon="🔎"
+              title="Not in this list"
+              message="It may have been removed, or belong to the other tab."
+              action={<button className="btn btn-ghost" onClick={() => navigate(listPath)}>Back to the list</button>}
+            />
+          </div>
+        </div>
+      );
+    }
+    return (
+      <>
+        <OrderDetail
+          row={one}
+          kind={kind}
+          dealership={dealership}
+          onBack={() => navigate(listPath)}
+          onNote={() => openNote(one)}
+        >
+          <span className="od-k">Move to</span>
+          <select
+            className="input"
+            style={{ padding: '7px 28px 7px 10px', fontSize: 13, width: 'auto' }}
+            value={one.status}
+            disabled={busy === one.id}
+            onChange={(e) => chooseStatus(one, e.target.value)}
+            aria-label={`Status for ${one.customerName}`}
+          >
+            {flow.map((s) => <option key={s} value={s} style={{ textTransform: 'capitalize' }}>{s}</option>)}
+          </select>
+
+          {PAID_STATES.includes(one.paymentStatus) && !CLOSED.includes(one.status) && (
+            <button type="button" className="btn btn-danger btn-sm" style={{ marginLeft: 'auto' }}
+              disabled={busy === one.id} onClick={() => setRefundTarget(one)}>
+              Refund {money(one.amountPaid, { currency: one.currency })}
+            </button>
+          )}
+        </OrderDetail>
+        {dialogs}
+      </>
+    );
+  }
+
   return (
     <div className="sec">
       <div className="sec-hd">
@@ -163,13 +268,19 @@ export default function Orders({ kind, rows, dealership, reload }) {
                       </button>
                     </td>
                     <td>
-                      <div>{r.vehicleName}</div>
+                      <button type="button" className="link-quiet" style={{ fontWeight: 600, textAlign: 'left' }}
+                        onClick={() => navigate(`${listPath}/${r.id}`)}>
+                        {r.vehicleName}
+                      </button>
                       <div className="row-tags">
                         {r.intent === 'test_drive' && <span className="pill pill-violet">test drive</span>}
                         {r.intent === 'deposit' && <span className="pill pill-accent">reservation</span>}
                         {r.financeWanted && <span className="pill pill-grey">finance</span>}
                         {r.pxWanted && <span className="pill pill-grey">part exchange</span>}
                       </div>
+                      <button type="button" className="row-note link" onClick={() => navigate(`${listPath}/${r.id}`)}>
+                        open full details
+                      </button>
                       {r.testDriveAt && (
                         <div className="row-note">wants {dateTime(r.testDriveAt)}</div>
                       )}
@@ -254,51 +365,7 @@ export default function Orders({ kind, rows, dealership, reload }) {
         </div>
       )}
 
-      {refundTarget && (
-        <Confirm
-          title={`Refund ${money(refundTarget.amountPaid, { currency: refundTarget.currency })}?`}
-          message={`This gives the money back to ${refundTarget.customerName}, through ${provider === 'simulated' ? 'test mode' : provider}. It cannot be undone from here.`}
-          confirmLabel="Refund"
-          onConfirm={doRefund}
-          onCancel={() => setRefundTarget(null)}
-        />
-      )}
-
-      {pendingCancel && (
-        <Confirm
-          title="This one was already paid"
-          message={`${money(pendingCancel.row.amountPaid, { currency: pendingCancel.row.currency })} has been taken from ${pendingCancel.row.customerName}. Cancelling does not refund it automatically — use "refund" in the Payment column first, or cancel now and refund separately.`}
-          confirmLabel="Cancel anyway"
-          onConfirm={async () => { await setStatus(pendingCancel.row.id, pendingCancel.status); setPendingCancel(null); }}
-          onCancel={() => setPendingCancel(null)}
-        />
-      )}
-
-      {noteTarget && (
-        <Modal
-          title={`Note for ${noteTarget.customerName}`}
-          subtitle="Shows on their account page — not sent as an email."
-          onClose={() => setNoteTarget(null)}
-          footer={
-            <>
-              <button className="btn btn-ghost" onClick={() => setNoteTarget(null)} disabled={noteSaving}>Cancel</button>
-              <button className="btn btn-primary grow" onClick={saveNote} disabled={noteSaving}>
-                {noteSaving ? <Spinner size={14} /> : 'Save note'}
-              </button>
-            </>
-          }
-        >
-          <textarea
-            className="input"
-            style={{ minHeight: 90 }}
-            value={noteDraft}
-            onChange={(e) => setNoteDraft(e.target.value)}
-            placeholder="Waiting on the finance company, ready for collection Friday, anything else worth telling them…"
-            disabled={noteSaving}
-            autoFocus
-          />
-        </Modal>
-      )}
+      {dialogs}
     </div>
   );
 }

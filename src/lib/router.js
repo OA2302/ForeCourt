@@ -45,7 +45,8 @@ export function parse(path) {
   const parts = path.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
   if (parts.length === 0) return { name: 'marketing', path };
   if (parts[0] === 'd' && parts[1]) return { name: 'store', slug: parts[1], path };
-  if (parts[0] === 'dashboard') return { name: 'dashboard', tab: parts[1] || 'overview', path };
+  // /dashboard/orders/:id opens one order on its own page rather than a row.
+  if (parts[0] === 'dashboard') return { name: 'dashboard', tab: parts[1] || 'overview', id: parts[2] || null, path };
   if (parts[0] === 'platform') return { name: 'platform', path };
   if (parts[0] === 'account') return { name: 'account', tab: parts[1] === 'orders' ? 'orders' : 'profile', path };
   if (parts[0] === 'auth') return { name: 'auth', path };

@@ -17,7 +17,7 @@ const TITLES = {
   rentals: 'Rental bookings', storefront: 'Storefront', billing: 'Plan & billing', account: 'Account',
 };
 
-export default function Dashboard({ session, tab, onSignOut }) {
+export default function Dashboard({ session, tab, openId, onSignOut }) {
   const [dealership, setDealership] = useState(null);
   const [vehicles, setVehicles] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -86,8 +86,8 @@ export default function Dashboard({ session, tab, onSignOut }) {
   const body = {
     overview: <Overview dealership={dealership} vehicles={vehicles} orders={orders} bookings={bookings} onGo={go} />,
     inventory: <Inventory dealership={dealership} vehicles={vehicles} reload={load} />,
-    orders: <Orders kind="sale" rows={orders} dealership={dealership} reload={load} />,
-    rentals: <Orders kind="rent" rows={bookings} dealership={dealership} reload={load} />,
+    orders: <Orders kind="sale" rows={orders} dealership={dealership} reload={load} openId={openId} />,
+    rentals: <Orders kind="rent" rows={bookings} dealership={dealership} reload={load} openId={openId} />,
     storefront: <StoreSettings dealership={dealership} reload={load} />,
     billing: <Billing dealership={dealership} vehicles={vehicles} reload={load} />,
     account: <AccountSettings session={session} />,

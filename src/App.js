@@ -80,6 +80,7 @@ export default function App() {
         <Dashboard
           session={{ ...session, role: 'dealer', dealershipId: tenant, admin: true }}
           tab={route.tab}
+          openId={route.id}
           onSignOut={() => { setAdminTenant(null); refresh(); }}
         />
       );
@@ -105,7 +106,7 @@ export default function App() {
     }
 
     if (!session || session.role !== 'dealer') return <SignedOut want="dealership dashboard" />;
-    return <Dashboard session={session} tab={route.tab} onSignOut={() => setSession(null)} />;
+    return <Dashboard session={session} tab={route.tab} openId={route.id} onSignOut={() => setSession(null)} />;
   };
 
   const page = () => {
