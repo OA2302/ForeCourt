@@ -274,6 +274,13 @@
 .url-add{display:flex;gap:8px;flex-wrap:wrap}
 .url-add .input{flex:1;min-width:200px}
 
+.video-add{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.video-preview{display:flex;flex-direction:column;gap:10px}
+.video-preview video,.video-preview iframe{
+  width:100%;max-width:420px;aspect-ratio:16/9;border-radius:var(--r-sm);
+  border:1px solid var(--border);background:#000;
+}
+
 /* ── Notices ─────────────────────────────────────────────────── */
 .notice{
   display:flex;align-items:center;gap:12px;flex-wrap:wrap;

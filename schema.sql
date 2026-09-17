@@ -159,7 +159,10 @@ alter table public.vehicles
   add column if not exists min_days          int,
   add column if not exists max_days          int,
   add column if not exists min_age           int,
-  add column if not exists insurance_included boolean;
+  add column if not exists insurance_included boolean,
+  -- A walkaround clip or a link to one — Growth plan and above, checked
+  -- client-side in src/lib/plans.js the same way the other plan flags are.
+  add column if not exists video             text;
 
 -- Older rows predate the flags: infer the offer from whichever price they hold.
 update public.vehicles
@@ -1243,5 +1246,40 @@ drop policy if exists photos_delete on storage.objects;
 create policy photos_delete on storage.objects
   for delete to authenticated using (
     bucket_id = 'photos'
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+  );
+
+-- Vehicle walkaround videos — Growth plan and above (checked in the app, not
+-- here; the bucket itself does not know about plans). 80 MB covers a couple
+-- of minutes of phone-shot video at a reasonable bitrate.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('videos', 'videos', true, 83886080, array['video/mp4','video/quicktime','video/webm'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists videos_read on storage.objects;
+create policy videos_read on storage.objects
+  for select using (bucket_id = 'videos');
+
+drop policy if exists videos_insert on storage.objects;
+create policy videos_insert on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'videos'
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+  );
+
+drop policy if exists videos_update on storage.objects;
+create policy videos_update on storage.objects
+  for update to authenticated using (
+    bucket_id = 'videos'
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+  );
+
+drop policy if exists videos_delete on storage.objects;
+create policy videos_delete on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'videos'
     and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
   );

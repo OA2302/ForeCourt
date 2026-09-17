@@ -19,6 +19,7 @@ export const supabase = isConfigured
 
 const BRAND_BUCKET = 'brand';
 const PHOTO_BUCKET = 'photos';
+const VIDEO_BUCKET = 'videos';
 
 const fail = (label) => (error) => { throw new Error(`${label}: ${error.message}`); };
 
@@ -101,7 +102,7 @@ const toVehicle = (r) => r && ({
   weeklyRate: r.weekly_rate ?? null, monthlyRate: r.monthly_rate ?? null,
   securityDeposit: r.security_deposit ?? null, mileageAllowance: r.mileage_allowance ?? null,
   minDays: r.min_days ?? null, maxDays: r.max_days ?? null, minAge: r.min_age ?? null,
-  insuranceIncluded: r.insurance_included ?? null,
+  insuranceIncluded: r.insurance_included ?? null, video: r.video || '',
 });
 
 const fromVehicle = (v) => ({
@@ -117,7 +118,7 @@ const fromVehicle = (v) => ({
   weekly_rate: v.weeklyRate ?? null, monthly_rate: v.monthlyRate ?? null,
   security_deposit: v.securityDeposit ?? null, mileage_allowance: v.mileageAllowance ?? null,
   min_days: v.minDays ?? null, max_days: v.maxDays ?? null, min_age: v.minAge ?? null,
-  insurance_included: v.insuranceIncluded ?? null,
+  insurance_included: v.insuranceIncluded ?? null, video: v.video || null,
 });
 
 const toOrder = (r) => r && ({
@@ -254,6 +255,21 @@ export async function removePhoto(photoUrl) {
   return dropFile(PHOTO_BUCKET, photoUrl);
 }
 
+export async function uploadVideo(dealershipId, file) {
+  const ext = (file.name?.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+  const path = `${dealershipId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await supabase.storage.from(VIDEO_BUCKET).upload(path, file, {
+    cacheControl: '31536000', upsert: false, contentType: file.type || undefined,
+  });
+  if (error) fail('uploadVideo')(error);
+  const { data } = supabase.storage.from(VIDEO_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export async function removeVideo(videoUrl) {
+  return dropFile(VIDEO_BUCKET, videoUrl);
+}
+
 /** Deletes a file we hosted; a pasted third-party URL is left well alone. */
 async function dropFile(bucket, url) {
   const marker = `/storage/v1/object/public/${bucket}/`;
@@ -296,6 +312,7 @@ export async function updateVehicle(id, patch) {
     financeAvailable: 'finance_available', weeklyRate: 'weekly_rate', monthlyRate: 'monthly_rate',
     securityDeposit: 'security_deposit', mileageAllowance: 'mileage_allowance',
     minDays: 'min_days', maxDays: 'max_days', minAge: 'min_age', insuranceIncluded: 'insurance_included',
+    video: 'video',
   });
   const { data, error } = await supabase.from('vehicles').update(payload).eq('id', id).select().single();
   if (error) fail('updateVehicle')(error);

@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { Spinner, toast } from '../components/Ui';
 import { ITag, IKey, ICheck } from '../components/Icons';
 import PhotoUploader from '../components/PhotoUploader';
+import VideoUploader from '../components/VideoUploader';
 import BlockedDates from './BlockedDates';
-import { uploadPhoto } from '../backend';
+import { uploadPhoto, uploadVideo, LIVE } from '../backend';
 import { money, symbolFor } from '../lib/money';
 import { rentalQuote, financeQuote } from '../lib/pricing';
+import { planFor } from '../lib/plans';
 
 const BODY = ['Saloon', 'Hatchback', 'SUV', 'Estate', 'Coupe', 'Convertible', 'Muscle', 'Sports', 'Truck', 'Van', 'Compact'];
 const FUEL = ['Petrol', 'Diesel', 'Hybrid', 'Electric', 'Plug-in Hybrid'];
@@ -23,6 +25,7 @@ const blank = {
 
   forRent: false, dailyRate: '', weeklyRate: '', monthlyRate: '',
   securityDeposit: '', mileageAllowance: '', minDays: '', maxDays: '', minAge: '', insuranceIncluded: true,
+  video: '',
 };
 
 /**
@@ -35,6 +38,7 @@ const blank = {
 export default function VehicleForm({ initial, dealership, modes, onSave, onCancel }) {
   const currency = dealership?.currency || 'USD';
   const sym = symbolFor(currency);
+  const plan = planFor(dealership);
 
   const [form, setForm] = useState(() => {
     const seeded = {
@@ -51,6 +55,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
       minDays: initial?.minDays ?? '',
       maxDays: initial?.maxDays ?? '',
       minAge: initial?.minAge ?? '',
+      video: initial?.video ?? '',
       year: initial?.year ?? '',
       mileage: initial?.mileage ?? '',
       doors: initial?.doors ?? '',
@@ -139,6 +144,8 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
         maxDays: form.forRent ? num(form.maxDays) : null,
         minAge: form.forRent ? num(form.minAge) : null,
         insuranceIncluded: form.forRent ? Boolean(form.insuranceIncluded) : null,
+
+        video: plan.video ? (form.video || null) : null,
       });
     } catch (err) {
       toast(`Save failed: ${err.message}`, 'error');
@@ -182,6 +189,24 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
           onUpload={(file) => uploadPhoto(dealership.id, file)}
           disabled={saving}
         />
+      </div>
+
+      {/* ── Video ──────────────────────────────────────────── */}
+      <div className="form-sec">
+        <div className="form-sec-h">Walkaround video</div>
+        {plan.video ? (
+          <>
+            <div className="form-sec-s">A link, or a short upload — this is the one thing a photo can't show.</div>
+            <VideoUploader
+              video={form.video}
+              onChange={(video) => set('video', video)}
+              onUpload={LIVE ? (file) => uploadVideo(dealership.id, file) : undefined}
+              disabled={saving}
+            />
+          </>
+        ) : (
+          <div className="form-sec-s">Available on Growth and above — upgrade in Plan &amp; billing to add one.</div>
+        )}
       </div>
 
       {/* ── The car ────────────────────────────────────────── */}

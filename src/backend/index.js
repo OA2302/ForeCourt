@@ -53,6 +53,9 @@ export const uploadLogo        = (...a) => api.uploadLogo(...a);
 export const removeLogo        = (...a) => api.removeLogo(...a);
 export const uploadPhoto       = (...a) => api.uploadPhoto(...a);
 export const removePhoto       = (...a) => api.removePhoto(...a);
+/** Video upload is Supabase-only — demo mode's storage budget can't hold video, so a pasted link is the only path there. */
+export const uploadVideo       = (...a) => api.uploadVideo?.(...a);
+export const removeVideo       = (...a) => api.removeVideo?.(...a);
 
 /**
  * Payments. Identical surface whether the platform is simulating or charging

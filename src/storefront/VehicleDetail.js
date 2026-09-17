@@ -4,6 +4,8 @@ import Availability, { isOut } from '../components/Availability';
 import { miles } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { rateCard, rentalTerms, financeQuote, depositDue, saleActions } from '../lib/pricing';
+import { planFor } from '../lib/plans';
+import { videoEmbedUrl } from '../lib/video';
 
 const IFuelPolicy = () => <ICheck />;
 
@@ -104,6 +106,19 @@ export default function VehicleDetail({
           </div>
 
           {vehicle.description && <p className="detail-desc">{vehicle.description}</p>}
+
+          {/* If their plan no longer includes video, the file stays but stops
+              showing — see downgradeConsequences() in lib/plans.js. */}
+          {vehicle.video && planFor(dealership).video && (
+            <>
+              <div className="block-h">Walkaround video</div>
+              <div className="video-preview">
+                {videoEmbedUrl(vehicle.video)
+                  ? <iframe src={videoEmbedUrl(vehicle.video)} title={`${vehicle.name} walkaround`} allowFullScreen />
+                  : <video src={vehicle.video} controls />}
+              </div>
+            </>
+          )}
 
           {/* ── Rate card ─────────────────────────────────── */}
           {rent && card.length > 1 && (
