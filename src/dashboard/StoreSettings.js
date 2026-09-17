@@ -5,8 +5,16 @@ import { IExternal, IUpload, ITrash } from '../components/Icons';
 import { slugify, tint, inkOn } from '../lib/format';
 import { CURRENCIES, symbolFor } from '../lib/money';
 import { prepareLogo, isImageLogo } from '../lib/image';
+import { planFor } from '../lib/plans';
 import { Link } from '../lib/router';
 import Mark from '../components/Mark';
+
+/** A short, plain lock note under a toggle the current plan doesn't include. */
+const PlanLock = ({ need }) => (
+  <p className="hint" style={{ color: 'var(--accent)', marginTop: 4 }}>
+    Available on {need} and above — <Link to="/dashboard/billing" className="link-quiet" style={{ fontSize: 'inherit' }}>see plans</Link>.
+  </p>
+);
 
 const PRESETS = ['#2451d6', '#1f6feb', '#0f8a5f', '#0d9488', '#b4472c', '#c2410c', '#6d28d9', '#be185d', '#15171c'];
 const LOGOS = ['🚘', '🏁', '🌿', '⚡', '🔧', '🚙', '🏆', '🛞', '✨', '🧭'];
@@ -18,6 +26,7 @@ const HIGHLIGHT_HINTS = [
 ];
 
 export default function StoreSettings({ dealership, reload }) {
+  const plan = planFor(dealership);
   const [form, setForm] = useState({ ...dealership });
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -177,9 +186,11 @@ export default function StoreSettings({ dealership, reload }) {
               <span><strong>Sell vehicles</strong><br /><span className="hint">Listings show a sale price and a Buy button.</span></span>
             </label>
             <label className="check">
-              <input type="checkbox" checked={form.modes.rent} onChange={(e) => setMode('rent', e.target.checked)} disabled={saving} />
+              <input type="checkbox" checked={form.modes.rent} disabled={saving || !plan.rentals}
+                onChange={(e) => setMode('rent', e.target.checked)} />
               <span><strong>Rent vehicles</strong><br /><span className="hint">Listings show a daily rate, and customers pick dates.</span></span>
             </label>
+            {!plan.rentals && <PlanLock need="Growth" />}
             {errors.modes && <span className="err">{errors.modes}</span>}
           </div>
         </div>
@@ -367,13 +378,14 @@ export default function StoreSettings({ dealership, reload }) {
           </div>
           <div className="sec-bd">
             <label className="check">
-              <input type="checkbox" checked={Boolean(form.financeEnabled)} disabled={saving}
+              <input type="checkbox" checked={Boolean(form.financeEnabled)} disabled={saving || !plan.finance}
                 onChange={(e) => set('financeEnabled', e.target.checked)} />
               <span>
                 <strong>Advertise finance</strong><br />
                 <span className="hint">Listings get a monthly figure and a calculator buyers can move.</span>
               </span>
             </label>
+            {!plan.finance && <PlanLock need="Growth" />}
 
             {form.financeEnabled && (
               <div className="fgrid" style={{ marginTop: 14 }}>
@@ -577,17 +589,18 @@ export default function StoreSettings({ dealership, reload }) {
 
             <div className="field full" style={{ gap: 10 }}>
               <label className="check">
-                <input type="checkbox" checked={Boolean(form.acceptDeposit)} disabled={saving}
+                <input type="checkbox" checked={Boolean(form.acceptDeposit)} disabled={saving || !plan.deposits}
                   onChange={(e) => set('acceptDeposit', e.target.checked)} />
                 <span><strong>Let customers pay a deposit online</strong><br />
                   <span className="hint">Reserves the vehicle; you settle the balance in person.</span></span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={Boolean(form.acceptFull)} disabled={saving}
+                <input type="checkbox" checked={Boolean(form.acceptFull)} disabled={saving || !plan.deposits}
                   onChange={(e) => set('acceptFull', e.target.checked)} />
                 <span><strong>Let customers pay in full online</strong><br />
                   <span className="hint">For hires especially, this is how most bookings get confirmed.</span></span>
               </label>
+              {!plan.deposits && <PlanLock need="Starter" />}
             </div>
 
             <div className="field full">

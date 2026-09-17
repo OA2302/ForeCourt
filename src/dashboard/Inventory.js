@@ -6,6 +6,7 @@ import { miles } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { navigate } from '../lib/router';
+import { visibleIds } from '../lib/plans';
 import VehicleForm from './VehicleForm';
 
 export default function Inventory({ dealership, vehicles, reload }) {
@@ -22,6 +23,11 @@ export default function Inventory({ dealership, vehicles, reload }) {
   // an upgrade, not a silent failure on save.
   const plan = PLANS[dealership.plan] || PLANS.free;
   const atCap = vehicles.length >= plan.listings;
+
+  // Over the cap, only some listings actually reach the storefront — this is
+  // which ones, so a row can say so rather than a dealer finding out by
+  // counting their own inventory against a plan they may not have memorised.
+  const visible = useMemo(() => visibleIds(vehicles, dealership), [vehicles, dealership]);
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -160,6 +166,11 @@ export default function Inventory({ dealership, vehicles, reload }) {
                     <div className="inv-tags">
                       {v.featured && <span className="pill pill-accent">Featured</span>}
                       {v.highDemand && !out && <span className="pill pill-amber">High demand</span>}
+                      {!visible.has(v.id) && (
+                        <span className="pill pill-red" title={`Over your ${plan.name} plan's ${plan.listings}-listing limit`}>
+                          Hidden from storefront
+                        </span>
+                      )}
                       <span className={`pill ${out ? 'pill-red' : 'pill-green'}`} style={{ marginLeft: 'auto' }}>
                         {out ? 'Out' : 'Live'}
                       </span>

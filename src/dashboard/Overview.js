@@ -5,6 +5,7 @@ import { isOut } from '../components/Availability';
 import { Link } from '../lib/router';
 import { Empty } from '../components/Ui';
 import { PLANS } from '../backend';
+import { overflowCount } from '../lib/plans';
 
 const Stat = ({ label, value, note, icon }) => (
   <div className="stat-card">
@@ -39,6 +40,7 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
   ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 6);
 
   const atLimit = vehicles.length >= plan.listings;
+  const overflow = overflowCount(vehicles, dealership);
 
   return (
     <>
@@ -57,7 +59,20 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
           note={openOrders + openBookings === 0 ? 'All caught up' : 'Pending confirmation'} />
       </div>
 
-      {atLimit && (
+      {overflow > 0 ? (
+        <div className="sec" style={{ borderColor: 'var(--red-line)', background: 'var(--red-soft)' }}>
+          <div className="sec-bd spread">
+            <div>
+              <div className="sec-h">{overflow} listing{overflow !== 1 ? 's' : ''} hidden from your storefront</div>
+              <div className="sec-s">
+                {plan.name} allows {plan.listings}; you have {vehicles.length}. The newest, non-featured ones stopped
+                showing to customers — remove some in Inventory, or upgrade to bring them all back.
+              </div>
+            </div>
+            <button className="btn btn-primary btn-sm" onClick={() => onGo('billing')}>See plans</button>
+          </div>
+        </div>
+      ) : atLimit && (
         <div className="sec" style={{ borderColor: 'var(--amber-line)', background: 'var(--amber-soft)' }}>
           <div className="sec-bd spread">
             <div>

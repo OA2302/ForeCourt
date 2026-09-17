@@ -9,6 +9,7 @@ import Mark from '../components/Mark';
 import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
+import { planFor, visibleIds } from '../lib/plans';
 import CustomerAuth from '../customer/CustomerAuth';
 import VehicleCard from './VehicleCard';
 import VehicleDetail from './VehicleDetail';
@@ -57,7 +58,10 @@ export default function Storefront({ slug, session, onSession }) {
       listVehicles(d.id),
       dealershipAvailability(d.id),
     ]);
-    setVehicles(rows);
+    // Over the plan's listing cap? The storefront only ever shows the ones
+    // that fit — featured first, then newest — never the dealer's full count.
+    const ids = visibleIds(rows, d);
+    setVehicles(rows.filter((v) => ids.has(v.id)));
     setHeld(availability || {});
     setLoading(false);
   }, [slug]);
@@ -379,7 +383,9 @@ export default function Storefront({ slug, session, onSession }) {
               <Link to="/terms" className="link-quiet">Terms</Link>
               <Link to="/privacy" className="link-quiet">Privacy</Link>
             </div>
-            <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
+            {planFor(dealership).badge && (
+              <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
+            )}
           </div>
         </div>
       </footer>

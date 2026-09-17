@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { updateDealership, startPayment, listPayments, paymentsMode, PLANS } from '../backend';
 import { ICheck, ICard, IShield } from '../components/Icons';
-import { toast, Spinner, Empty } from '../components/Ui';
+import { toast, Spinner, Empty, Confirm } from '../components/Ui';
 import PaymentSheet from '../components/PaymentSheet';
 import { money } from '../lib/money';
 import { date } from '../lib/format';
+import { downgradeConsequences, planChangePatch } from '../lib/plans';
 
 /**
  * Plan changes go through the same payment path a customer uses. Free is free
@@ -16,6 +17,7 @@ export default function Billing({ dealership, vehicles, reload }) {
   const [busy, setBusy] = useState(null);
   const [payment, setPayment] = useState(null);
   const [pendingPlan, setPendingPlan] = useState(null);
+  const [confirmPlan, setConfirmPlan] = useState(null); // { plan, consequences } awaiting a yes/no
   const [provider, setProvider] = useState('simulated');
   const [history, setHistory] = useState([]);
 
@@ -30,12 +32,22 @@ export default function Billing({ dealership, vehicles, reload }) {
     loadHistory();
   }, [loadHistory]);
 
-  const choose = async (plan) => {
+  // A plan that would turn something off — a feature the current one doesn't
+  // include, or fewer listings than you're using — asks first. Moving to a
+  // bigger plan never loses anything, so it never needs to.
+  const choose = (plan) => {
     if (plan.id === dealership.plan) return;
+    const consequences = downgradeConsequences(dealership, vehicles, plan);
+    if (consequences.length > 0) { setConfirmPlan({ plan, consequences }); return; }
+    applyChoice(plan);
+  };
+
+  const applyChoice = async (plan) => {
+    setConfirmPlan(null);
     setBusy(plan.id);
     try {
       if (plan.price === 0) {
-        await updateDealership(dealership.id, { plan: plan.id });
+        await updateDealership(dealership.id, planChangePatch(dealership, plan));
         await reload();
         toast(`Switched to ${plan.name}`, 'success');
       } else {
@@ -68,6 +80,9 @@ export default function Billing({ dealership, vehicles, reload }) {
         title={`${pendingPlan.name} plan`}
         summary={`${money(pendingPlan.price)} a month for ${dealership.name}.`}
         onPaid={async () => {
+          // The payment settling is what moves plan/plan_status server-side;
+          // this follow-up only turns off whatever the new plan doesn't include.
+          await updateDealership(dealership.id, planChangePatch(dealership, pendingPlan));
           setPayment(null);
           setPendingPlan(null);
           await reload();
@@ -224,10 +239,26 @@ export default function Billing({ dealership, vehicles, reload }) {
           </p>
           <p className="hint" style={{ display: 'flex', gap: 7, alignItems: 'flex-start', marginTop: 8 }}>
             <IShield />
-            <span>Every payment here is a row in Postgres that only your dealership and Forecourt staff can read.</span>
+            <span>Every payment here is stored securely — only your dealership and Forecourt staff can see it.</span>
           </p>
         </div>
       </div>
+
+      {confirmPlan && (
+        <Confirm
+          title={`Move to ${confirmPlan.plan.name}?`}
+          message={
+            <>
+              This changes what your storefront can do:
+              <br />
+              {confirmPlan.consequences.map((c, i) => <span key={i}>• {c}<br /></span>)}
+            </>
+          }
+          confirmLabel={`Yes, move to ${confirmPlan.plan.name}`}
+          onConfirm={() => applyChoice(confirmPlan.plan)}
+          onCancel={() => setConfirmPlan(null)}
+        />
+      )}
     </>
   );
 }

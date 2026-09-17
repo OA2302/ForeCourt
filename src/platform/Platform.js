@@ -15,6 +15,7 @@ import { date, tint } from '../lib/format';
 import { money, compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { setAdminTenant } from './adminTenant';
+import { downgradeConsequences, planChangePatch } from '../lib/plans';
 
 const PROVIDERS = [
   { id: 'simulated', name: 'Test mode', mark: '🧪', note: 'Full flow, no card, no keys. Where you are now.' },
@@ -37,6 +38,7 @@ export default function Platform({ session, onSignOut }) {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [confirm, setConfirm] = useState(null);
+  const [confirmPlan, setConfirmPlan] = useState(null); // { dealership, plan, consequences }
   const [dropAdmin, setDropAdmin] = useState(null);
   const [invite, setInvite] = useState('');
   const [inviting, setInviting] = useState(false);
@@ -57,6 +59,7 @@ export default function Platform({ session, onSignOut }) {
         ...d,
         listings: mine.length,
         live: mine.filter((v) => !isOut(v)).length,
+        _vehicles: mine, // kept for downgradeConsequences() below, not shown anywhere
         gmv: sales.reduce((s, o) => s + Number(o.amount || 0), 0)
            + rents.reduce((s, b) => s + Number(b.total || 0), 0),
         deals: sales.length + rents.length,
@@ -93,10 +96,22 @@ export default function Platform({ session, onSignOut }) {
     setBusy(null);
   };
 
-  const changePlan = async (d, plan) => {
+  const changePlan = (d, planId) => {
+    if (planId === d.plan) return;
+    const plan = PLANS[planId];
+    const consequences = downgradeConsequences(d, d._vehicles, plan);
+    if (consequences.length > 0) { setConfirmPlan({ dealership: d, plan, consequences }); return; }
+    applyPlan(d, plan);
+  };
+
+  const applyPlan = async (d, plan) => {
+    setConfirmPlan(null);
     setBusy(d.id);
-    try { await updateDealership(d.id, { plan }); await load(); toast(`${d.name} → ${PLANS[plan].name}`, 'success'); }
-    catch (err) { toast(err.message, 'error'); }
+    try {
+      await updateDealership(d.id, planChangePatch(d, plan));
+      await load();
+      toast(`${d.name} → ${plan.name}`, 'success');
+    } catch (err) { toast(err.message, 'error'); }
     setBusy(null);
   };
 
@@ -515,6 +530,22 @@ export default function Platform({ session, onSignOut }) {
           confirmLabel="Remove admin"
           onConfirm={() => removeAdmin(dropAdmin)}
           onCancel={() => setDropAdmin(null)}
+        />
+      )}
+
+      {confirmPlan && (
+        <Confirm
+          title={`Move ${confirmPlan.dealership.name} to ${confirmPlan.plan.name}?`}
+          message={
+            <>
+              This changes what their storefront can do:
+              <br />
+              {confirmPlan.consequences.map((c, i) => <span key={i}>• {c}<br /></span>)}
+            </>
+          }
+          confirmLabel={`Yes, move to ${confirmPlan.plan.name}`}
+          onConfirm={() => applyPlan(confirmPlan.dealership, confirmPlan.plan)}
+          onCancel={() => setConfirmPlan(null)}
         />
       )}
     </div>
