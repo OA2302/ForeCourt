@@ -127,8 +127,8 @@ export default function App() {
         return (
           <AccountPage
             session={session?.userId ? session : null}
+            tab={route.tab}
             onSignOut={() => setSession(null)}
-            onOpenStorefront={() => setOpening(true)}
           />
         );
 

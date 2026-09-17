@@ -508,6 +508,14 @@ export default function StoreSettings({ dealership, reload }) {
                 </div>
               </div>
 
+              <div className="field">
+                <label className="label">Late return fee ({sym} per day)</label>
+                <input className="input" type="number" value={form.rentalLateFee ?? ''} disabled={saving}
+                  onChange={(e) => set('rentalLateFee', e.target.value === '' ? null : Number(e.target.value))}
+                  placeholder="No fee set" />
+                <span className="hint">Shown to the customer on the hire agreement before they book. Blank means you haven't set one.</span>
+              </div>
+
               <div className="field full">
                 <label className="label">Fuel policy</label>
                 <input className="input" value={form.rentalFuelPolicy || ''} disabled={saving}

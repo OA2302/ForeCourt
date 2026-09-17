@@ -4,7 +4,7 @@ import {
 } from '../backend';
 import { Link } from '../lib/router';
 import { Loading, Empty, Modal } from '../components/Ui';
-import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe } from '../components/Icons';
+import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe, IUser, ICar, ISort } from '../components/Icons';
 import Mark from '../components/Mark';
 import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
@@ -202,9 +202,16 @@ export default function Storefront({ slug, session, onSession }) {
           {/* Stays put on a phone, where the links above are hidden — most
               people shopping for a car are holding one. */}
           <div className="store-nav-acts">
-            {signedIn
-              ? <Link to="/account" className="btn btn-ghost btn-sm" title={session.email}>Orders</Link>
-              : <button className="btn btn-ghost btn-sm" onClick={() => setAuthOpen(true)}>Sign in</button>}
+            {signedIn ? (
+              <>
+                <Link to="/account/orders" className="btn btn-ghost btn-sm">Orders</Link>
+                <Link to="/account" className="icon-pill" title={session.email} aria-label="Your account">
+                  <IUser />
+                </Link>
+              </>
+            ) : (
+              <button className="btn btn-ghost btn-sm" onClick={() => setAuthOpen(true)}>Sign in</button>
+            )}
 
             <button
               className={`icon-pill${showFavsOnly ? ' on' : ''}`}
@@ -269,13 +276,19 @@ export default function Storefront({ slug, session, onSession }) {
             <ISearch />
             <input className="input" placeholder="Search make, model or body style…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <select className="input" value={body} onChange={(e) => setBody(e.target.value)} aria-label="Body type">
-            <option value="">All body types</option>
-            {bodyTypes.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
-          <select className="input" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
-            {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </select>
+          <div className="select-box">
+            <ICar />
+            <select className="input" value={body} onChange={(e) => setBody(e.target.value)} aria-label="Body type">
+              <option value="">All body types</option>
+              {bodyTypes.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+          <div className="select-box">
+            <ISort />
+            <select className="input" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
+              {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -388,7 +401,7 @@ export default function Storefront({ slug, session, onSession }) {
       {authOpen && (
         <Modal
           title="Your account"
-          subtitle={`One Forecourt account gets you into ${dealership.name} and everywhere else.`}
+          subtitle={`Sign in, or create an account, to order or book from ${dealership.name}.`}
           onClose={() => setAuthOpen(false)}
         >
           <CustomerAuth

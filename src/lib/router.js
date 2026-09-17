@@ -9,7 +9,8 @@ import { useState, useEffect, useCallback } from 'react';
  *   /d/:slug           a dealership storefront
  *   /dashboard[/:tab]  dealer CMS for the signed-in dealership
  *   /platform          Forecourt staff console
- *   /account           a shopper's orders, bookings and saved vehicles
+ *   /account           a shopper's own details, saved vehicles and settings
+ *   /account/orders    the same shopper's orders and rental bookings
  *   /auth/callback     where emailed confirm and reset links land
  *   /pay/return        where a hosted checkout sends the customer back
  */
@@ -46,7 +47,7 @@ export function parse(path) {
   if (parts[0] === 'd' && parts[1]) return { name: 'store', slug: parts[1], path };
   if (parts[0] === 'dashboard') return { name: 'dashboard', tab: parts[1] || 'overview', path };
   if (parts[0] === 'platform') return { name: 'platform', path };
-  if (parts[0] === 'account') return { name: 'account', path };
+  if (parts[0] === 'account') return { name: 'account', tab: parts[1] === 'orders' ? 'orders' : 'profile', path };
   if (parts[0] === 'auth') return { name: 'auth', path };
   if (parts[0] === 'pay') return { name: 'pay', path };
   if (parts[0] === 'terms') return { name: 'legal', doc: 'terms', path };

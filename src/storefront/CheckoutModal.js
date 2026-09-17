@@ -106,6 +106,14 @@ export default function CheckoutModal({
   const total = rent ? quote.subtotal : Number(vehicle.price || 0);
   const deposit = depositDue(dealership, total);
 
+  // A dealer's own free-text terms, plus a plain-numbers consequence for a
+  // late return whenever they've actually set a fee for it — so "what happens
+  // if I'm late" is never left to whatever the dealer remembered to type.
+  const lateFeeLine = dealership.rentalLateFee > 0
+    ? `Returned late, this costs ${money(dealership.rentalLateFee)} a day. If it isn't back by the return date and we haven't heard from you, ${dealership.name} may treat it as unreturned and take further action.`
+    : '';
+  const agreementText = rent ? [dealership.rentalTerms, lateFeeLine].filter(Boolean).join(' ') : '';
+
   const financeOffered = !rent && dealership.financeEnabled && vehicle.financeAvailable && vehicle.price > 0;
   const finance = financeOffered && wantsFinance
     ? financeQuote({ price: vehicle.price, deposit: finDeposit, apr: dealership.financeApr, months: finMonths })
@@ -124,7 +132,7 @@ export default function CheckoutModal({
       else if (days < quote.terms.minDays) e.dates = `${dealership.name} hires this one for ${quote.terms.minDays} days or more`;
       else if (quote.terms.maxDays && days > quote.terms.maxDays) e.dates = `${dealership.name} hires this one for up to ${quote.terms.maxDays} days at a time — for longer, ask them directly`;
       else if (!datesFree) e.dates = 'Those dates are taken — try another pick-up or return day';
-      if (dealership.rentalTerms && !agreed) e.agree = 'You need to agree to the hire terms to continue';
+      if (agreementText && !agreed) e.agree = 'You need to agree to the hire terms to continue';
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -500,10 +508,10 @@ export default function CheckoutModal({
           </div>
         )}
 
-        {rent && dealership.rentalTerms && (
+        {rent && agreementText && (
           <div className="field">
             <label className="label">Hire agreement</label>
-            <p className="hint" style={{ lineHeight: 1.6 }}>{dealership.rentalTerms}</p>
+            <p className="hint" style={{ lineHeight: 1.6 }}>{agreementText}</p>
             <label className="check" style={{ marginTop: 8 }}>
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} disabled={saving} />
               <span>I agree to {dealership.name}'s hire terms above.</span>

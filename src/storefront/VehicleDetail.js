@@ -203,7 +203,7 @@ export default function VehicleDetail({
             </div>
           ) : rent ? (
             <button className="btn btn-primary grow" onClick={() => onAct(vehicle, 'rent')}>
-              <ICal />Check dates
+              <ICal />Rent now
             </button>
           ) : (
             <div className="detail-acts">
@@ -223,13 +223,13 @@ export default function VehicleDetail({
                 </button>
               </div>
               {can.finance && (
-                <button className="btn btn-quiet btn-block" onClick={() => onAct(vehicle, 'finance')}>
+                <button className="btn btn-ghost btn-block" onClick={() => onAct(vehicle, 'finance')}>
                   <ICard />Apply for finance
                 </button>
               )}
               {can.full && (
-                <button className="btn btn-quiet btn-block" onClick={() => onAct(vehicle, 'full')}>
-                  Buy outright online
+                <button className={`btn btn-block${can.reserve ? ' btn-ghost' : ' btn-primary'}`} onClick={() => onAct(vehicle, 'full')}>
+                  <ICard />Buy outright online
                 </button>
               )}
               {can.reserve && (

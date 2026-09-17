@@ -87,7 +87,10 @@ alter table public.dealerships
   -- The hire terms renters always ask about before they book.
   add column if not exists rental_excess      numeric,
   add column if not exists rental_fuel_policy text default 'Return it with the same fuel or charge you left with.',
-  add column if not exists rental_cancel_hours int    not null default 24;
+  add column if not exists rental_cancel_hours int    not null default 24,
+  -- What a day back late actually costs, stated as a number rather than left
+  -- to whatever the dealer's free-text terms happen to say (or don't).
+  add column if not exists rental_late_fee    numeric;
 
 -- Who may operate which dealership. Platform staff hold a row with a null
 -- dealership_id — they are not tied to one tenant, they oversee all of them.

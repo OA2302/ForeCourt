@@ -13,6 +13,11 @@ const TONE = {
   active: 'violet', returned: 'green', cancelled: 'grey',
 };
 
+// "Active" means picked up and not yet back — this is the one case worth its
+// own word: active, past its own return date, with nobody having moved it on.
+const overdue = (r) => r.status === 'active' && new Date(`${r.to}T00:00:00`) < new Date();
+const daysLate = (r) => Math.max(1, Math.round((Date.now() - new Date(`${r.to}T00:00:00`)) / 86_400_000));
+
 /**
  * Sales orders and rental bookings are the same table with different columns,
  * so one component renders both — `kind` picks the shape.
@@ -93,6 +98,7 @@ export default function Orders({ kind, rows, dealership, reload }) {
   const revenue = rows
     .filter((r) => ['completed', 'returned', 'active', 'confirmed'].includes(r.status))
     .reduce((sum, r) => sum + Number(rent ? r.total : r.amount), 0);
+  const overdueCount = rent ? rows.filter(overdue).length : 0;
 
   return (
     <div className="sec">
@@ -104,10 +110,15 @@ export default function Orders({ kind, rows, dealership, reload }) {
           </div>
           <div className="sec-s" style={{ marginTop: 4 }}>
             {rent
-              ? 'Confirming a booking holds those dates on the storefront. Cancelling frees them.'
+              ? 'Confirming a booking holds those dates on the storefront. Move it to active when the customer picks the car up, and to returned when it comes back — cancelling frees the dates.'
               : 'Confirming an order takes the vehicle off the storefront. Cancelling puts it back.'}
           </div>
         </div>
+        {overdueCount > 0 && (
+          <span className="pill pill-red"><span className="pill-dot" />
+            {overdueCount} overdue
+          </span>
+        )}
       </div>
 
       {rows.length === 0 ? (
@@ -204,9 +215,15 @@ export default function Orders({ kind, rows, dealership, reload }) {
                       )}
                     </td>
                     <td>
-                      <span className={`pill pill-${TONE[r.status] || 'grey'}`} style={{ textTransform: 'capitalize' }}>
-                        {r.status}
-                      </span>
+                      {rent && overdue(r) ? (
+                        <span className="pill pill-red" title={`Due back ${shortDate(r.to)}`}>
+                          <span className="pill-dot" />{daysLate(r)} day{daysLate(r) !== 1 ? 's' : ''} overdue
+                        </span>
+                      ) : (
+                        <span className={`pill pill-${TONE[r.status] || 'grey'}`} style={{ textTransform: 'capitalize' }}>
+                          {r.status}
+                        </span>
+                      )}
                     </td>
                     <td>
                       <select

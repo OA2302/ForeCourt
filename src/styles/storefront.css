@@ -79,7 +79,18 @@
 .search-box{position:relative;flex:1;min-width:210px}
 .search-box svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
 .search-box .input{padding-left:36px}
+.select-box{position:relative;flex:0 0 auto}
+.select-box svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
+.select-box .input{padding-left:33px}
 .filters .input{width:auto;min-width:132px}
+
+@media(max-width:680px){
+  /* Search takes its own full-width row, then the two filters share the row
+     below it — rather than three min-widths fighting for a phone-sized line. */
+  .search-box{flex-basis:100%;min-width:0}
+  .select-box{flex:1;min-width:0}
+  .select-box .input{min-width:0;width:100%}
+}
 
 /* ── Vehicle grid ────────────────────────────────────────────── */
 .v-grid{
