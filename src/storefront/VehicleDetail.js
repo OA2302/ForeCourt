@@ -6,6 +6,7 @@ import { moneyIn } from '../lib/money';
 import { rateCard, rentalTerms, financeQuote, depositDue, saleActions } from '../lib/pricing';
 import { planFor } from '../lib/plans';
 import { videoEmbedUrl } from '../lib/video';
+import { imagesFor, descriptionFor, videoFor, stockFor } from '../lib/offer';
 
 const IFuelPolicy = () => <ICheck />;
 
@@ -14,7 +15,9 @@ export default function VehicleDetail({
 }) {
   const [i, setI] = useState(0);
   const [tab, setTab] = useState('details');
-  const images = vehicle.images || [];
+  const images = imagesFor(vehicle, mode);
+  const blurb = descriptionFor(vehicle, mode);
+  const clip = videoFor(vehicle, mode);
   const out = isOut(vehicle, held, mode);
   const can = saleActions(dealership, vehicle);
   const rent = mode === 'rent';
@@ -187,17 +190,17 @@ export default function VehicleDetail({
             {reduced && <span className="detail-was">{money(vehicle.wasPrice)}</span>}
           </div>
 
-          {vehicle.description && <p className="detail-desc">{vehicle.description}</p>}
+          {blurb && <p className="detail-desc">{blurb}</p>}
 
           {/* If their plan no longer includes video, the file stays but stops
               showing — see downgradeConsequences() in lib/plans.js. */}
-          {vehicle.video && planFor(dealership).video && (
+          {clip && planFor(dealership).video && (
             <>
               <div className="block-h">Walkaround video</div>
               <div className="video-preview">
-                {videoEmbedUrl(vehicle.video)
-                  ? <iframe src={videoEmbedUrl(vehicle.video)} title={`${vehicle.name} walkaround`} allowFullScreen />
-                  : <video src={vehicle.video} controls />}
+                {videoEmbedUrl(clip)
+                  ? <iframe src={videoEmbedUrl(clip)} title={`${vehicle.name} walkaround`} allowFullScreen />
+                  : <video src={clip} controls />}
               </div>
             </>
           )}
@@ -294,7 +297,7 @@ export default function VehicleDetail({
             <div className="detail-acts">
               <span className="detail-foot-note">
                 {rent ? 'Not available on those dates.'
-                  : vehicle.stock > 0 ? 'Reserved by another buyer — deals do fall through.'
+                  : stockFor(vehicle, mode) > 0 ? 'Reserved by another buyer — deals do fall through.'
                   : 'This one has sold.'}
               </span>
               <button className="btn btn-ghost btn-block" onClick={() => onAct(vehicle, 'enquiry')}>

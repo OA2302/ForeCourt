@@ -105,6 +105,12 @@ const toVehicle = (r) => r && ({
   securityDeposit: r.security_deposit ?? null, mileageAllowance: r.mileage_allowance ?? null,
   minDays: r.min_days ?? null, maxDays: r.max_days ?? null, minAge: r.min_age ?? null,
   insuranceIncluded: r.insurance_included ?? null, video: r.video || '',
+
+  // The hire offer's own content, null when it shares the sale side's.
+  rentStock: r.rent_stock ?? null,
+  rentDescription: r.rent_description ?? '',
+  rentImages: r.rent_images || [],
+  rentVideo: r.rent_video || '',
 });
 
 const fromVehicle = (v) => ({
@@ -121,6 +127,8 @@ const fromVehicle = (v) => ({
   security_deposit: v.securityDeposit ?? null, mileage_allowance: v.mileageAllowance ?? null,
   min_days: v.minDays ?? null, max_days: v.maxDays ?? null, min_age: v.minAge ?? null,
   insurance_included: v.insuranceIncluded ?? null, video: v.video || null,
+  rent_stock: v.rentStock ?? null, rent_description: v.rentDescription ?? null,
+  rent_images: v.rentImages ?? null, rent_video: v.rentVideo || null,
 });
 
 const toOrder = (r) => r && ({
@@ -315,7 +323,8 @@ export async function updateVehicle(id, patch) {
     financeAvailable: 'finance_available', weeklyRate: 'weekly_rate', monthlyRate: 'monthly_rate',
     securityDeposit: 'security_deposit', mileageAllowance: 'mileage_allowance',
     minDays: 'min_days', maxDays: 'max_days', minAge: 'min_age', insuranceIncluded: 'insurance_included',
-    video: 'video',
+    video: 'video', rentStock: 'rent_stock', rentDescription: 'rent_description',
+    rentImages: 'rent_images', rentVideo: 'rent_video',
   });
   const { data, error } = await supabase.from('vehicles').update(payload).eq('id', id).select().single();
   if (error) fail('updateVehicle')(error);

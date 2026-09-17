@@ -17,13 +17,15 @@
  * people to go away when they should be leaving their number.
  */
 
-export function unitsLeft(vehicle, held = 0) {
-  return Math.max(0, Number(vehicle?.stock ?? 0) - Number(held || 0));
+import { stockFor } from '../lib/offer';
+
+export function unitsLeft(vehicle, held = 0, mode = 'sale') {
+  return Math.max(0, stockFor(vehicle, mode) - Number(held || 0));
 }
 
 export function availability(vehicle, mode = 'sale', held = 0, mine = false) {
-  const stock = Number(vehicle?.stock ?? 0);
-  const left = unitsLeft(vehicle, held);
+  const stock = stockFor(vehicle, mode);
+  const left = unitsLeft(vehicle, held, mode);
 
   if (stock <= 0) {
     return mode === 'rent'
@@ -53,9 +55,9 @@ export function availability(vehicle, mode = 'sale', held = 0, mine = false) {
 
 /** True when nobody can take this one right now, for whichever reason. */
 export const isOut = (vehicle, held = 0, mode = 'sale') => {
-  if (!(Number(vehicle?.stock ?? 0) > 0)) return true;
+  if (!(stockFor(vehicle, mode) > 0)) return true;
   if (mode === 'rent') return false;   // dates decide a hire, not today's count
-  return unitsLeft(vehicle, held) <= 0;
+  return unitsLeft(vehicle, held, mode) <= 0;
 };
 
 export default function Availability({ vehicle, mode = 'sale', held = 0, mine = false, className = '' }) {

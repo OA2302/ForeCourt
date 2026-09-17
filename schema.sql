@@ -165,7 +165,16 @@ alter table public.vehicles
   add column if not exists insurance_included boolean,
   -- A walkaround clip or a link to one — Growth plan and above, checked
   -- client-side in src/lib/plans.js the same way the other plan flags are.
-  add column if not exists video             text;
+  add column if not exists video             text,
+  -- The hire side of a car that is also for sale, kept apart from the sale
+  -- side. Two for sale and four in the hire fleet is two different numbers,
+  -- and the shots you sell a car with are rarely the shots you hire it with.
+  -- All four fall back to their sale counterpart when left empty, so a
+  -- listing that does not want separate hire content never has to write it.
+  add column if not exists rent_stock        int,
+  add column if not exists rent_description  text,
+  add column if not exists rent_images       text[],
+  add column if not exists rent_video        text;
 
 -- Older rows predate the flags: infer the offer from whichever price they hold.
 update public.vehicles
@@ -336,7 +345,10 @@ security definer
 set search_path = public
 as $$
   with fleet as (
-    select greatest(coalesce(stock, 0), 0) as units from public.vehicles where id = p_vehicle
+    -- The hire fleet, which is its own number: a car can be two for sale and
+    -- four on hire. Falls back to stock when a dealer never split them.
+    select greatest(coalesce(rent_stock, stock, 0), 0) as units
+      from public.vehicles where id = p_vehicle
   ),
   days as (
     select generate_series(current_date, current_date + 120, interval '1 day')::date as d

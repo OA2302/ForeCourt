@@ -3,13 +3,15 @@ import Availability, { isOut } from '../components/Availability';
 import { miles } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { financeQuote, depositDue, saleActions } from '../lib/pricing';
+import { imagesFor, stockFor } from '../lib/offer';
 
 export default function VehicleCard({
   vehicle, dealership, mode, held = 0, mine = false, isOwner, isFav, onFav, onOpen, onAct,
 }) {
   const rent = mode === 'rent';
   const out = isOut(vehicle, held, mode);
-  const shot = vehicle.images?.[0];
+  const shots = imagesFor(vehicle, mode);
+  const shot = shots[0];
   const money = moneyIn(dealership?.currency);
   const can = saleActions(dealership, vehicle);
 
@@ -30,7 +32,7 @@ export default function VehicleCard({
   // options once the checkout opens. "Buy now" / "Rent now" is the plain,
   // familiar entry point; the form itself asks what they actually want to do.
   const actionLabel = rent ? 'Rent now' : 'Buy now';
-  const outLabel = rent ? 'Booked' : vehicle.stock > 0 ? 'Reserved' : 'Sold';
+  const outLabel = rent ? 'Booked' : stockFor(vehicle, mode) > 0 ? 'Reserved' : 'Sold';
 
   return (
     <article className={`v-card${out ? ' out' : ''}`}>
@@ -45,7 +47,7 @@ export default function VehicleCard({
           <span className="tag">{vehicle.bodyType}</span>
         </div>
 
-        {vehicle.images?.length > 1 && <span className="v-shot-count">{vehicle.images.length} photos</span>}
+        {shots.length > 1 && <span className="v-shot-count">{shots.length} photos</span>}
 
         <button
           className={`v-fav${isFav ? ' on' : ''}`}

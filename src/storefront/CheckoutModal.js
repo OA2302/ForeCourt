@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Modal, Field, Spinner, toast } from '../components/Ui';
 import PaymentSheet from '../components/PaymentSheet';
 import DateRangePicker from '../components/DateRangePicker';
+import { stockFor } from '../lib/offer';
 import { ICheck, ITag, IKey, ICard } from '../components/Icons';
 import { daysBetween, today, addDays, shortDate } from '../lib/format';
 import { moneyIn } from '../lib/money';
@@ -100,7 +101,7 @@ export default function CheckoutModal({
     return () => { cancelled = true; };
   }, [rent, vehicle.id, from, to]);
 
-  const fleet = Math.max(0, Number(vehicle.stock || 0));
+  const fleet = stockFor(vehicle, mode);
   const datesFree = !rent || taken < fleet;
 
   const datesPicked = Boolean(from && to);

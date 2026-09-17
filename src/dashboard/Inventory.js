@@ -7,6 +7,7 @@ import { moneyIn } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { navigate } from '../lib/router';
 import { visibleIds } from '../lib/plans';
+import { imagesFor, stockFor } from '../lib/offer';
 import VehicleForm from './VehicleForm';
 
 export default function Inventory({ dealership, vehicles, reload }) {
@@ -15,6 +16,10 @@ export default function Inventory({ dealership, vehicles, reload }) {
   const [busyId, setBusyId] = useState(null);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
+  // Sale and hire are different listings on the same car, so they get
+  // different lists — a dealer working through the hire fleet should not be
+  // scrolling past sale-only stock to do it.
+  const [offer, setOffer] = useState('all');
 
   const modes = dealership.modes;
   const money = moneyIn(dealership.currency);
@@ -29,11 +34,17 @@ export default function Inventory({ dealership, vehicles, reload }) {
   // counting their own inventory against a plan they may not have memorised.
   const visible = useMemo(() => visibleIds(vehicles, dealership), [vehicles, dealership]);
 
+  const forSale = (v) => (v.forSale ?? v.price != null);
+  const forRent = (v) => (v.forRent ?? v.dailyRate != null);
+
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
+    const mode = offer === 'hire' ? 'rent' : 'sale';
     return vehicles.filter((v) => {
+      if (offer === 'sale' && !forSale(v)) return false;
+      if (offer === 'hire' && !forRent(v)) return false;
       const hit = !term || v.name.toLowerCase().includes(term) || (v.brand || '').toLowerCase().includes(term);
-      const out = isOut(v);
+      const out = isOut(v, 0, mode);
       const pass =
         filter === 'all' ? true
         : filter === 'live' ? !out
@@ -43,7 +54,7 @@ export default function Inventory({ dealership, vehicles, reload }) {
         : true;
       return hit && pass;
     });
-  }, [vehicles, q, filter]);
+  }, [vehicles, q, filter, offer]);
 
   const save = async (data) => {
     if (editing === 'new') {
@@ -127,6 +138,21 @@ export default function Inventory({ dealership, vehicles, reload }) {
           </div>
         )}
 
+        {modes.sale && modes.rent && (
+          <div className="form-tabs" style={{ margin: '0 18px' }}>
+            {[
+              { id: 'all', label: `Everything (${vehicles.length})` },
+              { id: 'sale', label: `For sale (${vehicles.filter(forSale).length})`, icon: <ITag /> },
+              { id: 'hire', label: `For hire (${vehicles.filter(forRent).length})`, icon: <IKey /> },
+            ].map((t) => (
+              <button key={t.id} type="button" className={`form-tab${offer === t.id ? ' on' : ''}`}
+                onClick={() => setOffer(t.id)}>
+                {t.icon}{t.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="toolbar">
           <div className="search-box">
             <ISearch />
@@ -160,8 +186,8 @@ export default function Inventory({ dealership, vehicles, reload }) {
               return (
                 <div key={v.id} className={`inv-card${out ? ' out' : ''}`}>
                   <div className="inv-shot">
-                    {v.images?.[0]
-                      ? <img src={v.images[0]} alt={v.name} loading="lazy" />
+                    {imagesFor(v, offer === 'hire' ? 'rent' : 'sale')[0]
+                      ? <img src={imagesFor(v, offer === 'hire' ? 'rent' : 'sale')[0]} alt={v.name} loading="lazy" />
                       : <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><span className="empty-icon">🚗</span></div>}
                     <div className="inv-tags">
                       {v.featured && <span className="pill pill-accent">Featured</span>}
@@ -199,16 +225,27 @@ export default function Inventory({ dealership, vehicles, reload }) {
                       )}
                     </div>
 
-                    <div className="spread" style={{ marginTop: 'auto' }}>
-                      <span className="inv-price-k">Stock</span>
-                      <div className="stepper">
-                        <button className="step-btn" disabled={busy || v.stock <= 0}
-                          onClick={() => patch(v.id, { stock: Math.max(0, v.stock - 1) })} aria-label="Decrease stock">−</button>
-                        <span className="step-v mono">{v.stock}</span>
-                        <button className="step-btn" disabled={busy}
-                          onClick={() => patch(v.id, { stock: v.stock + 1 })} aria-label="Increase stock">+</button>
-                      </div>
-                    </div>
+                    {/* On the hire tab this steps the hire fleet, not the
+                        forecourt count — they are separate numbers now. */}
+                    {(() => {
+                      const hire = offer === 'hire';
+                      const field = hire ? 'rentStock' : 'stock';
+                      const count = stockFor(v, hire ? 'rent' : 'sale');
+                      return (
+                        <div className="spread" style={{ marginTop: 'auto' }}>
+                          <span className="inv-price-k">{hire ? 'Hire fleet' : 'Stock'}</span>
+                          <div className="stepper">
+                            <button className="step-btn" disabled={busy || count <= 0}
+                              onClick={() => patch(v.id, { [field]: Math.max(0, count - 1) })}
+                              aria-label="Decrease">−</button>
+                            <span className="step-v mono">{count}</span>
+                            <button className="step-btn" disabled={busy}
+                              onClick={() => patch(v.id, { [field]: count + 1 })}
+                              aria-label="Increase">+</button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="inv-acts">
