@@ -604,6 +604,17 @@ export default function StoreSettings({ dealership, reload }) {
             </div>
 
             <div className="field full">
+              <label className="label">Your message on the confirmation screen</label>
+              <textarea className="input" value={form.successMessage || ''} disabled={saving}
+                onChange={(e) => set('successMessage', e.target.value)}
+                placeholder="Thanks — we'll call you within the hour to arrange collection. Ask for Dami." />
+              <span className="hint">
+                Shown to the customer right after they order, book or pay, under a line that already says what
+                they just did. Leave it blank and they only get that line.
+              </span>
+            </div>
+
+            <div className="field full">
               <div className="notice quiet">
                 <span>
                   {provider === 'simulated'

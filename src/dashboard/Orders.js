@@ -7,6 +7,9 @@ import { moneyIn } from '../lib/money';
 const ORDER_FLOW = ['pending', 'confirmed', 'completed', 'cancelled'];
 const RENT_FLOW = ['pending', 'confirmed', 'active', 'returned', 'cancelled'];
 const PAID_STATES = ['paid', 'deposit_paid'];
+// Once the car has changed hands, the money is not ours to give back from a
+// dashboard button — a completed sale or a returned hire settles outside this.
+const CLOSED = ['completed', 'returned'];
 
 const TONE = {
   pending: 'amber', confirmed: 'accent', completed: 'green',
@@ -208,10 +211,14 @@ export default function Orders({ kind, rows, dealership, reload }) {
                         <span className="pill pill-grey">enquiry</span>
                       )}
                       {PAID_STATES.includes(r.paymentStatus) && (
-                        <button type="button" className="row-note link" disabled={busy === r.id}
-                          onClick={() => setRefundTarget(r)}>
-                          refund
-                        </button>
+                        CLOSED.includes(r.status)
+                          ? <span className="row-note">{rent ? 'hire closed' : 'sale closed'}</span>
+                          : (
+                            <button type="button" className="row-note link" disabled={busy === r.id}
+                              onClick={() => setRefundTarget(r)}>
+                              refund
+                            </button>
+                          )
                       )}
                     </td>
                     <td>

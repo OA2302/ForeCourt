@@ -90,7 +90,10 @@ alter table public.dealerships
   add column if not exists rental_cancel_hours int    not null default 24,
   -- What a day back late actually costs, stated as a number rather than left
   -- to whatever the dealer's free-text terms happen to say (or don't).
-  add column if not exists rental_late_fee    numeric;
+  add column if not exists rental_late_fee    numeric,
+  -- The dealer's own words on the confirmation screen, under a headline the
+  -- app picks from what actually happened (bought / reserved / hired / asked).
+  add column if not exists success_message    text default '';
 
 -- Who may operate which dealership. Platform staff hold a row with a null
 -- dealership_id — they are not tied to one tenant, they oversee all of them.

@@ -58,6 +58,7 @@ const toDealership = (r) => r && ({
   rentalFuelPolicy: r.rental_fuel_policy || '',
   rentalCancelHours: r.rental_cancel_hours ?? 24,
   rentalLateFee: r.rental_late_fee ?? null,
+  successMessage: r.success_message || '',
 });
 
 const fromDealership = (d) => ({
@@ -77,6 +78,7 @@ const fromDealership = (d) => ({
   test_drives: d.testDrives, part_exchange: d.partExchange,
   rental_excess: d.rentalExcess, rental_fuel_policy: d.rentalFuelPolicy,
   rental_cancel_hours: d.rentalCancelHours, rental_late_fee: d.rentalLateFee,
+  success_message: d.successMessage,
   ...(d.modes ? { sells: d.modes.sale, rents: d.modes.rent } : {}),
 });
 
@@ -200,6 +202,7 @@ export async function updateDealership(id, patch) {
       testDrives: 'test_drives', partExchange: 'part_exchange',
       rentalExcess: 'rental_excess', rentalFuelPolicy: 'rental_fuel_policy',
       rentalCancelHours: 'rental_cancel_hours', rentalLateFee: 'rental_late_fee',
+      successMessage: 'success_message',
     }),
     ...(patch.modes ? { sells: patch.modes.sale, rents: patch.modes.rent } : {}),
   };

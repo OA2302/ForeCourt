@@ -103,20 +103,32 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
    * customer to pay afterward, not only at the moment the order was placed.
    * The balance is whatever is left of the total, so this covers a deposit
    * top-up as well as paying in full for the first time.
+   *
+   * A finance order is the exception, and getting it wrong asked people for
+   * the whole price of the car: what settles here is the deposit they agreed
+   * to on the finance quote. The balance is the lender's, not ours.
    */
   const balanceDue = (kind, row) => {
-    const total = Number(kind === 'order' ? row.amount : row.total) || 0;
+    const financed = kind === 'order' && row.financeWanted && Number(row.financeDeposit) > 0;
+    const total = financed
+      ? Number(row.financeDeposit)
+      : Number(kind === 'order' ? row.amount : row.total) || 0;
     return Math.max(0, total - Number(row.amountPaid || 0));
   };
 
   const payNow = async (kind, row) => {
     const due = balanceDue(kind, row);
     if (due <= 0) return;
+    const financed = kind === 'order' && row.financeWanted && Number(row.financeDeposit) > 0;
     try {
       const opened = await startPayment({
         kind, dealershipId: row.dealershipId, subjectId: row.id,
         amount: due, currency: row.currency, email: session.email,
-        detail: { intent: 'full', vehicle: row.vehicleName, dealership: storeFor(row.dealershipId)?.name },
+        detail: {
+          intent: financed ? 'deposit' : 'full',
+          vehicle: row.vehicleName,
+          dealership: storeFor(row.dealershipId)?.name,
+        },
       });
       setPaying({ kind, row });
       setPayment(opened);
@@ -136,10 +148,16 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
   if (!session) {
     return (
       <div className="auth-page">
-        <div className="mk-logo" style={{ marginBottom: 26 }}>
-          <span className="mk-logo-mark">{brandDealer ? <Mark dealership={brandDealer} /> : <IStore />}</span>
-          {brandDealer ? brandDealer.name : 'Forecourt'}
-        </div>
+        {brandDealer ? (
+          <Link to={`/d/${brandDealer.slug}`} className="mk-logo" style={{ marginBottom: 26 }}>
+            <span className="mk-logo-mark"><Mark dealership={brandDealer} /></span>
+            {brandDealer.name}
+          </Link>
+        ) : (
+          <div className="mk-logo" style={{ marginBottom: 26 }}>
+            <span className="mk-logo-mark"><IStore /></span>Forecourt
+          </div>
+        )}
         <div className="auth-card">
           <h1 className="auth-h">{tab === 'orders' ? 'Your orders and bookings' : 'Your account'}</h1>
           <p className="auth-p">Sign in, or create an account to see everything you have ordered or booked.</p>
@@ -165,14 +183,22 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
     <div className="dash">
       <div className="dash-main">
         <header className="dash-top">
-          <div className="mk-logo" style={{ fontSize: 15, minWidth: 0 }}>
-            <span className="mk-logo-mark" style={{ width: 25, height: 25, flexShrink: 0 }}>
-              {brandDealer ? <Mark dealership={brandDealer} /> : <IStore />}
-            </span>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {brandDealer ? brandDealer.name : 'Forecourt'}
-            </span>
-          </div>
+          {brandDealer ? (
+            <Link to={`/d/${brandDealer.slug}`} className="mk-logo" style={{ fontSize: 15, minWidth: 0 }}
+              title={`Back to ${brandDealer.name}`}>
+              <span className="mk-logo-mark" style={{ width: 25, height: 25, flexShrink: 0 }}>
+                <Mark dealership={brandDealer} />
+              </span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {brandDealer.name}
+              </span>
+            </Link>
+          ) : (
+            <div className="mk-logo" style={{ fontSize: 15, minWidth: 0 }}>
+              <span className="mk-logo-mark" style={{ width: 25, height: 25, flexShrink: 0 }}><IStore /></span>
+              <span>Forecourt</span>
+            </div>
+          )}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
             <span className="dash-top-email">{session.email}</span>
             <button className="btn btn-quiet btn-sm" onClick={leave}><ILogout />Sign out</button>
@@ -408,7 +434,9 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           payment={payment}
           provider={provider}
           title={`Pay for the ${paying.row.vehicleName}`}
-          summary={`${storeFor(paying.row.dealershipId)?.name || 'The dealership'} confirmed this — paying settles the balance.`}
+          summary={paying.kind === 'order' && paying.row.financeWanted && Number(paying.row.financeDeposit) > 0
+            ? `Your finance deposit. The remaining ${money(Number(paying.row.amount) - Number(paying.row.financeDeposit), { currency: paying.row.currency })} is the finance agreement, arranged with ${storeFor(paying.row.dealershipId)?.name || 'the dealership'}.`
+            : `${storeFor(paying.row.dealershipId)?.name || 'The dealership'} confirmed this — paying settles the balance.`}
           onPaid={() => {
             notify({ type: 'paid', kind: paying.kind, subjectId: paying.row.id });
             setPaying(null);

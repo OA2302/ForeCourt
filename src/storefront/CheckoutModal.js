@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Modal, Field, Spinner, toast } from '../components/Ui';
 import PaymentSheet from '../components/PaymentSheet';
+import DateRangePicker from '../components/DateRangePicker';
 import { ICheck, ITag, IKey, ICard } from '../components/Icons';
-import { daysBetween, today, addDays, shortDate, groupDateRanges } from '../lib/format';
+import { daysBetween, today, addDays, shortDate } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { rentalQuote, financeQuote, depositDue, payOptions, saleActions } from '../lib/pricing';
 import {
@@ -41,8 +42,10 @@ export default function CheckoutModal({
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
   const [agreed, setAgreed] = useState(false);
-  const [from, setFrom] = useState(today());
-  const [to, setTo] = useState(addDays(today(), 3));
+  // Both empty on purpose — the calendar shows what is free before anything
+  // is chosen, rather than pre-filling dates that might already be taken.
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [errors, setErrors] = useState({});
 
   const [wantsFinance, setWantsFinance] = useState(action === 'finance');
@@ -99,9 +102,9 @@ export default function CheckoutModal({
 
   const fleet = Math.max(0, Number(vehicle.stock || 0));
   const datesFree = !rent || taken < fleet;
-  const blockedRanges = groupDateRanges(blocked).slice(0, 8);
 
-  const days = daysBetween(from, to);
+  const datesPicked = Boolean(from && to);
+  const days = datesPicked ? daysBetween(from, to) : 0;
   const quote = rent ? rentalQuote(vehicle, days, dealership) : null;
   const total = rent ? quote.subtotal : Number(vehicle.price || 0);
   const deposit = depositDue(dealership, total);
@@ -127,7 +130,8 @@ export default function CheckoutModal({
     if (!name.trim()) e.name = 'Tell us who to contact';
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) e.email = 'A valid email, please';
     if (rent) {
-      if (!from || !to) e.dates = 'Pick both dates';
+      if (!from) e.dates = 'Pick a pick-up day on the calendar';
+      else if (!to) e.dates = 'Pick the day you bring it back';
       else if (new Date(to) <= new Date(from)) e.dates = 'Return date must be after pick-up';
       else if (days < quote.terms.minDays) e.dates = `${dealership.name} hires this one for ${quote.terms.minDays} days or more`;
       else if (quote.terms.maxDays && days > quote.terms.maxDays) e.dates = `${dealership.name} hires this one for up to ${quote.terms.maxDays} days at a time — for longer, ask them directly`;
@@ -267,36 +271,66 @@ export default function CheckoutModal({
   if (step === 'done') {
     // Cancelled at the card step? The order still stands, it just is not paid.
     const paid = Boolean(settled);
+
+    // The headline says what actually happened — bought, reserved, hired or
+    // asked — so the dealer's own message underneath can be about them.
+    const headline = testDrive ? 'Test drive booked in'
+      : paid && rent && intent === 'full' ? 'Your hire is confirmed'
+      : paid && rent ? 'Your dates are held'
+      : paid && intent === 'full' ? `The ${vehicle.name} is yours`
+      : paid ? `${vehicle.name} is reserved for you`
+      : rent ? 'Your dates are requested'
+      : finance ? 'Finance application sent'
+      : 'Your enquiry is in';
+
+    const sub = testDrive
+      ? `${dealership.name} will confirm the time, or offer you the nearest slot.`
+      : paid ? `A receipt is on its way to ${email}.`
+      : rent ? `${dealership.name} confirms your dates before anything is charged.`
+      : `${dealership.name} will come back to you at ${email}.`;
+
     return (
       <Modal
-        title={paid ? 'Payment received' : rent ? 'Booking requested' : 'Order placed'}
+        title={paid ? 'Payment received' : 'All done'}
         onClose={onClose}
         footer={<button className="btn btn-primary btn-block" onClick={onClose}>Done</button>}
       >
-        <div style={{ textAlign: 'center', padding: '10px 0 4px' }}>
-          <div style={{
-            width: 52, height: 52, borderRadius: '50%', background: 'var(--green-soft)',
-            color: 'var(--green)', display: 'grid', placeItems: 'center', margin: '0 auto 16px',
-          }}>
-            <ICheck width={26} height={26} />
-          </div>
-          <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: '-0.02em' }}>
-            {rent ? `${vehicle.name} is requested`
-              : testDrive ? 'Test drive requested'
-              : settled ? `${vehicle.name} is reserved for you`
-              : `Your enquiry is with ${dealership.name}`}
-          </div>
-          <p style={{ fontSize: 13.5, color: 'var(--muted)', marginTop: 8, lineHeight: 1.6 }}>
-            {dealership.name} will confirm by email at <strong style={{ color: 'var(--ink-2)' }}>{email}</strong>.
-            {rent && ` Pick-up ${from}, return ${to} — they confirm the dates before anything is charged.`}
-            {testDrive && ` You asked for ${new Date(driveAt).toLocaleString()}.`}
-            {px && ' They will value your part exchange and come back with a figure.'}
-            {paid
-              ? ` We have taken ${money(settled.amount)}${intent === 'deposit' ? ' as a deposit' : ''}.`
-              : intent !== 'enquiry' ? ' Nothing has been charged — they will send you a payment link.' : ''}
-            {finance && ` Your finance request — ${money(finance.monthly, { cents: true })} a month over ${finance.months} months — is with them too.`}
-          </p>
-          <div className="pill pill-grey mono" style={{ marginTop: 14 }}>
+        <div className="success">
+          <div className="success-mark"><ICheck width={30} height={30} /></div>
+          <h3 className="success-h">{headline}</h3>
+
+          {paid && (
+            <div className="success-amount mono">
+              {money(settled.amount)}
+              {intent === 'deposit' && <small> deposit paid</small>}
+            </div>
+          )}
+
+          <p className="success-p">{sub}</p>
+
+          {dealership.successMessage && (
+            <div className="success-note">
+              <strong>From {dealership.name}</strong>
+              <span>{dealership.successMessage}</span>
+            </div>
+          )}
+
+          <ul className="success-facts">
+            {rent && (
+              <li><ICheck />Pick-up {shortDate(from)}, back {shortDate(to)} — {days} day{days !== 1 ? 's' : ''}.</li>
+            )}
+            {testDrive && <li><ICheck />You asked for {new Date(driveAt).toLocaleString()}.</li>}
+            {finance && (
+              <li><ICheck />Finance request: {money(finance.monthly, { cents: true })} a month over {finance.months} months,
+                after a {money(finance.deposit)} deposit. Subject to status.</li>
+            )}
+            {px && <li><ICheck />They will value your part exchange and come back with a figure.</li>}
+            {!paid && intent !== 'enquiry' && (
+              <li><ICheck />Nothing charged yet — you can pay from your account once they confirm.</li>
+            )}
+          </ul>
+
+          <div className="pill pill-grey mono" style={{ marginTop: 16 }}>
             Reference {(placed?.id || '').toUpperCase().slice(-8)}
           </div>
         </div>
@@ -309,9 +343,11 @@ export default function CheckoutModal({
     ? 'Continue'
     : testDrive
       ? 'Book the test drive'
-      : intent === 'enquiry'
-        ? (rent ? `Request ${days} day${days !== 1 ? 's' : ''}` : 'Send enquiry')
-        : `Continue · ${money(dueNow)}`;
+      : rent && !datesPicked
+        ? 'Pick your dates'
+        : intent === 'enquiry'
+          ? (rent ? `Request ${days} day${days !== 1 ? 's' : ''}` : 'Send enquiry')
+          : `Continue · ${money(dueNow)}`;
 
   const hold = `${money(deposit)}${dealership.reserveRefundable === false ? '' : ' refundable'} `
     + `holds it for ${dealership.reserveHoldHours || 48} hours`;
@@ -381,28 +417,29 @@ export default function CheckoutModal({
             hint={quote.terms.maxDays
               ? `${quote.terms.minDays}–${quote.terms.maxDays} days · drivers ${quote.terms.minAge} and over`
               : `${quote.terms.minDays} day minimum · drivers ${quote.terms.minAge} and over`}>
-            <div className="rent-dates">
-              <input className="input" type="date" value={from} min={today()}
-                onChange={(e) => setFrom(e.target.value)} disabled={saving} aria-label="Pick-up date" />
-              <input className="input" type="date" value={to} min={addDays(from, 1)}
-                onChange={(e) => setTo(e.target.value)} disabled={saving} aria-label="Return date" />
-            </div>
-            {!datesFree && (
-              <span className="err">Taken for those dates — try a different pick-up or return day.</span>
-            )}
-            {blockedRanges.length > 0 && (
+            <DateRangePicker
+              from={from}
+              to={to}
+              blocked={blocked}
+              minDays={quote.terms.minDays}
+              maxDays={quote.terms.maxDays}
+              disabled={saving}
+              onPick={(f, t) => { setFrom(f); setTo(t); }}
+            />
+            {from && to && (
               <div className="blocked-hint">
-                Already booked: {blockedRanges.map((r, i) => (
-                  <span key={r.from} className="mono">
-                    {i > 0 && ', '}{r.from === r.to ? shortDate(r.from) : `${shortDate(r.from)}–${shortDate(r.to)}`}
-                  </span>
-                ))}
+                {shortDate(from)} → {shortDate(to)} · {days} day{days !== 1 ? 's' : ''}
               </div>
+            )}
+            {!datesFree && from && to && (
+              <span className="err">Taken for those dates — try a different pick-up or return day.</span>
             )}
           </Field>
         )}
 
         {/* ── What it comes to ─────────────────────────── */}
+        {/* Nothing to total up until there are dates to total. */}
+        {(!rent || datesPicked) && (
         <div className="rent-calc">
           {rent ? (
             <>
@@ -441,6 +478,7 @@ export default function CheckoutModal({
             </>
           )}
         </div>
+        )}
 
         {/* ── Finance ──────────────────────────────────── */}
         {financeOffered && (

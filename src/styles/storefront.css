@@ -85,17 +85,22 @@
 .filters .input{width:auto;min-width:132px}
 
 @media(max-width:680px){
-  /* One row, always — search takes whatever's left, the two filters are a
-     fixed compact width with their label truncated behind the icon, rather
-     than full words fighting for space and wrapping onto their own lines. */
+  /* One row, three equal columns, each led by its icon. No wrapping at all —
+     the label behind the icon truncates instead of pushing anything onto a
+     line of its own. Selectors are deliberately specific enough to beat
+     `.filters .input`'s 132px floor rather than tying on specificity. */
   .filters-in{flex-wrap:nowrap}
-  .search-box{flex:1 1 auto;min-width:0}
-  .select-box{flex:0 0 auto;width:100px}
-  .select-box .input{
-    width:100px;min-width:0;padding-left:30px;padding-right:20px;
+  .filters .search-box,
+  .filters .select-box{flex:1 1 0;min-width:0;width:auto}
+  .filters .search-box .input,
+  .filters .select-box .input{
+    width:100%;min-width:0;padding-left:30px;padding-right:10px;
     overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
-    background-position:right 6px center;
   }
+  /* The magnifier already says "search" — the placeholder only has room to
+     get clipped mid-word at this size. */
+  .filters .search-box .input::placeholder{color:transparent}
+  .filters .select-box .input{padding-right:18px;background-position:right 5px center}
 }
 
 /* ── Vehicle grid ────────────────────────────────────────────── */
@@ -191,6 +196,48 @@
 
 /* ── Rent date picker ────────────────────────────────────────── */
 .rent-dates{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+/* ── Availability calendar ───────────────────────────────────── */
+.cal{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;background:var(--surface)}
+.cal.off{opacity:.6;pointer-events:none}
+.cal-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.cal-month{font-size:13.5px;font-weight:650;letter-spacing:-0.01em}
+.cal-nav{
+  width:28px;height:28px;border-radius:var(--r-xs);display:grid;place-items:center;
+  color:var(--muted);border:1px solid var(--border);background:var(--surface);
+}
+.cal-nav:hover:not(:disabled){color:var(--ink);border-color:var(--border-strong)}
+.cal-nav:disabled{opacity:.35;cursor:not-allowed}
+.cal-nav svg{width:14px;height:14px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.cal-dow{margin-bottom:4px}
+.cal-dow span{
+  text-align:center;font-size:10.5px;font-weight:700;letter-spacing:.04em;
+  color:var(--faint);text-transform:uppercase;padding:2px 0;
+}
+.cal-day{
+  aspect-ratio:1;border-radius:var(--r-xs);font-size:12.5px;font-weight:550;
+  display:grid;place-items:center;color:var(--ink-2);background:transparent;
+  border:1px solid transparent;transition:background .12s,color .12s;
+}
+.cal-day.free:hover{background:var(--accent-soft);color:var(--accent)}
+.cal-day.past,.cal-day.off{color:var(--faint);opacity:.45;cursor:not-allowed}
+.cal-day.taken{
+  color:var(--red);background:var(--red-soft);border-color:var(--red-line);
+  cursor:not-allowed;text-decoration:line-through;
+}
+.cal-day.span{background:var(--accent-soft);color:var(--accent);border-radius:0}
+.cal-day.edge{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.cal-key{
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  margin-top:10px;padding-top:9px;border-top:1px solid var(--border);
+  font-size:11px;color:var(--muted);
+}
+.cal-key span{display:flex;align-items:center;gap:5px}
+.cal-dot{width:9px;height:9px;border-radius:3px;display:inline-block}
+.cal-dot.free{background:var(--accent-soft);border:1px solid var(--accent-line)}
+.cal-dot.taken{background:var(--red-soft);border:1px solid var(--red-line)}
+.cal-key .cal-hint{margin-left:auto;color:var(--ink-2);font-weight:550}
 .blocked-hint{margin-top:8px;font-size:11.5px;color:var(--muted);line-height:1.6}
 .blocked-hint .mono{color:var(--ink-2)}
 .rent-calc{
@@ -243,6 +290,14 @@
 .about-fact-k svg{width:13px;height:13px}
 @media(max-width:820px){
   .store-about-in{grid-template-columns:1fr;gap:28px;padding:32px 0}
+}
+@media(max-width:680px){
+  /* On a phone this is one long column of prose and facts — it needs room to
+     breathe at both ends and a little more off the edges than .wrap gives. */
+  .store-about{margin-top:28px}
+  .store-about-in{gap:26px;padding:34px 6px 40px}
+  .about-h{font-size:21px}
+  .about-p{font-size:14px;line-height:1.75}
 }
 
 /* ── Card extras ─────────────────────────────────────────────── */
@@ -337,6 +392,34 @@
   background:var(--surface-2);color:var(--muted);
 }
 .intent-pick.on .intent-ic{background:var(--accent);color:var(--accent-ink)}
+
+/* ── Confirmation ────────────────────────────────────────────── */
+.success{text-align:center;padding:8px 0 4px}
+.success-mark{
+  width:64px;height:64px;border-radius:50%;margin:0 auto 18px;
+  display:grid;place-items:center;color:var(--green);background:var(--green-soft);
+  animation:pop .34s cubic-bezier(.2,1.3,.4,1);
+}
+@keyframes pop{from{transform:scale(.55);opacity:0}to{transform:none;opacity:1}}
+.success-h{font-size:20px;font-weight:740;letter-spacing:-0.03em;line-height:1.25;margin:0}
+.success-amount{font-size:27px;font-weight:780;letter-spacing:-0.035em;margin-top:10px}
+.success-amount small{display:block;font-size:11.5px;font-weight:600;color:var(--muted);letter-spacing:0;margin-top:2px}
+.success-p{font-size:13.5px;color:var(--muted);margin-top:10px;line-height:1.6}
+.success-note{
+  margin-top:18px;padding:13px 15px;border-radius:var(--r-sm);text-align:left;
+  background:var(--accent-soft);border:1px solid var(--accent-line);
+}
+.success-note strong{
+  display:block;font-size:10.5px;font-weight:700;letter-spacing:.07em;
+  text-transform:uppercase;color:var(--accent);margin-bottom:5px;
+}
+.success-note span{font-size:13.5px;line-height:1.6;color:var(--ink-2)}
+.success-facts{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.success-facts li{
+  display:flex;gap:8px;align-items:flex-start;text-align:left;
+  font-size:12.5px;line-height:1.55;color:var(--ink-2);
+}
+.success-facts svg{width:14px;height:14px;color:var(--green);flex-shrink:0;margin-top:2px}
 
 /* ── Payment sheet ───────────────────────────────────────────── */
 .pay-test{
