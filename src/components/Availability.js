@@ -21,7 +21,7 @@ export function unitsLeft(vehicle, held = 0) {
   return Math.max(0, Number(vehicle?.stock ?? 0) - Number(held || 0));
 }
 
-export function availability(vehicle, mode = 'sale', held = 0) {
+export function availability(vehicle, mode = 'sale', held = 0, mine = false) {
   const stock = Number(vehicle?.stock ?? 0);
   const left = unitsLeft(vehicle, held);
 
@@ -31,27 +31,35 @@ export function availability(vehicle, mode = 'sale', held = 0) {
       : { key: 'out', tone: 'red', label: 'Sold out' };
   }
 
-  if (left <= 0) {
-    return mode === 'rent'
-      ? { key: 'held', tone: 'grey', label: 'Booked for these dates' }
-      : { key: 'held', tone: 'amber', label: 'Reserved' };
+  /**
+   * A hire that is out today is not a hire that is unavailable — somebody
+   * having it this week says nothing about next month, and the calendar in
+   * the checkout is what actually decides, day by day. Only an empty fleet
+   * takes a rental off the market; anything else here is information, not a
+   * closed door. (It used to say "Booked" and disable the button, which told
+   * people to go away over a single day's booking.)
+   */
+  if (mode === 'rent') {
+    if (mine) return { key: 'mine', tone: 'accent', label: 'You have this booked' };
+    if (left <= 0) return { key: 'busy', tone: 'grey', label: 'Out today — book ahead' };
+    if (vehicle?.highDemand) return { key: 'hot', tone: 'amber', label: 'Books up fast', live: true };
+    return { key: 'ok', tone: 'green', label: 'Available' };
   }
 
-  if (vehicle?.highDemand) {
-    return mode === 'rent'
-      ? { key: 'hot', tone: 'amber', label: 'Books up fast', live: true }
-      : { key: 'hot', tone: 'amber', label: 'Selling fast', live: true };
-  }
-
+  if (left <= 0) return { key: 'held', tone: 'amber', label: 'Reserved' };
+  if (vehicle?.highDemand) return { key: 'hot', tone: 'amber', label: 'Selling fast', live: true };
   return { key: 'ok', tone: 'green', label: 'Available' };
 }
 
 /** True when nobody can take this one right now, for whichever reason. */
-export const isOut = (vehicle, held = 0) =>
-  !(Number(vehicle?.stock ?? 0) > 0) || unitsLeft(vehicle, held) <= 0;
+export const isOut = (vehicle, held = 0, mode = 'sale') => {
+  if (!(Number(vehicle?.stock ?? 0) > 0)) return true;
+  if (mode === 'rent') return false;   // dates decide a hire, not today's count
+  return unitsLeft(vehicle, held) <= 0;
+};
 
-export default function Availability({ vehicle, mode = 'sale', held = 0, className = '' }) {
-  const a = availability(vehicle, mode, held);
+export default function Availability({ vehicle, mode = 'sale', held = 0, mine = false, className = '' }) {
+  const a = availability(vehicle, mode, held, mine);
   return (
     <span className={`pill pill-${a.tone}${a.live ? ' pill-live' : ''}${className ? ` ${className}` : ''}`}>
       <span className="pill-dot" />{a.label}

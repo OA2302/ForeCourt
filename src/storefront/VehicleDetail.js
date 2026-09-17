@@ -15,7 +15,7 @@ export default function VehicleDetail({
   const [i, setI] = useState(0);
   const [tab, setTab] = useState('details');
   const images = vehicle.images || [];
-  const out = isOut(vehicle, held);
+  const out = isOut(vehicle, held, mode);
   const can = saleActions(dealership, vehicle);
   const rent = mode === 'rent';
   const money = moneyIn(dealership?.currency);

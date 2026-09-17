@@ -408,6 +408,17 @@ create table if not exists public.payments (
 );
 create index if not exists payments_by_dealership on public.payments (dealership_id, created_at desc);
 
+-- refunded_at arrived after this table did, and `create table if not exists`
+-- skips the whole block on a database that already has it — so any project
+-- created before refunds existed never got the column, and every refund died
+-- on "column refunded_at does not exist". Anything added to payments from
+-- here on goes in this alter, not in the create above.
+alter table public.payments
+  add column if not exists settled_at  timestamptz,
+  add column if not exists refunded_at timestamptz,
+  add column if not exists email       text default '',
+  add column if not exists detail      jsonb;
+
 -- ── Stock decrement that cannot race ──────────────────────────────────────
 -- Kept for a dealer who wants to move stock by hand, but no longer called when
 -- an order is placed: availability is derived from what holds a vehicle (see
@@ -582,6 +593,47 @@ begin
   end if;
 
   return n;
+end;
+$$;
+
+-- A customer calling off their own order or booking.
+--
+-- RLS lets a shopper read their own rows but not update them, which is right —
+-- they should not be able to mark a hire "returned" or an order "completed".
+-- Cancelling their own is the one change that is genuinely theirs to make, so
+-- it happens here, where the rules can be checked: it has to be their row, and
+-- it has to be something not already under way. Money is deliberately left
+-- alone; a refund is the dealer's decision, and the note says so.
+create or replace function public.cancel_mine(p_kind text, p_subject uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  n int;
+begin
+  if p_kind not in ('order', 'booking') then
+    raise exception 'Unknown kind: %', p_kind;
+  end if;
+
+  if p_kind = 'order' then
+    update public.orders
+       set status = 'cancelled'
+     where id = p_subject
+       and customer_id = auth.uid()
+       and status in ('pending', 'confirmed');
+  else
+    update public.bookings
+       set status = 'cancelled'
+     where id = p_subject
+       and customer_id = auth.uid()
+       and status in ('pending', 'confirmed')
+       and starts_on > current_date;      -- once it has started, talk to the dealer
+  end if;
+
+  get diagnostics n = row_count;
+  return n > 0;
 end;
 $$;
 
@@ -961,6 +1013,7 @@ revoke all on function public.apply_payment(uuid)              from public;
 revoke all on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) from public;
 revoke all on function public.settle_payment(text)             from public;
 revoke all on function public.refund_payment(text, uuid)       from public;
+revoke all on function public.cancel_mine(text, uuid)          from public;
 revoke all on function public.set_payments_provider(text)      from public;
 revoke all on function public.create_dealership(jsonb)         from public;
 revoke all on function public.claim_membership()               from public;
@@ -991,6 +1044,9 @@ grant execute on function public.settle_payment(text)         to anon, authentic
 -- Refunding is a dealer/platform action, never a shopper one — anon excluded
 -- on purpose, and the function itself still checks ownership before doing anything.
 grant execute on function public.refund_payment(text, uuid)   to authenticated;
+-- Cancelling your own is a signed-in customer's call; the function checks the
+-- row is actually theirs before it touches anything.
+grant execute on function public.cancel_mine(text, uuid)      to authenticated;
 
 -- ── Row-level security ────────────────────────────────────────────────────
 alter table public.dealerships             enable row level security;

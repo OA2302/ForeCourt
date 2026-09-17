@@ -248,6 +248,17 @@ export async function updateBookingStatus(id, status) {
   return clone(list[i]);
 }
 
+export async function markRefundedOffline({ kind, subjectId }) {
+  await delay(120);
+  const list = kind === 'booking' ? db().bookings : db().orders;
+  const i = list.findIndex((r) => r.id === subjectId);
+  if (i === -1) throw new Error('Not found');
+  list[i].paymentStatus = 'refunded';
+  list[i].amountPaid = 0;
+  save();
+  return clone(list[i]);
+}
+
 export async function setDealerNote({ kind, subjectId, note }) {
   await delay(120);
   const list = kind === 'booking' ? db().bookings : db().orders;
@@ -475,6 +486,22 @@ export async function myOrders() {
   const me = getSession();
   if (!me?.userId) return [];
   return clone(db().orders.filter((o) => o.customerId === me.userId));
+}
+
+export async function cancelMine({ kind, subjectId }) {
+  await delay(160);
+  const me = getSession();
+  const list = kind === 'booking' ? db().bookings : db().orders;
+  const i = list.findIndex((r) => r.id === subjectId && r.customerId === me?.userId);
+  if (i === -1) throw new Error('Not yours to cancel.');
+  const row = list[i];
+  const startedAlready = kind === 'booking' && row.from && row.from <= isoDay(new Date());
+  if (!['pending', 'confirmed'].includes(row.status) || startedAlready) {
+    throw new Error('This one can no longer be cancelled here — message the dealership.');
+  }
+  row.status = 'cancelled';
+  save();
+  return { cancelled: true };
 }
 
 export async function myBookings() {

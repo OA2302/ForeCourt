@@ -35,6 +35,8 @@ export const updateBookingStatus = (...a) => api.updateBookingStatus(...a);
 
 /** A word from the dealer to the customer about one order or booking. */
 export const setDealerNote     = (...a) => api.setDealerNote(...a);
+/** Records a refund the dealer made outside Forecourt. Moves no money itself. */
+export const markRefundedOffline = (...a) => api.markRefundedOffline(...a);
 
 /**
  * Availability is derived from what holds a vehicle — a confirmed or paid order,
@@ -87,6 +89,8 @@ export const getCustomerProfile  = (...a) => api.getCustomerProfile(...a);
 export const saveCustomerProfile = (...a) => api.saveCustomerProfile(...a);
 export const myOrders            = (...a) => api.myOrders(...a);
 export const myBookings          = (...a) => api.myBookings(...a);
+/** A customer calling off their own order or booking, while it is still theirs to call off. */
+export const cancelMine          = (...a) => api.cancelMine(...a);
 export const listSavedVehicles   = (...a) => api.listSavedVehicles(...a);
 export const saveVehicle         = (...a) => api.saveVehicle(...a);
 export const unsaveVehicle       = (...a) => api.unsaveVehicle(...a);

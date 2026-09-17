@@ -14,24 +14,23 @@ const img = (n) => {
 /**
  * Every bullet below maps to something the app actually checks — `deposits`,
  * `rentals`, `finance` and `video` gate the matching toggle in Storefront
- * settings, `listings` gates adding a vehicle and what the storefront shows,
- * `badge` decides whether "Powered by Forecourt" shows in the footer. If a
- * capability is added here it needs a real check somewhere, not just a line
- * of copy — that gap (plans that were pure marketing text) is why this file
- * carries these flags at all now.
+ * settings, `listings` gates adding a vehicle and what the storefront shows.
+ * If a capability is added here it needs a real check somewhere, not just a
+ * line of copy — that gap (plans that were pure marketing text) is why this
+ * file carries these flags at all now.
  */
 export const PLANS = {
   free: { id: 'free', name: 'Free', price: 0, listings: 5, seats: 1,
-    deposits: false, rentals: false, finance: false, video: false, badge: true,
-    features: ['Up to 5 listings', 'Hosted storefront', 'Photos and enquiries', 'Forecourt badge in the footer'] },
+    deposits: false, rentals: false, finance: false, video: false,
+    features: ['Up to 5 listings', 'Hosted storefront', 'Photos and enquiries', 'Email support'] },
   starter: { id: 'starter', name: 'Starter', price: 49, listings: 25, seats: 2,
-    deposits: true, rentals: false, finance: false, video: false, badge: false,
-    features: ['Up to 25 listings', 'Take deposits or full payment online', 'No Forecourt badge', 'Email support'] },
+    deposits: true, rentals: false, finance: false, video: false,
+    features: ['Up to 25 listings', 'Take deposits or full payment online', 'Notes to customers on their orders', 'Email support'] },
   growth: { id: 'growth', name: 'Growth', price: 149, listings: 150, seats: 8,
-    deposits: true, rentals: true, finance: true, video: true, badge: false,
+    deposits: true, rentals: true, finance: true, video: true,
     features: ['Up to 150 listings', 'Rentals with rate cards', 'Finance calculator', 'Vehicle walkaround video', 'Priority support'] },
   scale: { id: 'scale', name: 'Scale', price: 399, listings: Infinity, seats: Infinity,
-    deposits: true, rentals: true, finance: true, video: true, badge: false,
+    deposits: true, rentals: true, finance: true, video: true,
     features: ['Unlimited listings', 'Everything in Growth', 'Dedicated account manager', 'Custom contract terms'] },
 };
 

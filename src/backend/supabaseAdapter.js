@@ -398,6 +398,20 @@ export async function updateBookingStatus(id, status) {
  * Friday" — distinct from the note the customer left at checkout. Shows up
  * on the customer's own account page, not buried in an email thread.
  */
+/**
+ * The dealer refunded outside Forecourt — bank transfer, cash, their own
+ * provider dashboard. Nothing to send anywhere, this just makes our record
+ * match reality so the order stops reading as money we are still holding.
+ */
+export async function markRefundedOffline({ kind, subjectId }) {
+  const table = kind === 'booking' ? 'bookings' : 'orders';
+  const { data, error } = await supabase.from(table)
+    .update({ payment_status: 'refunded', amount_paid: 0 })
+    .eq('id', subjectId).select().single();
+  if (error) fail('markRefundedOffline')(error);
+  return kind === 'booking' ? toBooking(data) : toOrder(data);
+}
+
 export async function setDealerNote({ kind, subjectId, note }) {
   const table = kind === 'booking' ? 'bookings' : 'orders';
   const { data, error } = await supabase.from(table)
@@ -500,6 +514,14 @@ export async function myOrders() {
     .from('orders').select('*').eq('customer_id', uid).order('created_at', { ascending: false });
   if (error) fail('myOrders')(error);
   return (data || []).map(toOrder);
+}
+
+/** A customer calling off their own order or booking. Refunds stay the dealer's call. */
+export async function cancelMine({ kind, subjectId }) {
+  const { data, error } = await supabase.rpc('cancel_mine', { p_kind: kind, p_subject: subjectId });
+  if (error) fail('cancelMine')(error);
+  if (!data) throw new Error('This one can no longer be cancelled here — message the dealership.');
+  return { cancelled: true };
 }
 
 export async function myBookings() {

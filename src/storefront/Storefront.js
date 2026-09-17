@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   getDealership, listVehicles, listSavedVehicles, saveVehicle, unsaveVehicle, dealershipAvailability,
+  myBookings,
 } from '../backend';
 import { Link } from '../lib/router';
 import { Loading, Empty, Modal } from '../components/Ui';
@@ -9,7 +10,7 @@ import Mark from '../components/Mark';
 import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
-import { planFor, visibleIds } from '../lib/plans';
+import { visibleIds } from '../lib/plans';
 import { rememberDealer } from '../lib/lastDealer';
 import CustomerAuth from '../customer/CustomerAuth';
 import VehicleCard from './VehicleCard';
@@ -42,6 +43,7 @@ export default function Storefront({ slug, session, onSession }) {
   const [held, setHeld] = useState({});
   const [showFavsOnly, setShowFavsOnly] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [myBooked, setMyBooked] = useState(() => new Set());
 
   const [detail, setDetail] = useState(null);
   const [checkout, setCheckout] = useState(null);
@@ -98,6 +100,24 @@ export default function Storefront({ slug, session, onSession }) {
     return () => { cancelled = true; };
   }, [signedIn]);
 
+  /**
+   * Which of these the shopper has booked themselves. "Booked" is only a
+   * useful word when it is your own booking — somebody else's is just a few
+   * days off the calendar, not a closed door.
+   */
+  useEffect(() => {
+    if (!signedIn) { setMyBooked(new Set()); return undefined; }
+    let cancelled = false;
+    myBookings()
+      .then((rows) => {
+        if (cancelled) return;
+        const live = rows.filter((b) => !['cancelled', 'returned', 'refunded'].includes(b.status));
+        setMyBooked(new Set(live.map((b) => b.vehicleId)));
+      })
+      .catch(() => { /* a nicety, never a blocker */ });
+    return () => { cancelled = true; };
+  }, [signedIn]);
+
   const toggleFav = useCallback((id) => {
     if (!signedIn) { setAuthOpen(true); return; }
     setFavs((prev) => {
@@ -146,11 +166,11 @@ export default function Storefront({ slug, session, onSession }) {
     rows = [...rows].sort(by);
 
     // Whatever the sort, anything unavailable sinks to the bottom.
-    return rows.sort((a, b) => Number(isOut(a, held[a.id])) - Number(isOut(b, held[b.id])));
+    return rows.sort((a, b) => Number(isOut(a, held[a.id], mode)) - Number(isOut(b, held[b.id], mode)));
   }, [vehicles, inMode, q, body, sort, showFavsOnly, favs, mode, held]);
 
   const priceRange = useMemo(() => {
-    const live = vehicles.filter(inMode).filter((v) => !isOut(v, held[v.id]));
+    const live = vehicles.filter(inMode).filter((v) => !isOut(v, held[v.id], mode));
     if (!live.length) return null;
     const values = live.map((v) => Number(mode === 'rent' ? v.dailyRate : v.price) || 0);
     return Math.min(...values);
@@ -243,7 +263,7 @@ export default function Storefront({ slug, session, onSession }) {
 
           <div className="store-hero-meta">
             <div>
-              <div className="hero-stat-n mono">{vehicles.filter((v) => !isOut(v, held[v.id])).length}</div>
+              <div className="hero-stat-n mono">{vehicles.filter((v) => !isOut(v, held[v.id], mode)).length}</div>
               <div className="hero-stat-l">{rentOnly ? 'In the fleet' : 'In stock'}</div>
             </div>
             {priceRange != null && (
@@ -321,6 +341,7 @@ export default function Storefront({ slug, session, onSession }) {
                 vehicle={v}
                 dealership={dealership}
                 held={held[v.id] || 0}
+                mine={myBooked.has(v.id)}
                 isOwner={isOwner}
                 mode={mode}
                 isFav={favs.has(v.id)}
@@ -385,9 +406,7 @@ export default function Storefront({ slug, session, onSession }) {
               <Link to="/terms" className="link-quiet">Terms</Link>
               <Link to="/privacy" className="link-quiet">Privacy</Link>
             </div>
-            {planFor(dealership).badge && (
-              <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
-            )}
+            <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
           </div>
         </div>
       </footer>

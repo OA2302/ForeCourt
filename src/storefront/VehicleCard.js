@@ -5,10 +5,10 @@ import { moneyIn } from '../lib/money';
 import { financeQuote, depositDue, saleActions } from '../lib/pricing';
 
 export default function VehicleCard({
-  vehicle, dealership, mode, held = 0, isOwner, isFav, onFav, onOpen, onAct,
+  vehicle, dealership, mode, held = 0, mine = false, isOwner, isFav, onFav, onOpen, onAct,
 }) {
-  const out = isOut(vehicle, held);
   const rent = mode === 'rent';
+  const out = isOut(vehicle, held, mode);
   const shot = vehicle.images?.[0];
   const money = moneyIn(dealership?.currency);
   const can = saleActions(dealership, vehicle);
@@ -79,7 +79,7 @@ export default function VehicleCard({
         </div>
 
         <div className="v-pillrow">
-          <Availability vehicle={vehicle} mode={mode} held={held} />
+          <Availability vehicle={vehicle} mode={mode} held={held} mine={mine} />
           {rent && vehicle.weeklyRate > 0 && (
             <span className="pill pill-grey">{money(vehicle.weeklyRate)} a week</span>
           )}

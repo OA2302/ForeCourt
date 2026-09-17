@@ -1,13 +1,16 @@
 import { useState, useEffect } from 'react';
-import { updateOrderStatus, updateBookingStatus, refundPayment, setDealerNote, paymentsMode, notify } from '../backend';
+import {
+  updateOrderStatus, updateBookingStatus, refundPayment, setDealerNote,
+  markRefundedOffline, paymentsMode, notify,
+} from '../backend';
 import { Empty, Confirm, Modal, Spinner, toast } from '../components/Ui';
 import { date, shortDate, dateTime } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { navigate } from '../lib/router';
 import OrderDetail from './OrderDetail';
 
-const ORDER_FLOW = ['pending', 'confirmed', 'completed', 'cancelled'];
-const RENT_FLOW = ['pending', 'confirmed', 'active', 'returned', 'cancelled'];
+const ORDER_FLOW = ['pending', 'confirmed', 'completed', 'cancelled', 'refunded'];
+const RENT_FLOW = ['pending', 'confirmed', 'active', 'returned', 'cancelled', 'refunded'];
 const PAID_STATES = ['paid', 'deposit_paid'];
 // Once the car has changed hands, the money is not ours to give back from a
 // dashboard button — a completed sale or a returned hire settles outside this.
@@ -15,7 +18,7 @@ const CLOSED = ['completed', 'returned'];
 
 const TONE = {
   pending: 'amber', confirmed: 'accent', completed: 'green',
-  active: 'violet', returned: 'green', cancelled: 'grey',
+  active: 'violet', returned: 'green', cancelled: 'grey', refunded: 'grey',
 };
 
 // "Active" means picked up and not yet back — this is the one case worth its
@@ -32,6 +35,7 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
   const [open, setOpen] = useState(null);
   const [refundTarget, setRefundTarget] = useState(null);
   const [pendingCancel, setPendingCancel] = useState(null);
+  const [offline, setOffline] = useState(null);   // refunded outside Forecourt
   const [noteTarget, setNoteTarget] = useState(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [noteSaving, setNoteSaving] = useState(false);
@@ -59,13 +63,34 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
    * Cancelling never touched the money — a dealer could cancel a paid order
    * and nothing anywhere said it still owed a refund. This catches exactly
    * that transition and asks, rather than letting it happen silently.
+   *
+   * "Refunded" is the other direction: money given back outside Forecourt,
+   * which we can only record, never perform.
    */
   const chooseStatus = (r, status) => {
     if (status === 'cancelled' && PAID_STATES.includes(r.paymentStatus)) {
       setPendingCancel({ row: r, status });
       return;
     }
+    if (status === 'refunded') { setOffline(r); return; }
     setStatus(r.id, status);
+  };
+
+  const doOfflineRefund = async () => {
+    const r = offline;
+    setBusy(r.id);
+    try {
+      const k = rent ? 'booking' : 'order';
+      if (PAID_STATES.includes(r.paymentStatus)) await markRefundedOffline({ kind: k, subjectId: r.id });
+      if (rent) await updateBookingStatus(r.id, 'refunded');
+      else await updateOrderStatus(r.id, 'refunded');
+      await reload();
+      toast('Marked refunded', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    setBusy(null);
+    setOffline(null);
   };
 
   const doRefund = async () => {
@@ -126,6 +151,18 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
           confirmLabel="Cancel anyway"
           onConfirm={async () => { await setStatus(pendingCancel.row.id, pendingCancel.status); setPendingCancel(null); }}
           onCancel={() => setPendingCancel(null)}
+        />
+      )}
+
+      {offline && (
+        <Confirm
+          title="Mark this as refunded?"
+          message={PAID_STATES.includes(offline.paymentStatus)
+            ? `This records that you have already given ${money(offline.amountPaid, { currency: offline.currency })} back to ${offline.customerName} some other way — a transfer, cash, or your own provider. Forecourt does not move any money here, it only updates the record.`
+            : `Nothing was taken through Forecourt for this one, so this just marks it refunded on the record for ${offline.customerName}.`}
+          confirmLabel="Yes, it is refunded"
+          onConfirm={doOfflineRefund}
+          onCancel={() => setOffline(null)}
         />
       )}
 

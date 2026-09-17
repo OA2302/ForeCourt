@@ -2,10 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   myOrders, myBookings, listSavedVehicles, listVehicles, listDealerships, getDealership,
   getCustomerProfile, saveCustomerProfile, unsaveVehicle, signOut,
-  startPayment, paymentsMode, notify,
+  startPayment, paymentsMode, notify, cancelMine,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
-import { Loading, Empty, Spinner, toast } from '../components/Ui';
+import { Loading, Empty, Spinner, Confirm, toast } from '../components/Ui';
 import { IStore, ILogout, IExternal, ICar, IHeart, ITag, IKey, ICard } from '../components/Icons';
 import { date, shortDate, miles } from '../lib/format';
 import { money } from '../lib/money';
@@ -18,7 +18,7 @@ import PaymentSheet from '../components/PaymentSheet';
 
 const TONE = {
   pending: 'amber', confirmed: 'accent', completed: 'green',
-  active: 'violet', returned: 'green', cancelled: 'grey',
+  active: 'violet', returned: 'green', cancelled: 'grey', refunded: 'grey',
 };
 
 // A booking left "active" past its own return date needs its own word —
@@ -44,6 +44,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
   const [paying, setPaying] = useState(null);   // { kind, row } currently in the payment sheet
   const [payment, setPayment] = useState(null); // the opened payments row
   const [brandDealer, setBrandDealer] = useState(null); // whichever storefront they arrived from
+  const [dropping, setDropping] = useState(null);       // { kind, row } about to be cancelled
 
   // Same trick the storefront itself uses — logo, colour, tab title and
   // favicon all follow whichever dealership sent the customer here, so this
@@ -133,6 +134,23 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
       setPaying({ kind, row });
       setPayment(opened);
     } catch (err) { toast(err.message, 'error'); }
+  };
+
+  /** Yours to call off while it is still pending or confirmed and not under way. */
+  const canCancel = (kind, row) => ['pending', 'confirmed'].includes(row.status)
+    && (kind === 'order' || !row.from || row.from > new Date().toISOString().slice(0, 10));
+
+  const doCancel = async () => {
+    const { kind, row } = dropping;
+    try {
+      await cancelMine({ kind, subjectId: row.id });
+      setDropping(null);
+      await load();
+      toast(kind === 'booking' ? 'Booking cancelled' : 'Order cancelled', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+      setDropping(null);
+    }
   };
 
   const leave = async () => {
@@ -268,6 +286,12 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
                                 <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(o.createdAt)}</td>
                                 <td>
                                   <span className={`pill pill-${TONE[o.status] || 'grey'}`} style={{ textTransform: 'capitalize' }}>{o.status}</span>
+                                  {canCancel('order', o) && (
+                                    <button type="button" className="row-note link" style={{ display: 'block' }}
+                                      onClick={() => setDropping({ kind: 'order', row: o })}>
+                                      cancel this order
+                                    </button>
+                                  )}
                                 </td>
                               </tr>
                             );
@@ -326,6 +350,12 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
                                     <button className="btn btn-primary btn-sm" style={{ marginLeft: 8 }}
                                       onClick={() => payNow('booking', b)}>
                                       <ICard />Pay {money(balanceDue('booking', b), { currency: b.currency })}
+                                    </button>
+                                  )}
+                                  {canCancel('booking', b) && (
+                                    <button type="button" className="row-note link" style={{ display: 'block' }}
+                                      onClick={() => setDropping({ kind: 'booking', row: b })}>
+                                      cancel this booking
                                     </button>
                                   )}
                                 </td>
@@ -428,6 +458,18 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           </p>
         </div>
       </div>
+
+      {dropping && (
+        <Confirm
+          title={dropping.kind === 'booking' ? 'Cancel this booking?' : 'Cancel this order?'}
+          message={Number(dropping.row.amountPaid) > 0
+            ? `${storeFor(dropping.row.dealershipId)?.name || 'The dealership'} will be told, and your ${money(dropping.row.amountPaid, { currency: dropping.row.currency })} goes back to you through them — cancelling here does not refund it automatically.`
+            : `${storeFor(dropping.row.dealershipId)?.name || 'The dealership'} will be told. Nothing has been charged, so there is nothing to refund.`}
+          confirmLabel={dropping.kind === 'booking' ? 'Cancel the booking' : 'Cancel the order'}
+          onConfirm={doCancel}
+          onCancel={() => setDropping(null)}
+        />
+      )}
 
       {paying && payment && (
         <PaymentSheet
