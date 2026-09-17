@@ -11,18 +11,18 @@ import SignupModal from './SignupModal';
 import SignIn from './SignIn';
 
 const FEATURES = [
-  { icon: <IStore />, h: 'A storefront of your own', p: 'Every dealership gets its own address, colour and mark. Customers see your brand, not ours.' },
-  { icon: <ICar />, h: 'Sell, rent, or both', p: 'Flip a switch and the same listing takes a sale price, a daily rate, or each on different cars.' },
-  { icon: <ICog />, h: 'Stock stays private', p: 'Shoppers see Available or Sold out. Only you see how many you actually hold.' },
-  { icon: <IChart />, h: 'Orders in one place', p: 'Sales and rental bookings land in the same dashboard, each with a status you control.' },
+  { icon: <IStore />, h: 'A storefront of your own', p: 'Give your dealership its own address, colours and logo. Customers see your dealership — not Forecourt.' },
+  { icon: <ICar />, h: 'Sell, rent, or both', p: 'List vehicles for sale, for rent, or both. Set a sale price, a daily rental rate, or different options for different vehicles.' },
+  { icon: <ICog />, h: 'Keep your stock private', p: 'Customers see whether a vehicle is available. Only your team sees your actual stock levels.' },
+  { icon: <IChart />, h: 'Orders in one place', p: 'Sales and rental bookings land in one dashboard, with statuses you control.' },
   { icon: <IGlobe />, h: 'Nothing to install', p: 'Your storefront is live the moment you save. No hosting, no builds, no plugins.' },
-  { icon: <IShield />, h: 'Tenants stay separate', p: 'Row-level security in Postgres keeps one dealership out of another dealership’s data.' },
+  { icon: <IShield />, h: 'Your data stays yours', p: 'Each dealership gets its own secure workspace. Your inventory, orders, bookings and customer details stay private.' },
 ];
 
 const STEPS = [
-  { h: 'Claim your address', p: 'Pick a name and a URL. That is the whole signup.' },
-  { h: 'Add your vehicles', p: 'Photos, specs, price or daily rate, and how many you hold.' },
-  { h: 'Send people the link', p: 'Orders and bookings come back to your dashboard.' },
+  { h: 'Claim your address', p: 'Pick your dealership name and web address. That’s the whole signup.' },
+  { h: 'Add your vehicles', p: 'Photos, specs, prices or daily rates, and how many you have available.' },
+  { h: 'Share your link', p: 'Send customers your storefront. Sales and bookings come straight back to your dashboard.' },
 ];
 
 export default function Landing({ anchor, session }) {
@@ -98,8 +98,8 @@ export default function Landing({ anchor, session }) {
           </span>
           <h1>Every dealership deserves a <em>proper storefront</em></h1>
           <p className="mk-hero-sub">
-            Forecourt gives independent dealers a branded site to sell and rent vehicles from —
-            with the inventory, orders and bookings handled behind it.
+            Forecourt gives independent dealers a branded website to sell and rent vehicles online —
+            while inventory, orders and bookings stay organised in one dashboard.
           </p>
           <div className="mk-hero-cta">
             <button className="btn btn-primary btn-lg" onClick={() => setSignup('free')}>Open your storefront<IArrow /></button>
@@ -134,7 +134,7 @@ export default function Landing({ anchor, session }) {
         <div className="wrap">
           <div className="mk-sec-hd">
             <div className="eyebrow">How it works</div>
-            <h2 className="sec-title" style={{ marginTop: 8 }}>Three steps to trading</h2>
+            <h2 className="sec-title" style={{ marginTop: 8 }}>Three steps to get online</h2>
           </div>
           <div className="steps">
             {STEPS.map((s, i) => (
@@ -154,7 +154,7 @@ export default function Landing({ anchor, session }) {
           <div className="mk-sec-hd">
             <div className="eyebrow">Live on Forecourt</div>
             <h2 className="sec-title" style={{ marginTop: 8 }}>Real storefronts, running right now</h2>
-            <p className="sec-sub">Each one is the same platform wearing a different set of clothes. Open any of them.</p>
+            <p className="sec-sub">Every one is powered by Forecourt, but branded for the dealership behind it. Open any of them.</p>
           </div>
 
           <div className="store-cards">
@@ -188,7 +188,7 @@ export default function Landing({ anchor, session }) {
                       className="btn btn-sm"
                       style={{ background: d.accent, color: inkOn(d.accent) }}
                     >
-                      Visit<IExternal />
+                      View storefront<IExternal />
                     </Link>
                   </div>
                 </div>
@@ -236,8 +236,8 @@ export default function Landing({ anchor, session }) {
       <section className="mk-sec" style={{ paddingTop: 0 }}>
         <div className="wrap">
           <div className="cta-band">
-            <h2>Put your lot online this afternoon</h2>
-            <p>Claim an address, add a few cars, and send customers the link. That is the whole job.</p>
+            <h2>Put your dealership online today</h2>
+            <p>Claim your address, add a few cars, and send customers the link. That's it.</p>
             <div style={{ marginTop: 24, display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button className="btn btn-primary btn-lg" onClick={() => setSignup('free')}>Open your storefront<IArrow /></button>
               <button className="btn btn-lg" style={{ color: '#fff', border: '1px solid rgba(255,255,255,.3)' }} onClick={() => setSignIn(true)}>
@@ -254,7 +254,7 @@ export default function Landing({ anchor, session }) {
           <div className="mk-logo" style={{ fontSize: 14 }}>
             <span className="mk-logo-mark" style={{ width: 24, height: 24 }}><IStore /></span>Forecourt
           </div>
-          <div>Multi-tenant dealership platform · {LIVE ? 'Supabase' : 'Demo mode'}</div>
+          <div>The platform behind every storefront on this page · {LIVE ? 'Supabase' : 'Demo mode'}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <Link to="/terms" className="link-quiet">Terms</Link>
             <Link to="/privacy" className="link-quiet">Privacy</Link>
