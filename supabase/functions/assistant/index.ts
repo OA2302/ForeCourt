@@ -377,27 +377,42 @@ async function ask(system: string, context: string, turns: Turn[]) {
   }
   while (contents.length && contents[0].role !== 'user') contents.shift();
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
-    {
-      method: 'POST',
-      // The key rides in a header, not the URL, so it stays out of request logs.
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-      body: JSON.stringify({
-        // The fixed part — rules, dealership, inventory — goes first and stays
-        // identical between messages, which is what Gemini's caching keys on.
-        systemInstruction: { parts: [{ text: `${system}\n\n${context}` }] },
-        contents,
-        generationConfig: { temperature: 0.2, maxOutputTokens: 600 },
-      }),
-      signal: AbortSignal.timeout(15000),
-    },
-  );
-  if (!res.ok) throw new Error(`upstream ${res.status}`);
-  const data = await res.json();
-  const text = (data?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || '').join('').trim();
-  if (!text) throw new Error('upstream empty');
-  return text;
+  const body = JSON.stringify({
+    // The fixed part — rules, dealership, inventory — goes first and stays
+    // identical between messages, which is what Gemini's caching keys on.
+    systemInstruction: { parts: [{ text: `${system}\n\n${context}` }] },
+    contents,
+    generationConfig: { temperature: 0.2, maxOutputTokens: 600 },
+  });
+
+  // Google's own servers occasionally answer "busy, try again" (503, or a
+  // 500) — a real, common thing, not a misconfiguration. One short retry
+  // absorbs that without the visitor ever seeing it. A model that flatly
+  // doesn't exist (404), a bad key (401/403) or an exhausted quota (429)
+  // won't fix itself by waiting, so those fail straight away instead.
+  let lastStatus = 0;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 600));
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+      {
+        method: 'POST',
+        // The key rides in a header, not the URL, so it stays out of request logs.
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+        body,
+        signal: AbortSignal.timeout(15000),
+      },
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const text = (data?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || '').join('').trim();
+      if (!text) throw new Error('upstream empty');
+      return text;
+    }
+    lastStatus = res.status;
+    if (res.status !== 500 && res.status !== 503) break;
+  }
+  throw new Error(`upstream ${lastStatus}`);
 }
 
 const FEEDBACK_LINE = /\[\[FEEDBACK\|(praise|complaint|suggestion|other)\|([\s\S]{1,400}?)\]\]\s*$/i;
