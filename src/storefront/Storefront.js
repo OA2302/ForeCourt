@@ -5,7 +5,7 @@ import {
 } from '../backend';
 import { Link } from '../lib/router';
 import { Loading, Empty, Modal } from '../components/Ui';
-import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe, IUser, ICar, ISort } from '../components/Icons';
+import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe, IUser, ICar, ISort, IPhone } from '../components/Icons';
 import Mark from '../components/Mark';
 import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
@@ -51,6 +51,7 @@ export default function Storefront({ slug, session, onSession }) {
   // the grid to find the car and press the button a second time.
   const [pendingAct, setPendingAct] = useState(null);
   const [assistantOn, setAssistantOn] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
 
   const [detail, setDetail] = useState(null);
   const [checkout, setCheckout] = useState(null);
@@ -256,7 +257,9 @@ export default function Storefront({ slug, session, onSession }) {
 
           <nav className="store-nav-links">
             <a className="store-nav-link on" href="#inventory">Inventory</a>
-            <a className="store-nav-link" href={`mailto:${dealership.email}`}>Contact</a>
+            {contacts.length > 0 && (
+              <button type="button" className="store-nav-link" onClick={() => setContactOpen(true)}>Contact</button>
+            )}
           </nav>
 
           {/* Stays put on a phone, where the links above are hidden — most
@@ -271,6 +274,13 @@ export default function Storefront({ slug, session, onSession }) {
               </>
             ) : (
               <button className="btn btn-ghost btn-sm" onClick={() => setAuthOpen(true)}>Sign in</button>
+            )}
+
+            {contacts.length > 0 && (
+              <button type="button" className="icon-pill nav-contact" onClick={() => setContactOpen(true)}
+                aria-label={`Contact ${dealership.name}`} title="Contact">
+                <IPhone />
+              </button>
             )}
 
             <button
@@ -432,18 +442,15 @@ export default function Storefront({ slug, session, onSession }) {
               {dealership.hours && <div>{dealership.hours}</div>}
             </div>
 
-            {/* Every way to reach them, each with its own name on it — and
-                only the ones they actually filled in. */}
+            {/* Just the icons here — the names and numbers are in the Contact
+                sheet. Each still says what it is on hover and to a screen reader. */}
             {contacts.length > 0 && (
-              <div className="store-contacts">
+              <div className="store-foot-icons">
                 {contacts.map(({ key, label, href, display, Icon, external }) => (
-                  <a key={key} href={href} className="store-contact" title={`${label}: ${display}`}
+                  <a key={key} href={href} className="store-foot-icon"
+                    aria-label={`${label}: ${display}`} title={`${label}: ${display}`}
                     {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
-                    <span className="store-contact-ic"><Icon width={16} height={16} /></span>
-                    <span className="store-contact-t">
-                      <span className="store-contact-k">{label}</span>
-                      <strong>{display}</strong>
-                    </span>
+                    <Icon width={17} height={17} />
                   </a>
                 ))}
               </div>
@@ -473,6 +480,33 @@ export default function Storefront({ slug, session, onSession }) {
           onAct={(v, action) => { setDetail(null); act(v, action); }}
           onClose={() => setDetail(null)}
         />
+      )}
+
+      {contactOpen && (
+        <Modal
+          title={`Contact ${dealership.name}`}
+          subtitle="Pick whichever suits you."
+          onClose={() => setContactOpen(false)}
+        >
+          <div className="contact-list">
+            {contacts.map(({ key, label, href, display, Icon, external }) => (
+              <a key={key} href={href} className="store-contact"
+                {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+                <span className="store-contact-ic"><Icon width={16} height={16} /></span>
+                <span className="store-contact-t">
+                  <span className="store-contact-k">{label}</span>
+                  <strong>{display}</strong>
+                </span>
+              </a>
+            ))}
+          </div>
+          {(dealership.address || dealership.hours) && (
+            <div className="contact-where">
+              {dealership.address && <div><IGlobe width={14} height={14} />{dealership.address}</div>}
+              {dealership.hours && <div><ICal width={14} height={14} />{dealership.hours}</div>}
+            </div>
+          )}
+        </Modal>
       )}
 
       {authOpen && (
