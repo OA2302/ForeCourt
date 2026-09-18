@@ -599,6 +599,57 @@ export async function setPaymentsProvider(provider) {
   return data;
 }
 
+// ── Storefront assistant (Scale plan) ──────────────────────────────────────
+/** Whether the platform has the assistant switched on at all. */
+export async function assistantEnabled() {
+  const { data } = await supabase.from('platform_settings').select('assistant_enabled').eq('id', 1).maybeSingle();
+  return Boolean(data?.assistant_enabled);
+}
+
+export async function setAssistantEnabled(on) {
+  const { data, error } = await supabase.rpc('set_assistant_enabled', { p_on: Boolean(on) });
+  if (error) fail('setAssistantEnabled')(error);
+  return data;
+}
+
+/**
+ * functions.invoke() hides the response body on a non-2xx, and the body is
+ * where the useful part is — which limit was hit, or that it isn't switched
+ * on. Read it back out so the widget can say something human.
+ */
+async function invokeAssistant(body) {
+  const { data, error } = await supabase.functions.invoke('assistant', { body });
+  if (!error) return data;
+  let detail = null;
+  try { detail = await error.context?.json(); } catch { /* not JSON */ }
+  const err = new Error(detail?.error || 'The assistant is unavailable right now.');
+  err.code = detail?.code || 'server';
+  throw err;
+}
+
+export const askAssistant = ({ slug, message, history }) =>
+  invokeAssistant({ action: 'ask', slug, message, history });
+
+export const sendFeedback = ({ slug, category, body, contact }) =>
+  invokeAssistant({ action: 'feedback', slug, category, body, contact });
+
+const toFeedback = (r) => r && ({
+  id: r.id, dealershipId: r.dealership_id, customerId: r.customer_id || null,
+  category: r.category, body: r.body, contact: r.contact || '', status: r.status, createdAt: r.created_at,
+});
+
+export async function listFeedback(dealershipId) {
+  const { data, error } = await supabase.from('dealer_feedback').select('*')
+    .eq('dealership_id', dealershipId).order('created_at', { ascending: false }).limit(200);
+  if (error) fail('listFeedback')(error);
+  return (data || []).map(toFeedback);
+}
+
+export async function markFeedback(id, status) {
+  const { error } = await supabase.from('dealer_feedback').update({ status }).eq('id', id);
+  if (error) fail('markFeedback')(error);
+}
+
 export async function startPayment({ kind, dealershipId, subjectId, amount, currency, email, detail }) {
   const { data, error } = await supabase.rpc('start_payment', {
     p_kind: kind,

@@ -21,17 +21,19 @@ const img = (n) => {
  */
 export const PLANS = {
   free: { id: 'free', name: 'Free', price: 0, listings: 5, seats: 1,
-    deposits: false, rentals: false, finance: false, video: false,
+    deposits: false, rentals: false, finance: false, video: false, assistant: false,
     features: ['Up to 5 listings', 'Hosted storefront', 'Photos and enquiries', 'Email support'] },
   starter: { id: 'starter', name: 'Starter', price: 49, listings: 25, seats: 2,
-    deposits: true, rentals: false, finance: false, video: false,
+    deposits: true, rentals: false, finance: false, video: false, assistant: false,
     features: ['Up to 25 listings', 'Take deposits or full payment online', 'Notes to customers on their orders', 'Email support'] },
   growth: { id: 'growth', name: 'Growth', price: 149, listings: 150, seats: 8,
-    deposits: true, rentals: true, finance: true, video: true,
+    deposits: true, rentals: true, finance: true, video: true, assistant: false,
     features: ['Up to 150 listings', 'Rentals with rate cards', 'Finance calculator', 'Vehicle walkaround video', 'Priority support'] },
+  // Prices here must match plan_price() in schema.sql — that is what actually
+  // decides whether a plan payment is enough to buy the plan.
   scale: { id: 'scale', name: 'Scale', price: 399, listings: Infinity, seats: Infinity,
-    deposits: true, rentals: true, finance: true, video: true,
-    features: ['Unlimited listings', 'Everything in Growth', 'Dedicated account manager', 'Custom contract terms'] },
+    deposits: true, rentals: true, finance: true, video: true, assistant: true,
+    features: ['Unlimited listings', 'Everything in Growth', 'Chat assistant on your storefront', 'Dedicated account manager', 'Custom contract terms'] },
 };
 
 /**

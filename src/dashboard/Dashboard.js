@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getDealership, listVehicles, listOrders, listBookings, signOut } from '../backend';
+import { getDealership, listVehicles, listOrders, listBookings, listFeedback, signOut } from '../backend';
 import { navigate, Link } from '../lib/router';
 import { Loading, Empty, toast } from '../components/Ui';
-import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers } from '../components/Icons';
+import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers, IChat } from '../components/Icons';
 import Mark from '../components/Mark';
 import useBrand from '../storefront/useBrand';
 import AccountSettings from '../components/AccountSettings';
@@ -11,10 +11,13 @@ import Inventory from './Inventory';
 import Orders from './Orders';
 import StoreSettings from './StoreSettings';
 import Billing from './Billing';
+import Feedback from './Feedback';
+import { planFor } from '../lib/plans';
 
 const TITLES = {
   overview: 'Overview', inventory: 'Inventory', orders: 'Sales orders',
   rentals: 'Rental bookings', storefront: 'Storefront', billing: 'Plan & billing', account: 'Account',
+  feedback: 'Feedback',
 };
 
 export default function Dashboard({ session, tab, openId, onSignOut }) {
@@ -22,6 +25,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
   const [vehicles, setVehicles] = useState([]);
   const [orders, setOrders] = useState([]);
   const [bookings, setBookings] = useState([]);
+  const [feedback, setFeedback] = useState([]);
   const [loading, setLoading] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -30,10 +34,13 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
   const load = useCallback(async () => {
     const d = await getDealership(session.dealershipId);
     if (!d) { setLoading(false); return; }
-    const [v, o, b] = await Promise.all([
+    const [v, o, b, f] = await Promise.all([
       listVehicles(d.id), listOrders(d.id), listBookings(d.id),
+      // Feedback is a nicety; a missing table (schema not re-run yet) must
+      // not take the whole dashboard down with it.
+      listFeedback(d.id).catch(() => []),
     ]);
-    setDealership(d); setVehicles(v); setOrders(o); setBookings(b);
+    setDealership(d); setVehicles(v); setOrders(o); setBookings(b); setFeedback(f);
     setLoading(false);
   }, [session.dealershipId]);
 
@@ -75,6 +82,9 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
     { id: 'inventory', label: 'Inventory', icon: <ICar />, count: vehicles.length },
     dealership.modes.sale && { id: 'orders', label: 'Sales orders', icon: <ITag />, count: pendingOrders || null },
     dealership.modes.rent && { id: 'rentals', label: 'Rentals', icon: <IKey />, count: pendingRentals || null },
+    // Shown on Scale, and still shown afterwards if feedback came in while they were.
+    (planFor(dealership).assistant || feedback.length > 0)
+      && { id: 'feedback', label: 'Feedback', icon: <IChat />, count: feedback.filter((x) => x.status === 'new').length || null },
   ].filter(Boolean);
 
   const settingsNav = [
@@ -91,6 +101,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
     storefront: <StoreSettings dealership={dealership} reload={load} />,
     billing: <Billing dealership={dealership} vehicles={vehicles} reload={load} />,
     account: <AccountSettings session={session} />,
+    feedback: <Feedback rows={feedback} reload={load} />,
   }[tab] || <Empty icon="🧭" title="Nothing here" message="Pick a section from the sidebar." />;
 
   const Item = ({ item }) => (

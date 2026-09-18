@@ -286,6 +286,15 @@
   border:1px solid var(--border);background:#000;
 }
 
+/* ── Customer feedback ───────────────────────────────────────── */
+.fb-card{
+  border:1px solid var(--border);border-radius:var(--r-sm);padding:13px 15px;
+  background:var(--surface);display:flex;flex-direction:column;gap:9px;
+}
+.fb-card.new{border-color:var(--accent-line);box-shadow:inset 3px 0 0 var(--accent)}
+.fb-body{margin:0;font-size:14px;line-height:1.6;color:var(--ink-2);white-space:pre-wrap}
+.fb-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
 /* ── Sale / hire tabs on the vehicle form ────────────────────── */
 .form-tabs{
   display:flex;gap:4px;margin-bottom:18px;padding-bottom:0;

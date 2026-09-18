@@ -4,6 +4,7 @@ import {
   updateDealership, deleteDealership, signOut, PLANS,
   listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
   paymentsMode, setPaymentsProvider, listPayments, listAuditLog,
+  assistantEnabled, setAssistantEnabled,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Confirm, Spinner, toast } from '../components/Ui';
@@ -44,6 +45,7 @@ export default function Platform({ session, onSignOut }) {
   const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState(null);
   const [provider, setProvider] = useState('simulated');
+  const [assistantOn, setAssistantOn] = useState(false);
   const [payments, setPayments] = useState([]);
   const [auditLog, setAuditLog] = useState([]);
 
@@ -76,6 +78,9 @@ export default function Platform({ session, onSignOut }) {
       setProvider(mode.provider);
       setPayments(rows);
     } catch (err) { console.warn('payments:', err.message); }
+
+    try { setAssistantOn(await assistantEnabled()); }
+    catch (err) { console.warn('assistantEnabled:', err.message); }
 
     try { setAuditLog(await listAuditLog(50)); }
     catch (err) { console.warn('listAuditLog:', err.message); }
@@ -151,6 +156,16 @@ export default function Platform({ session, onSignOut }) {
       await load();
       toast(`${a.email} is no longer platform staff`, 'info');
     } catch (err) { toast(err.message, 'error'); setDropAdmin(null); }
+  };
+
+  const toggleAssistant = async (on) => {
+    setBusy('assistant');
+    try {
+      await setAssistantEnabled(on);
+      setAssistantOn(on);
+      toast(on ? 'Assistant on for Scale storefronts' : 'Assistant switched off everywhere', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+    setBusy(null);
   };
 
   const switchProvider = async (next) => {
@@ -389,6 +404,40 @@ export default function Platform({ session, onSignOut }) {
                   </table>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* ── Storefront assistant ───────────────────────────── */}
+          <div className="sec">
+            <div className="sec-hd">
+              <div>
+                <div className="sec-h">Storefront assistant</div>
+                <div className="sec-s">
+                  The chat assistant on Scale storefronts. Every message is a Gemini call Forecourt pays for,
+                  so it has its own switch, capped per visitor, per dealership and platform-wide.
+                </div>
+              </div>
+              <span className={`pill ${assistantOn ? 'pill-green' : 'pill-grey'}`}>
+                <span className="pill-dot" />{assistantOn ? 'on' : 'off'}
+              </span>
+            </div>
+            <div className="sec-bd">
+              {provider === 'simulated' && !assistantOn && (
+                <div className="notice" style={{ marginBottom: 12 }}>
+                  <span>
+                    Payments are still in test mode, where anyone can &ldquo;pay&rdquo; for Scale without paying — so switching
+                    this on would give the assistant away. Go live with a payment provider first.
+                  </span>
+                </div>
+              )}
+              <button type="button" className={`btn ${assistantOn ? 'btn-ghost' : 'btn-primary'}`}
+                disabled={busy === 'assistant'} onClick={() => toggleAssistant(!assistantOn)}>
+                {busy === 'assistant' ? <Spinner size={14} /> : assistantOn ? 'Switch it off' : 'Switch it on'}
+              </button>
+              <p className="hint" style={{ marginTop: 10 }}>
+                Needs the <span className="mono">assistant</span> function deployed with a{' '}
+                <span className="mono">GEMINI_API_KEY</span> — until then the button shows but answers that it isn&rsquo;t set up.
+              </p>
             </div>
           </div>
 

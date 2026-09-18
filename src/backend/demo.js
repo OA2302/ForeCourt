@@ -23,6 +23,8 @@ function fresh() {
     profiles: {},
     saved: [],
     blocks: [],
+    feedback: [],
+    settings: { assistantEnabled: true },
   };
 }
 
@@ -44,6 +46,10 @@ function db() {
   if (!cache.profiles) cache.profiles = {};
   if (!Array.isArray(cache.saved)) cache.saved = [];
   if (!Array.isArray(cache.blocks)) cache.blocks = [];
+  if (!Array.isArray(cache.feedback)) cache.feedback = [];
+  // Demo is local and free, so the assistant is simply on — the kill switch
+  // exists for the real, per-message Gemini bill.
+  if (!cache.settings) cache.settings = { assistantEnabled: true };
   return cache;
 }
 
@@ -575,6 +581,81 @@ export async function paymentsMode() {
 
 export async function setPaymentsProvider() {
   throw new Error('Demo mode has no provider to connect — configure Supabase first.');
+}
+
+// ── Storefront assistant ───────────────────────────────────────────────────
+// No Gemini here, and no pretending there is: a scripted responder that knows
+// the basics from the local data, labelled as such in the widget, so the
+// widget, the feedback card and the dashboard tab can all be tried offline.
+export async function assistantEnabled() { return db().settings.assistantEnabled !== false; }
+
+export async function setAssistantEnabled(on) {
+  db().settings.assistantEnabled = Boolean(on);
+  save();
+  return Boolean(on);
+}
+
+const FEEDBACK_WORDS = /\b(complain|complaint|feedback|terrible|awful|rude|disappointed|great service|amazing|love|thank you|thanks|suggest)/i;
+
+export async function askAssistant({ slug, message }) {
+  await delay(500);
+  const d = db().dealerships.find((x) => x.slug === slug);
+  if (!d) throw Object.assign(new Error('No such storefront'), { code: 'not_found' });
+  const text = String(message || '').toLowerCase();
+  const reach = [d.phone && `call ${d.phone}`, d.email && `email ${d.email}`].filter(Boolean).join(' or ');
+  const cars = db().vehicles.filter((v) => v.dealershipId === d.id);
+  const named = cars.find((v) => text.split(/\W+/).some((w) => w.length > 2
+    && `${v.name} ${v.brand}`.toLowerCase().includes(w)));
+
+  let reply;
+  let feedbackDraft = null;
+  if (FEEDBACK_WORDS.test(text)) {
+    reply = `Thanks for telling us — I've drafted that for you to send to ${d.name}.`;
+    const category = /complain|terrible|awful|rude|disappointed/i.test(text) ? 'complaint'
+      : /suggest/i.test(text) ? 'suggestion' : 'praise';
+    feedbackDraft = { category, text: String(message).slice(0, 300) };
+  } else if (named) {
+    const bits = [];
+    if (named.price) bits.push(`${named.year} ${named.name} is ${named.price.toLocaleString()} ${d.currency || 'USD'} to buy`);
+    if (named.dailyRate) bits.push(`${named.dailyRate.toLocaleString()} ${d.currency || 'USD'} a day to hire`);
+    reply = `${bits.join(', and ')}. Open its listing for the full details.`;
+  } else if (/hour|open|close/.test(text)) {
+    reply = d.hours ? `${d.name} is open ${d.hours}.` : `I don't have opening hours for ${d.name} — ${reach}.`;
+  } else if (/where|address|locat|find you/.test(text)) {
+    reply = d.address ? `You'll find ${d.name} at ${d.address}.` : `${d.name} is in ${d.city}.`;
+  } else if (/financ|monthly|apr/.test(text)) {
+    reply = d.financeEnabled
+      ? `Finance is available from ${d.financeApr}% APR. Every listing has a calculator you can play with.`
+      : `${d.name} doesn't advertise finance online — ${reach} to ask.`;
+  } else {
+    reply = `In demo mode I only know the basics. The live assistant would answer this from ${d.name}'s listings — ${reach}.`;
+  }
+  return { reply, sig: 'demo', feedbackDraft };
+}
+
+export async function sendFeedback({ slug, category, body, contact }) {
+  await delay(300);
+  const d = db().dealerships.find((x) => x.slug === slug);
+  if (!d) throw new Error('No such storefront');
+  const text = String(body || '').trim();
+  if (!text) throw new Error('Write something to send');
+  db().feedback.unshift({
+    id: uid('fb'), dealershipId: d.id, customerId: getSession()?.userId || null,
+    category: category || 'other', body: text.slice(0, 1000), contact: String(contact || '').slice(0, 200),
+    status: 'new', createdAt: new Date().toISOString(),
+  });
+  save();
+  return { sent: true };
+}
+
+export async function listFeedback(dealershipId) {
+  await delay(80);
+  return clone(db().feedback.filter((f) => f.dealershipId === dealershipId));
+}
+
+export async function markFeedback(id, status) {
+  const f = db().feedback.find((x) => x.id === id);
+  if (f) { f.status = status; save(); }
 }
 
 export async function startPayment({ kind, dealershipId, subjectId, amount, currency, email, detail }) {

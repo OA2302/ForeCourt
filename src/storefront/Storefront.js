@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   getDealership, listVehicles, listSavedVehicles, saveVehicle, unsaveVehicle, dealershipAvailability,
-  myBookings,
+  myBookings, assistantEnabled,
 } from '../backend';
 import { Link } from '../lib/router';
 import { Loading, Empty, Modal } from '../components/Ui';
@@ -10,13 +10,14 @@ import Mark from '../components/Mark';
 import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
-import { visibleIds } from '../lib/plans';
+import { visibleIds, planFor } from '../lib/plans';
 import { rememberDealer } from '../lib/lastDealer';
 import { socialLinks } from '../lib/social';
 import CustomerAuth from '../customer/CustomerAuth';
 import VehicleCard from './VehicleCard';
 import VehicleDetail from './VehicleDetail';
 import CheckoutModal from './CheckoutModal';
+import Assistant from './Assistant';
 
 const SORTS = [
   { value: 'featured', label: 'Featured first' },
@@ -49,6 +50,7 @@ export default function Storefront({ slug, session, onSession }) {
   // so it opens by itself once they have — rather than dropping them back on
   // the grid to find the car and press the button a second time.
   const [pendingAct, setPendingAct] = useState(null);
+  const [assistantOn, setAssistantOn] = useState(false);
 
   const [detail, setDetail] = useState(null);
   const [checkout, setCheckout] = useState(null);
@@ -76,6 +78,14 @@ export default function Storefront({ slug, session, onSession }) {
   }, [slug]);
 
   useEffect(() => { load(); }, [load]);
+
+  // The platform's own on/off switch for the assistant — it costs real money
+  // per message, so it can be off for everyone regardless of plan.
+  useEffect(() => {
+    let cancelled = false;
+    assistantEnabled().then((on) => { if (!cancelled) setAssistantOn(Boolean(on)); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   /**
    * After a checkout, stock and hold counts need re-fetching, but nothing
@@ -473,6 +483,11 @@ export default function Storefront({ slug, session, onSession }) {
             onDone={() => { setAuthOpen(false); onSession?.(); }}
           />
         </Modal>
+      )}
+
+      {/* Out of the way while a drawer or modal owns the screen. */}
+      {assistantOn && planFor(dealership).assistant && !detail && !checkout && !authOpen && (
+        <Assistant dealership={dealership} signedIn={signedIn} />
       )}
 
       {checkout && (

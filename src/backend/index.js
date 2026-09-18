@@ -65,6 +65,17 @@ export const removeVideo       = (...a) => api.removeVideo?.(...a);
  */
 export const paymentsMode        = (...a) => api.paymentsMode(...a);
 export const setPaymentsProvider = (...a) => api.setPaymentsProvider(...a);
+
+/**
+ * The storefront assistant (Scale plan). Live, a Gemini-backed edge function
+ * that checks the plan and meters every message; in demo, a labelled script.
+ */
+export const assistantEnabled    = (...a) => api.assistantEnabled(...a);
+export const setAssistantEnabled = (...a) => api.setAssistantEnabled(...a);
+export const askAssistant        = (...a) => api.askAssistant(...a);
+export const sendFeedback        = (...a) => api.sendFeedback(...a);
+export const listFeedback        = (...a) => api.listFeedback(...a);
+export const markFeedback        = (...a) => api.markFeedback(...a);
 export const startPayment        = (...a) => api.startPayment(...a);
 export const settlePayment       = (...a) => api.settlePayment(...a);
 export const refundPayment       = (...a) => api.refundPayment(...a);

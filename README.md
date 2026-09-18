@@ -355,6 +355,58 @@ Every email is built from a fresh read of the order/dealership in the
 database, never from anything the request claims — the same caution as the
 payments function's webhook handling.
 
+### The storefront assistant (Scale plan)
+
+A chat button on Scale storefronts, answering from that dealership's own
+listings, terms and — for a signed-in customer — their own orders with them.
+Every message is a Gemini call **Forecourt pays for**, so it is metered and
+ships switched off.
+
+```bash
+supabase functions deploy assistant --no-verify-jwt
+supabase secrets set GEMINI_API_KEY=…
+```
+
+Then **Platform console → Storefront assistant → Switch it on.** Leave it off
+while payments are in test mode: there, anyone can "pay" for Scale without
+paying, which would hand them a bill you pay.
+
+**Use a paid Gemini key.** On the free tier Google may use the prompts —
+customers' questions — to improve its products, which your privacy policy
+does not allow for.
+
+Optional secrets, all with sensible defaults:
+
+| Secret | Default | What it is |
+|---|---|---|
+| `GEMINI_MODEL` | `gemini-2.5-flash-lite` | The model. A secret rather than code, so a retired model is a one-line fix. Avoid models that "think" by default — thinking spends the reply's token budget. |
+| `ASSISTANT_VISITOR_HOUR` | 15 | Messages one visitor can send per hour |
+| `ASSISTANT_VISITOR_DAY` | 40 | …and per day |
+| `ASSISTANT_DEALER_DAY` | 400 | Messages one storefront can take per day, across all its visitors |
+| `ASSISTANT_PLATFORM_DAY` | 5000 | The ceiling for the whole platform per day — your worst-case bill |
+
+The daily caps are the cost ceiling: multiply `ASSISTANT_PLATFORM_DAY` by the
+price of one message (~12k tokens in, ~250 out, at Google's current rate for
+your model) and that is the most a day can cost. For a hard stop that holds
+even if the code is wrong, also set a quota and a budget alert on the key in
+Google Cloud.
+
+What it will not do: take payment, book, change an order, quote anything not
+in the listing, or see anyone else's orders — its prompt only ever contains
+that storefront's public listing plus the signed-in caller's own rows, read
+with their own session so row-level security still applies. No conversation is
+stored; feedback reaches the dealer's **Feedback** tab only when the customer
+presses Send on it.
+
+### Plans are enforced by the database, not just the UI
+
+A dealer can only move to a *cheaper* plan themselves. `guard_dealership_billing`
+(a trigger on `dealerships`) refuses any client-side upgrade, and any direct
+change to `status`, `plan_status`, `plan_renews_at` or `plan_reference`; an
+upgrade has to arrive through `apply_payment`, which `start_payment` only
+opens for the plan's full price in USD. Plan prices live in two places that
+must agree: `PLANS` in `src/backend/seed.js` and `plan_price()` in `schema.sql`.
+
 One deployment note: [`vercel.json`](vercel.json) rewrites every path to
 `index.html`. This app does its own routing, so without that rewrite anything
 but `/` — a storefront link, `/auth/callback`, `/pay/return` — 404s on a hard

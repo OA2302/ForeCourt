@@ -47,6 +47,9 @@ export function downgradeConsequences(dealership, vehicles, plan) {
     const anyVideo = vehicles.some((v) => v.video);
     if (anyVideo) list.push('Vehicle walkaround videos will stop showing (the files stay, they just won’t display).');
   }
+  if (!plan.assistant && planFor(dealership).assistant) {
+    list.push('The chat assistant on your storefront will be turned off.');
+  }
   return list;
 }
 

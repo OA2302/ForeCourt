@@ -493,9 +493,49 @@ begin
 end;
 $$;
 
+-- The storefront chat assistant costs the platform money on every message, so
+-- it has its own off switch and starts off. Leave it off while payments are
+-- still in test mode — there, anyone can "pay" for Scale without paying.
+alter table public.platform_settings
+  add column if not exists assistant_enabled boolean not null default false;
+
+create or replace function public.set_assistant_enabled(p_on boolean)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can switch the assistant on or off' using errcode = '42501';
+  end if;
+  update public.platform_settings set assistant_enabled = coalesce(p_on, false), updated_at = now() where id = 1;
+  return coalesce(p_on, false);
+end;
+$$;
+
 -- Opens a payment attempt. Shoppers are anonymous, so this is deliberately
 -- callable by anon — it only ever creates a pending row it just made up a
 -- reference for, and settling is a separate, guarded step.
+-- What each plan costs and where it ranks. These mirror PLANS in
+-- src/backend/seed.js and must be changed together with it: the database is
+-- what actually decides whether a dealer has paid for what they are using.
+create or replace function public.plan_price(p_plan text)
+returns numeric
+language sql
+immutable
+as $$
+  select case p_plan when 'starter' then 49 when 'growth' then 149 when 'scale' then 399 else 0 end::numeric;
+$$;
+
+create or replace function public.plan_rank(p_plan text)
+returns int
+language sql
+immutable
+as $$
+  select case p_plan when 'starter' then 1 when 'growth' then 2 when 'scale' then 3 else 0 end;
+$$;
+
 create or replace function public.start_payment(
   p_kind text, p_dealership uuid, p_subject uuid,
   p_amount numeric, p_currency text, p_email text, p_detail jsonb default '{}'::jsonb
@@ -513,6 +553,19 @@ begin
   end if;
   if coalesce(p_amount, 0) <= 0 then
     raise exception 'A payment needs an amount';
+  end if;
+
+  -- The amount and currency both come from the browser. Without this, paying
+  -- $1 — or 399 naira — with detail.plan = 'scale' bought Scale. A plan is
+  -- billed in USD at its full price or not at all.
+  if p_kind = 'plan' then
+    if coalesce(p_detail->>'plan', '') not in ('starter', 'growth', 'scale') then
+      raise exception 'Unknown plan: %', p_detail->>'plan';
+    end if;
+    if upper(coalesce(nullif(p_currency, ''), 'USD')) <> 'USD'
+       or p_amount < public.plan_price(p_detail->>'plan') then
+      raise exception 'That is not the price of the % plan', p_detail->>'plan' using errcode = '22023';
+    end if;
   end if;
 
   insert into public.payments (dealership_id, kind, subject_id, provider, reference, amount, currency, email, detail)
@@ -689,6 +742,12 @@ begin
      where id = p.subject_id;
 
   elsif p.kind = 'plan' then
+    -- Second check, behind start_payment's: a payment row that somehow
+    -- carries less than the plan's price (an older row, a provider webhook
+    -- replaying something odd) records the money but buys nothing.
+    if upper(p.currency) <> 'USD' or p.amount < public.plan_price(p.detail->>'plan') then
+      return;
+    end if;
     update public.dealerships
        set plan           = coalesce(p.detail->>'plan', plan),
            plan_status    = 'active',
@@ -992,6 +1051,75 @@ as $$
    limit greatest(1, least(p_limit, 500));
 $$;
 
+-- ── Storefront assistant (Scale plan) ─────────────────────────────────────
+-- Every message costs the platform a Gemini call, so each one is counted
+-- before it is sent. Only counters live here — never what anyone said. A
+-- signed-out visitor is keyed by a hash of their IP, never the IP itself.
+create table if not exists public.assistant_usage (
+  key          text not null,          -- 'v:<visitor>:h' / 'v:<visitor>:d' / 'd:<dealership>' / 'p' / 'f:<visitor>'
+  window_start timestamptz not null,
+  hits         int not null default 0,
+  primary key (key, window_start)
+);
+
+-- One call, all the limits, cheapest refusal first. A visitor over their own
+-- limit is turned away without touching the dealership's or the platform's
+-- counters, so one noisy visitor cannot spend everyone else's allowance.
+-- Returns which limit was hit, or null when the message may go ahead.
+create or replace function public.assistant_hit(
+  p_dealership uuid, p_visitor text,
+  p_visitor_hour int, p_visitor_day int, p_dealer_day int, p_platform_day int
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  hour_start timestamptz := date_trunc('hour', now());
+  day_start  timestamptz := date_trunc('day', now());
+  n int;
+begin
+  insert into public.assistant_usage (key, window_start, hits) values ('v:' || p_visitor || ':h', hour_start, 1)
+    on conflict (key, window_start) do update set hits = assistant_usage.hits + 1 returning hits into n;
+  if n > p_visitor_hour then return 'visitor'; end if;
+
+  insert into public.assistant_usage (key, window_start, hits) values ('v:' || p_visitor || ':d', day_start, 1)
+    on conflict (key, window_start) do update set hits = assistant_usage.hits + 1 returning hits into n;
+  if n > p_visitor_day then return 'visitor'; end if;
+
+  insert into public.assistant_usage (key, window_start, hits) values ('d:' || p_dealership, day_start, 1)
+    on conflict (key, window_start) do update set hits = assistant_usage.hits + 1 returning hits into n;
+  if n > p_dealer_day then return 'dealership'; end if;
+
+  insert into public.assistant_usage (key, window_start, hits) values ('p', day_start, 1)
+    on conflict (key, window_start) do update set hits = assistant_usage.hits + 1 returning hits into n;
+  if n > p_platform_day then return 'platform'; end if;
+
+  -- Keep the table small without a cron job: now and then, clear old windows.
+  if random() < 0.01 then
+    delete from public.assistant_usage where window_start < now() - interval '3 days';
+  end if;
+  return null;
+end;
+$$;
+
+-- Feedback a visitor chose to send. The assistant only ever drafts it; nothing
+-- lands here until the visitor presses Send, so a misfire or a message someone
+-- typed to trick the bot cannot put words in their mouth.
+create table if not exists public.dealer_feedback (
+  id            uuid primary key default gen_random_uuid(),
+  dealership_id uuid not null references public.dealerships(id) on delete cascade,
+  customer_id   uuid references auth.users(id) on delete set null,
+  category      text not null default 'other'
+                check (category in ('praise', 'complaint', 'suggestion', 'other')),
+  body          text not null check (char_length(body) between 1 and 1000),
+  contact       text default '' check (char_length(contact) <= 200),
+  status        text not null default 'new' check (status in ('new', 'read', 'archived')),
+  created_at    timestamptz not null default now()
+);
+create index if not exists feedback_by_dealership on public.dealer_feedback (dealership_id, created_at desc);
+
 -- Suspending a tenant or moving its plan happens as a plain table update from
 -- the console (updateDealership()), not through a dedicated RPC — a trigger
 -- catches it regardless of which code path made the change, rather than
@@ -1022,6 +1150,46 @@ create trigger dealership_change_audit
   after update on public.dealerships
   for each row execute function public.log_dealership_change();
 
+-- dealerships_write limits a dealer to their own row, but not to any columns
+-- on it — so a dealer could open the browser console and give themselves
+-- plan = 'scale', a renewal date in 2099, or undo a suspension. Every paid
+-- feature has been free to anyone who tried. RLS cannot say "these columns
+-- only", so a trigger does.
+--
+-- It only bites a signed-in dealer editing their own row directly
+-- (current_user = 'authenticated'). apply_payment is security definer and runs
+-- as its owner, so a real payment still upgrades a plan; platform staff are
+-- exempt; and moving to a cheaper plan stays self-service.
+--
+-- Deliberately NOT security definer: it needs to see who is really calling.
+create or replace function public.guard_dealership_billing()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if current_user = 'authenticated' and not public.is_platform_staff() then
+    if new.status is distinct from old.status then
+      raise exception 'Only Forecourt can suspend or reinstate a storefront' using errcode = '42501';
+    end if;
+    if new.plan_status    is distinct from old.plan_status
+       or new.plan_renews_at is distinct from old.plan_renews_at
+       or new.plan_reference is distinct from old.plan_reference then
+      raise exception 'Billing details only change through a payment' using errcode = '42501';
+    end if;
+    if public.plan_rank(new.plan) > public.plan_rank(old.plan) then
+      raise exception 'Moving to a bigger plan goes through checkout' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists dealership_billing_guard on public.dealerships;
+create trigger dealership_billing_guard
+  before update on public.dealerships
+  for each row execute function public.guard_dealership_billing();
+
 -- Postgres grants EXECUTE to PUBLIC by default, which includes anon. These
 -- functions are security definer, so hand them out deliberately instead:
 -- revoke the blanket grant first, then give it back to signed-in users only.
@@ -1041,6 +1209,8 @@ revoke all on function public.revoke_platform_admin(text)      from public;
 revoke all on function public.list_platform_admins()           from public;
 revoke all on function public.log_action(text, text, jsonb)    from public;
 revoke all on function public.list_audit_log(int)               from public;
+revoke all on function public.set_assistant_enabled(boolean)     from public;
+revoke all on function public.assistant_hit(uuid, text, int, int, int, int) from public;
 
 grant execute on function public.decrement_stock(uuid)        to anon, authenticated;
 -- Availability is public information; the rows behind it are not.
@@ -1055,6 +1225,7 @@ grant execute on function public.list_platform_admins()       to authenticated;
 -- log_action stays uncallable from outside; only staff read the log it fills.
 grant execute on function public.list_audit_log(int)          to authenticated;
 grant execute on function public.set_payments_provider(text)  to authenticated;
+grant execute on function public.set_assistant_enabled(boolean) to authenticated;
 -- Shoppers are anonymous when they pay, so these two are open to anon. Neither
 -- can invent money: start_payment only opens a pending row, and settle_payment
 -- refuses the moment a real provider is connected.
@@ -1080,10 +1251,27 @@ alter table public.customer_profiles       enable row level security;
 alter table public.saved_vehicles          enable row level security;
 alter table public.vehicle_blocks          enable row level security;
 alter table public.audit_log               enable row level security;
+alter table public.assistant_usage         enable row level security;
+alter table public.dealer_feedback         enable row level security;
 
 -- Staff can read what staff did. No insert/update/delete policy exists at
 -- all — log_action() is the only way a row gets written, and it runs as its
 -- owner regardless of RLS, so there is nothing here for a client to bypass.
+-- Assistant counters: no policies at all. Only the edge function, running as
+-- the service role, reads or writes them.
+
+-- Feedback belongs to the dealership it was sent to. They can read it and mark
+-- it read or archived; nobody writes it from a browser — the assistant function
+-- inserts it, and only once the visitor has pressed Send.
+drop policy if exists feedback_read on public.dealer_feedback;
+create policy feedback_read on public.dealer_feedback
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+drop policy if exists feedback_update on public.dealer_feedback;
+create policy feedback_update on public.dealer_feedback
+  for update using (dealership_id = public.my_dealership() or public.is_platform_staff())
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+
 drop policy if exists audit_log_read on public.audit_log;
 create policy audit_log_read on public.audit_log
   for select using (public.is_platform_staff());

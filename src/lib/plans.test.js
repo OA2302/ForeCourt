@@ -77,6 +77,21 @@ describe('downgradeConsequences', () => {
     expect(msgs.some((m) => /rent/i.test(m))).toBe(true);
   });
 
+  it('only Scale includes the chat assistant', () => {
+    expect(['free', 'starter', 'growth'].map((id) => planFor({ plan: id }).assistant)).toEqual([false, false, false]);
+    expect(planFor({ plan: 'scale' }).assistant).toBe(true);
+  });
+
+  it('warns that the assistant goes when moving off Scale', () => {
+    const msgs = downgradeConsequences({ plan: 'scale', modes: { sale: true } }, [], planFor({ plan: 'growth' }));
+    expect(msgs.some((m) => /assistant/i.test(m))).toBe(true);
+  });
+
+  it('does not mention the assistant when it was never there', () => {
+    const msgs = downgradeConsequences({ plan: 'growth', modes: { sale: true } }, [], planFor({ plan: 'starter' }));
+    expect(msgs.some((m) => /assistant/i.test(m))).toBe(false);
+  });
+
   it('warns when finance would be turned off', () => {
     const dealership = { plan: 'growth', modes: { sale: true, rent: false }, financeEnabled: true };
     const msgs = downgradeConsequences(dealership, [], planFor({ plan: 'starter' }));

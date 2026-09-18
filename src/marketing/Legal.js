@@ -196,15 +196,22 @@ function Privacy() {
         address, and whatever branding, vehicle listings and descriptions you add. Payments your
         storefront takes are processed by your chosen provider (Paystack or Stripe); Forecourt keeps a
         record of the amount, status and reference, never full card details.</p>
-      <p><strong>Just browsing:</strong> almost nothing. A storefront you have not signed into keeps
-        vehicles you save in your own browser's local storage, not on our servers, until you create an
-        account — at which point they move with you.</p>
+      <p><strong>Just browsing:</strong> almost nothing. Saving a vehicle, ordering, booking and
+        enquiring all need an account; until you sign in, a storefront only remembers which dealership you
+        last visited, in your own browser, so your account page can look like theirs.</p>
+      <p><strong>If you use a dealership's chat assistant:</strong> the messages you type, sent to
+        generate a reply. We do not keep the conversation — it stays in your browser tab and is gone when
+        you close it. We keep only a count of how many messages were sent, so the service can't be abused;
+        if you are signed out that count is tied to a scrambled form of your connection, never your
+        actual IP address. If the assistant offers to pass feedback on and you press Send, that message,
+        and any contact details you add, are kept for the dealership.</p>
 
       <h2>2. What it is used for</h2>
       <ul className="legal-list">
         <li>Running the order or booking you placed — the dealership sees the name, email and phone attached to it, and nothing else about your account.</li>
         <li>Signing you in, and remembering your details for next time so a repeat order does not ask twice.</li>
         <li>Fraud prevention — an unusual pattern of orders or payment attempts may be reviewed.</li>
+        <li>Answering what you ask a dealership's chat assistant. If you are signed in, it can see your own orders and bookings <em>with that dealership only</em>, so it can tell you where they are.</li>
         <li>Nothing else. We do not sell your data, and we do not use it for advertising anywhere off this platform.</li>
       </ul>
 
@@ -214,7 +221,10 @@ function Privacy() {
         with any other dealership on Forecourt. Payment processors (Paystack, Stripe) receive what they
         need to process a transaction, governed by their own privacy policies. Our database and hosting
         run on Supabase infrastructure, secured by row-level rules enforced by the database itself, not
-        only by the app on top of it. We do not share data with anyone else.
+        only by the app on top of it. Messages you send to a dealership's chat assistant are processed by
+        Google (Gemini) to produce the reply, under Google's terms for its paid service — along with that
+        dealership's public listings and, if you are signed in, your own orders with them. We do not share
+        data with anyone else.
       </p>
 
       <h2>4. How long we keep it</h2>
@@ -225,6 +235,9 @@ function Privacy() {
         dealership's, not just data about you — but it is no longer linked back to any account once
         that account is gone. A dealership's own account and listing data are kept while their
         storefront is active, and for a reasonable period after closure for accounting purposes.
+        Chat assistant conversations are not kept at all; message counts are deleted within three days;
+        feedback you chose to send stays with that dealership until they delete it, or until your account
+        is deleted, when it is no longer linked to you.
       </p>
 
       <h2>5. Your rights</h2>
