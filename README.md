@@ -442,6 +442,36 @@ signs into an already-created account instead of failing, but does not
 de-duplicate vehicles, so delete a tenant from the platform console first if
 you want a clean re-seed.
 
+### Full showrooms
+
+[`scripts/showrooms/`](scripts/showrooms/) fills five demo showrooms with around
+ninety more cars — for sale and for hire, priced in dollars (Vertex, Miami),
+pounds (Skyline and Marlowe & Finch, London) and naira (Marina and Eko Crown,
+Lagos) — and opens the two that don't exist yet.
+
+- `inventory.mjs` — the showrooms' settings and every car: real specs, local
+  prices, hire terms and copy. `REVIEWED` holds what changed once the photos
+  were looked at (the colour each car really is); `PHOTO_PICKS` which photos
+  show the same car.
+- `photos.mjs` — finds freely licensed photos of each exact model on
+  Wikimedia Commons and writes `photos.json` with each photographer's name and
+  licence. A listing only ever shows one physical car. Entries marked
+  `locked` were checked by eye and are kept on re-runs.
+- `seed.mjs` — signs in as each showroom's own account (the same password as
+  `seed-production.mjs`), saves the settings, uploads the photos to that
+  showroom's storage and adds the cars. Every listing credits its photographer
+  at the end of its description, as the licences ask.
+
+```bash
+node --env-file=.env scripts/showrooms/seed.mjs            # all five
+node --env-file=.env scripts/showrooms/seed.mjs --only=eko # just one
+```
+
+Safe to re-run: a car already on a showroom is skipped, photos upload to fixed
+paths, and a car whose photos didn't all upload waits for the next run rather
+than going up without them. The new showrooms need **Confirm email: off** for
+their first sign-up, like `seed-production.mjs`.
+
 ---
 
 ## Accounts and roles
