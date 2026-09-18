@@ -32,7 +32,10 @@ const keep = (slug, msgs) => {
 
 // Models like typographic hyphens and thin spaces ("2026‑10‑23", "9.9 %");
 // plain ones read the same and let the contact details below be found.
-const plain = (s) => String(s ?? '').replace(/[‐‑]/g, '-').replace(/[  ]/g, ' ');
+const plain = (s) => String(s ?? '')
+  .replace(/[‐‑]/g, '-')
+  .replace(/\s*[  ]%/g, '%')          // "9.9 %" → "9.9%"
+  .replace(/[  ]/g, ' ');
 
 const mapsHref = (address) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -203,7 +206,11 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
     const message = String(text ?? draft).trim();
     if (!message || sending) return;
     setDraft('');
-    const history = msgs.filter((m) => !m.local).slice(-10).map(({ role, text: t, sig }) => ({ role, text: t, sig }));
+    // A question that only ever got an error back (a limit, a dropped
+    // connection) isn't sent again — otherwise the next "hi" gets an answer
+    // to something the visitor has long since moved on from.
+    const answered = msgs.filter((m, i) => !m.local && !(m.role === 'user' && (!msgs[i + 1] || msgs[i + 1].error)));
+    const history = answered.slice(-10).map(({ role, text: t, sig }) => ({ role, text: t, sig }));
     setMsgs((m) => [...m, { role: 'user', text: message }]);
     setSending(true);
     try {
@@ -237,6 +244,15 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
     setSendingFeedback(false);
   };
 
+  // The way a person on the desk would open — and no "Eko Crown Motors's".
+  const sells = dealership.modes?.sale;
+  const rents = dealership.modes?.rent;
+  const greeting = `Hi, welcome to ${dealership.name}! 👋 ${
+    sells && rents ? 'Looking to buy, or hiring for something special?'
+      : rents ? 'What are you looking to hire, and when for?'
+        : 'What kind of car are you after?'
+  } Ask me anything${signedIn ? ' — including where your order is' : ''}.`;
+
   const starters = [
     dealership.modes?.rent && 'What can I hire this weekend?',
     dealership.modes?.sale && 'Show me what you have for sale',
@@ -269,10 +285,7 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
 
       <div className="asst-body">
         {/* Written here, not by the model — opening the chat costs nothing. */}
-        <div className="asst-msg model">
-          Hi — I'm {dealership.name}'s assistant. Ask about any car here, prices{dealership.modes?.rent ? ', hire dates' : ''}
-          {signedIn ? ', or an order you have with us' : ''}.
-        </div>
+        <div className="asst-msg model">{greeting}</div>
 
         {msgs.length === 0 && (
           <div className="asst-starters">
