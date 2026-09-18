@@ -1,5 +1,6 @@
 import { DEALERSHIPS, VEHICLES, ORDERS, BOOKINGS } from './seed';
 import { prepareDemoPhoto } from '../lib/image';
+import { addDays, today } from '../lib/format';
 
 /**
  * Demo backend — localStorage-backed, same async surface as the Supabase
@@ -604,21 +605,40 @@ export async function askAssistant({ slug, message }) {
   const text = String(message || '').toLowerCase();
   const reach = [d.phone && `call ${d.phone}`, d.email && `email ${d.email}`].filter(Boolean).join(' or ');
   const cars = db().vehicles.filter((v) => v.dealershipId === d.id);
-  const named = cars.find((v) => text.split(/\W+/).some((w) => w.length > 2
+  // Four letters or more, so "for" doesn't find a Ford.
+  const named = cars.find((v) => text.split(/\W+/).some((w) => w.length > 3
     && `${v.name} ${v.brand}`.toLowerCase().includes(w)));
 
   let reply;
   let feedbackDraft = null;
+  let offer = null;
+  let shown = [];
+  const wantsHire = /\b(hire|rent|book)\b/.test(text);
   if (FEEDBACK_WORDS.test(text)) {
     reply = `Thanks for telling us — I've drafted that for you to send to ${d.name}.`;
     const category = /complain|terrible|awful|rude|disappointed/i.test(text) ? 'complaint'
       : /suggest/i.test(text) ? 'suggestion' : 'praise';
     feedbackDraft = { category, text: String(message).slice(0, 300) };
+  } else if (named && wantsHire && named.forRent) {
+    // The live assistant reads the calendar; the script just offers next
+    // Friday to Monday, so the checkout card can be tried end to end.
+    const from = addDays(today(), ((5 - new Date().getDay() + 7) % 7) || 7);
+    const to = addDays(from, 3);
+    offer = { vehicleId: named.id, action: 'rent', from, to };
+    reply = `The ${named.year} ${named.name} is ${named.dailyRate.toLocaleString()} ${d.currency || 'USD'} a day. I've set it up for Friday to Monday — tap Continue to checkout below, and change the dates there if you need to.`;
+  } else if (named && /\b(reserve|deposit|buy)\b/.test(text) && named.forSale && (d.acceptDeposit || d.acceptFull)) {
+    offer = { vehicleId: named.id, action: d.acceptDeposit ? 'reserve' : 'full', from: null, to: null };
+    reply = `Good choice — tap Continue to checkout below to ${d.acceptDeposit ? 'hold' : 'buy'} the ${named.year} ${named.name}.`;
   } else if (named) {
     const bits = [];
     if (named.price) bits.push(`${named.year} ${named.name} is ${named.price.toLocaleString()} ${d.currency || 'USD'} to buy`);
     if (named.dailyRate) bits.push(`${named.dailyRate.toLocaleString()} ${d.currency || 'USD'} a day to hire`);
-    reply = `${bits.join(', and ')}. Open its listing for the full details.`;
+    reply = `${bits.join(', and ')}. Tap the card for photos and the full details.`;
+    shown = [named.id];
+  } else if (/what can i|what do you have|show me|for sale|for hire|options/.test(text)) {
+    const pool = cars.filter((v) => v.status === 'listed' && (wantsHire || /hire/.test(text) ? v.forRent : v.forSale));
+    shown = pool.slice(0, 4).map((v) => v.id);
+    reply = shown.length ? `Here are a few worth a look — tap any of them for photos and the full listing.` : `Nothing listed that way right now — ${reach}.`;
   } else if (/hour|open|close/.test(text)) {
     reply = d.hours ? `${d.name} is open ${d.hours}.` : `I don't have opening hours for ${d.name} — ${reach}.`;
   } else if (/where|address|locat|find you/.test(text)) {
@@ -630,7 +650,7 @@ export async function askAssistant({ slug, message }) {
   } else {
     reply = `In demo mode I only know the basics. The live assistant would answer this from ${d.name}'s listings — ${reach}.`;
   }
-  return { reply, sig: 'demo', feedbackDraft };
+  return { reply, sig: 'demo', feedbackDraft, offer, cars: shown };
 }
 
 export async function sendFeedback({ slug, category, body, contact }) {

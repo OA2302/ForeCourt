@@ -1,7 +1,10 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { askAssistant, sendFeedback, LIVE } from '../backend';
-import { IChat, IClose, ISend, ICheck } from '../components/Icons';
+import { IChat, IClose, ISend, ICheck, ICar } from '../components/Icons';
 import { Spinner } from '../components/Ui';
+import { moneyIn, daysBetween } from '../lib/format';
+import { imagesFor } from '../lib/offer';
+import { contactLinks } from '../lib/social';
 
 const CATEGORIES = [
   { id: 'praise', label: 'Praise' },
@@ -11,6 +14,9 @@ const CATEGORIES = [
 ];
 
 const storeKey = (slug) => `forecourt.assistant.${slug}`;
+// Set when a card in the chat opens a listing or a checkout, so the chat is
+// open again when the visitor comes back rather than folded to its button.
+const reopenKey = (slug) => `forecourt.assistant.reopen.${slug}`;
 const TTL_MS = 24 * 60 * 60 * 1000;
 const load = (slug) => {
   try {
@@ -24,6 +30,117 @@ const keep = (slug, msgs) => {
   catch { /* private mode */ }
 };
 
+// Models like typographic hyphens and thin spaces ("2026‑10‑23", "9.9 %");
+// plain ones read the same and let the contact details below be found.
+const plain = (s) => String(s ?? '').replace(/[‐‑]/g, '-').replace(/[  ]/g, ' ');
+
+const mapsHref = (address) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A number matches however it's spaced or punctuated: "+1 305 555 0142",
+// "+1-305-555-0142" and "(305) 555-0142" are all the same phone.
+const digitsPattern = (value) => {
+  const digits = String(value).replace(/\D/g, '');
+  return digits.length >= 7 ? `\\+?${digits.split('').join('[\\s().-]*')}` : null;
+};
+
+/**
+ * The dealership's own contact details, as things a reply can link: email,
+ * phone and WhatsApp open the app that handles them, a social handle opens
+ * the profile, and the address opens a map. Only the dealership's real
+ * details are ever linked — nothing else the model writes becomes a link.
+ */
+function linkTargets(d) {
+  const targets = contactLinks(d).map((c) => ({
+    re: (['phone', 'socialWhatsapp'].includes(c.key) && digitsPattern(c.display)) || escape(c.display),
+    href: c.href,
+    external: c.external,
+  }));
+  const address = String(d.address || '').trim();
+  if (address) {
+    targets.push({ re: escape(address), href: mapsHref(address), external: true });
+    // A reply that shortens it to the street still gets the map.
+    const street = address.split(',')[0].trim();
+    if (street.length >= 8 && street !== address) targets.push({ re: escape(street), href: mapsHref(address), external: true });
+  }
+  return targets.map((t) => ({ ...t, re: new RegExp(t.re, 'i') }));
+}
+
+function Linked({ text, targets }) {
+  const out = [];
+  let rest = plain(text);
+  while (rest) {
+    let best = null;
+    for (const t of targets) {
+      const m = t.re.exec(rest);
+      if (m && (!best || m.index < best.m.index || (m.index === best.m.index && m[0].length > best.m[0].length))) best = { m, t };
+    }
+    if (!best) { out.push(rest); break; }
+    if (best.m.index) out.push(rest.slice(0, best.m.index));
+    out.push(
+      <a key={out.length} className="asst-link" href={best.t.href}
+        {...(best.t.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+        {best.m[0]}
+      </a>,
+    );
+    rest = rest.slice(best.m.index + best.m[0].length);
+  }
+  return out;
+}
+
+/** Which side of a car a card shows: the only one it has, or the one being browsed. */
+const sideFor = (v, mode) => (v.forSale && !v.forRent ? 'sale' : v.forRent && !v.forSale ? 'rent' : mode);
+
+const dayOf = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+
+const ACTION_LABEL = {
+  rent: 'Hire', reserve: 'Reserve with a deposit', full: 'Buy outright', finance: 'Apply for finance', test_drive: 'Book a test drive',
+};
+
+function CarCards({ ids, byId, mode, money, onOpen }) {
+  const cars = ids.map((id) => byId.get(id)).filter(Boolean);
+  if (!cars.length) return null;
+  return (
+    <div className="asst-cars">
+      {cars.map((v) => {
+        const side = sideFor(v, mode);
+        const img = imagesFor(v, side)[0];
+        return (
+          <button key={v.id} type="button" className="asst-car" onClick={() => onOpen(v)}>
+            <span className="asst-car-img">{img ? <img src={img} alt="" loading="lazy" /> : <ICar />}</span>
+            <span className="asst-car-name">{v.year} {v.name}</span>
+            <span className="asst-car-price">
+              {side === 'rent' ? (v.dailyRate ? `${money(v.dailyRate)}/day` : '') : (v.price ? money(v.price) : '')}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function OfferCard({ offer, byId, money, onGo }) {
+  const v = byId.get(offer.vehicleId);
+  if (!v) return null;
+  const rent = offer.action === 'rent';
+  const img = imagesFor(v, rent ? 'rent' : 'sale')[0];
+  const days = rent && offer.from && offer.to ? daysBetween(offer.from, offer.to) : 0;
+  const detail = rent
+    ? (days ? `${dayOf(offer.from)} → ${dayOf(offer.to)} · ${days} day${days === 1 ? '' : 's'}` : 'Pick your dates at checkout')
+    : (v.price ? money(v.price) : '');
+  return (
+    <div className="asst-offer">
+      <div className="asst-offer-car">
+        <span className="asst-offer-img">{img ? <img src={img} alt="" /> : <ICar />}</span>
+        <span style={{ minWidth: 0 }}>
+          <span className="asst-offer-name">{v.year} {v.name}</span>
+          <span className="asst-offer-sub">{ACTION_LABEL[offer.action]}{detail ? ` · ${detail}` : ''}</span>
+        </span>
+      </div>
+      <button type="button" className="btn btn-primary btn-sm" onClick={onGo}>Continue to checkout</button>
+    </div>
+  );
+}
+
 /**
  * A dealership's own assistant, bottom-right on its storefront (Scale plan).
  *
@@ -33,19 +150,28 @@ const keep = (slug, msgs) => {
  * and are sent back exactly as received, so the server can tell its own
  * words from anything edited in between. Messages marked `local` (the
  * greeting, errors, "sent") are shown but never sent as history.
+ *
+ * A reply can carry photo cards and a checkout card. Both stay on the message
+ * they came with — answering "ok" to an offer doesn't take the button away —
+ * and both draw from the listings already on the page, so a car in the chat
+ * is the same car, photos and all, as the one on the grid.
  */
-export default function Assistant({ dealership, signedIn, onOffer }) {
+export default function Assistant({ dealership, signedIn, vehicles = [], mode = 'sale', onOffer, onOpenCar }) {
   const slug = dealership.slug;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => { try { return Boolean(sessionStorage.getItem(reopenKey(slug))); } catch { return false; } });
   const [msgs, setMsgs] = useState(() => load(slug));
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState(null);   // { category, text, contact }
   const [sendingFeedback, setSendingFeedback] = useState(false);
-  const [offer, setOffer] = useState(null);         // { vehicleId, action, from, to }
   const input = useRef(null);
   const end = useRef(null);
 
+  const money = useMemo(() => moneyIn(dealership.currency), [dealership.currency]);
+  const byId = useMemo(() => new Map(vehicles.map((v) => [v.id, v])), [vehicles]);
+  const targets = useMemo(() => linkTargets(dealership), [dealership]);
+
+  useEffect(() => { try { sessionStorage.removeItem(reopenKey(slug)); } catch { /* private mode */ } }, [slug]);
   useEffect(() => { keep(slug, msgs); }, [slug, msgs]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [msgs, feedback, open, sending]);
 
@@ -67,28 +193,35 @@ export default function Assistant({ dealership, signedIn, onOffer }) {
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
   }, [open]);
 
+  // Leaving the chat for a listing or a checkout — come back to it open.
+  const leaveFor = (go) => {
+    try { sessionStorage.setItem(reopenKey(slug), '1'); } catch { /* private mode */ }
+    go();
+  };
+
   const send = useCallback(async (text) => {
     const message = String(text ?? draft).trim();
     if (!message || sending) return;
     setDraft('');
-    setOffer(null);
     const history = msgs.filter((m) => !m.local).slice(-10).map(({ role, text: t, sig }) => ({ role, text: t, sig }));
     setMsgs((m) => [...m, { role: 'user', text: message }]);
     setSending(true);
     try {
       const res = await askAssistant({ slug, message, history });
-      setMsgs((m) => [...m, { role: 'model', text: res.reply, sig: res.sig }]);
+      setMsgs((m) => [...m, {
+        role: 'model', text: res.reply, sig: res.sig,
+        offer: res.offer || null, cars: Array.isArray(res.cars) ? res.cars : [],
+      }]);
       if (res.feedbackDraft) setFeedback({ ...res.feedbackDraft, contact: '' });
-      if (res.offer) setOffer(res.offer);
     } catch (err) {
       setMsgs((m) => [...m, { role: 'model', text: err.message, local: true, error: true }]);
     }
     setSending(false);
   }, [draft, sending, msgs, slug]);
 
-  // "New conversation" starts a clean slate — an unsent feedback draft or
-  // offer from the conversation being cleared would be an orphan without it.
-  const resetConversation = () => { setMsgs([]); setFeedback(null); setOffer(null); setDraft(''); };
+  // "New conversation" starts a clean slate — an unsent feedback draft from
+  // the conversation being cleared would be an orphan without it.
+  const resetConversation = () => { setMsgs([]); setFeedback(null); setDraft(''); };
 
   const submitFeedback = async () => {
     const body = feedback.text.trim();
@@ -106,9 +239,10 @@ export default function Assistant({ dealership, signedIn, onOffer }) {
 
   const starters = [
     dealership.modes?.rent && 'What can I hire this weekend?',
+    dealership.modes?.sale && 'Show me what you have for sale',
     dealership.financeEnabled && 'Do you do finance?',
     signedIn ? 'Where is my order?' : 'Where are you based?',
-  ].filter(Boolean);
+  ].filter(Boolean).slice(0, 3);
 
   if (!open) {
     return (
@@ -136,7 +270,7 @@ export default function Assistant({ dealership, signedIn, onOffer }) {
       <div className="asst-body">
         {/* Written here, not by the model — opening the chat costs nothing. */}
         <div className="asst-msg model">
-          Hi — I'm {dealership.name}'s assistant. Ask about any car here, prices{dealership.modes?.rent ? ', hire rates' : ''}
+          Hi — I'm {dealership.name}'s assistant. Ask about any car here, prices{dealership.modes?.rent ? ', hire dates' : ''}
           {signedIn ? ', or an order you have with us' : ''}.
         </div>
 
@@ -149,8 +283,19 @@ export default function Assistant({ dealership, signedIn, onOffer }) {
         )}
 
         {msgs.map((m, i) => (
-          <div key={i} className={`asst-msg ${m.role}${m.error ? ' error' : ''}${m.sent ? ' sent' : ''}`}>
-            {m.sent && <ICheck width={13} height={13} />}{m.text}
+          <div key={i} className={`asst-turn ${m.role}`}>
+            <div className={`asst-msg ${m.role}${m.error ? ' error' : ''}${m.sent ? ' sent' : ''}`}>
+              {m.sent && <ICheck width={13} height={13} />}
+              {m.role === 'model' && !m.local ? <Linked text={m.text} targets={targets} /> : m.text}
+            </div>
+            {m.cars?.length > 0 && (
+              <CarCards ids={m.cars} byId={byId} mode={mode} money={money}
+                onOpen={(v) => leaveFor(() => onOpenCar?.(v))} />
+            )}
+            {m.offer && (
+              <OfferCard offer={m.offer} byId={byId} money={money}
+                onGo={() => leaveFor(() => onOffer?.(m.offer))} />
+            )}
           </div>
         ))}
 
@@ -177,16 +322,6 @@ export default function Assistant({ dealership, signedIn, onOffer }) {
                 {sendingFeedback ? <Spinner size={13} /> : 'Send'}
               </button>
             </div>
-          </div>
-        )}
-
-        {offer && (
-          <div className="asst-offer">
-            <div className="asst-offer-h">Ready to continue?</div>
-            <button type="button" className="btn btn-primary btn-sm grow"
-              onClick={() => { onOffer?.(offer); setOffer(null); }}>
-              Continue to checkout
-            </button>
           </div>
         )}
         <div ref={end} />

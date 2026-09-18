@@ -101,7 +101,10 @@ export default function Storefront({ slug, session, onSession }) {
       listVehicles(dealership.id),
       dealershipAvailability(dealership.id),
     ]);
-    setVehicles(rows);
+    // Same plan cap as the first load — without it, finishing any checkout
+    // brought back every listing the plan was hiding.
+    const ids = visibleIds(rows, dealership);
+    setVehicles(rows.filter((v) => ids.has(v.id)));
     setHeld(availability || {});
   }, [dealership]);
 
@@ -159,9 +162,17 @@ export default function Storefront({ slug, session, onSession }) {
   const onAssistantOffer = useCallback((offer) => {
     const vehicle = vehicles.find((v) => v.id === offer.vehicleId);
     if (!vehicle) { toast("That car isn't available anymore — have a look at the listings.", 'error'); return; }
-    if (offer.action === 'rent') setMode('rent');
+    setMode(offer.action === 'rent' ? 'rent' : 'sale');
     act(vehicle, offer.action, offer.action === 'rent' ? { from: offer.from || '', to: offer.to || '' } : undefined);
   }, [vehicles, act]);
+
+  // A photo card in the chat opens the full listing — on the side of the car
+  // that exists, when it's only for sale or only for hire.
+  const onAssistantCar = useCallback((vehicle) => {
+    if (vehicle.forSale && !vehicle.forRent) setMode('sale');
+    else if (vehicle.forRent && !vehicle.forSale) setMode('rent');
+    setDetail(vehicle);
+  }, []);
 
   const toggleFav = useCallback((id) => {
     if (!signedIn) { setAuthOpen(true); return; }
@@ -537,7 +548,8 @@ export default function Storefront({ slug, session, onSession }) {
 
       {/* Out of the way while a drawer or modal owns the screen. */}
       {assistantOn && planFor(dealership).assistant && !detail && !checkout && !authOpen && (
-        <Assistant dealership={dealership} signedIn={signedIn} onOffer={onAssistantOffer} />
+        <Assistant dealership={dealership} signedIn={signedIn} vehicles={vehicles} mode={mode}
+          onOffer={onAssistantOffer} onOpenCar={onAssistantCar} />
       )}
 
       {checkout && (
