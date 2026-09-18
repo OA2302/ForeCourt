@@ -12,6 +12,7 @@ import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
 import { visibleIds } from '../lib/plans';
 import { rememberDealer } from '../lib/lastDealer';
+import { socialLinks } from '../lib/social';
 import CustomerAuth from '../customer/CustomerAuth';
 import VehicleCard from './VehicleCard';
 import VehicleDetail from './VehicleDetail';
@@ -44,6 +45,10 @@ export default function Storefront({ slug, session, onSession }) {
   const [showFavsOnly, setShowFavsOnly] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [myBooked, setMyBooked] = useState(() => new Set());
+  // What a signed-out shopper was trying to do when we asked them to sign in,
+  // so it opens by itself once they have — rather than dropping them back on
+  // the grid to find the car and press the button a second time.
+  const [pendingAct, setPendingAct] = useState(null);
 
   const [detail, setDetail] = useState(null);
   const [checkout, setCheckout] = useState(null);
@@ -117,6 +122,24 @@ export default function Storefront({ slug, session, onSession }) {
       .catch(() => { /* a nicety, never a blocker */ });
     return () => { cancelled = true; };
   }, [signedIn]);
+
+  /**
+   * Every way into a checkout comes through here. Ordering, booking and
+   * enquiring all need an account, so a signed-out shopper is asked first —
+   * before they have typed anything — the same way saving a car already works.
+   */
+  const act = useCallback((vehicle, action) => {
+    if (!signedIn) { setPendingAct({ vehicle, action }); setAuthOpen(true); return; }
+    setCheckout({ vehicle, action });
+  }, [signedIn]);
+
+  // Sign-in finishing only *starts* a session refresh up in App — it lands a
+  // render later. Opening the checkout the moment the sheet closes would mount
+  // it with the old signed-out session: empty email, and a second sign-in
+  // prompt at the end. So this waits for the session to actually be there.
+  useEffect(() => {
+    if (signedIn && pendingAct) { setCheckout(pendingAct); setPendingAct(null); }
+  }, [signedIn, pendingAct]);
 
   const toggleFav = useCallback((id) => {
     if (!signedIn) { setAuthOpen(true); return; }
@@ -200,6 +223,7 @@ export default function Storefront({ slug, session, onSession }) {
   // same browser gets a checkout prefilled with their own email, and an order
   // in their own dashboard.
   const isOwner = Boolean(session?.dealershipId) && session.dealershipId === dealership.id;
+  const socials = socialLinks(dealership);
 
   return (
     <div className="store">
@@ -347,7 +371,7 @@ export default function Storefront({ slug, session, onSession }) {
                 isFav={favs.has(v.id)}
                 onFav={toggleFav}
                 onOpen={setDetail}
-                onAct={(v, action) => setCheckout({ vehicle: v, action })}
+                onAct={act}
               />
             ))}
           </div>
@@ -400,6 +424,17 @@ export default function Storefront({ slug, session, onSession }) {
               {dealership.phone && <a href={`tel:${dealership.phone.replace(/\s+/g, '')}`}>{dealership.phone}</a>}
             </div>
             {dealership.hours && <div style={{ marginTop: 4 }}>{dealership.hours}</div>}
+            {/* Only the ones they filled in — no row at all when there are none. */}
+            {socials.length > 0 && (
+              <div className="store-social">
+                {socials.map(({ key, label, href, Icon }) => (
+                  <a key={key} href={href} target="_blank" rel="noopener noreferrer"
+                    className="store-social-a" aria-label={`${dealership.name} on ${label}`} title={label}>
+                    <Icon width={16} height={16} />
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
             <div style={{ display: 'flex', gap: 14, fontSize: 12 }}>
@@ -420,16 +455,18 @@ export default function Storefront({ slug, session, onSession }) {
           mode={mode}
           isFav={favs.has(detail.id)}
           onFav={toggleFav}
-          onAct={(v, action) => { setDetail(null); setCheckout({ vehicle: v, action }); }}
+          onAct={(v, action) => { setDetail(null); act(v, action); }}
           onClose={() => setDetail(null)}
         />
       )}
 
       {authOpen && (
         <Modal
-          title="Your account"
-          subtitle={`Sign in, or create an account, to order or book from ${dealership.name}.`}
-          onClose={() => setAuthOpen(false)}
+          title={pendingAct ? 'Sign in to carry on' : 'Your account'}
+          subtitle={pendingAct
+            ? `You need an account to ${pendingAct.action === 'rent' ? 'book' : pendingAct.action === 'enquiry' ? 'ask about' : 'go ahead with'} the ${pendingAct.vehicle.name} — it keeps your order and lets ${dealership.name} reach you.`
+            : `Sign in, or create an account, to order or book from ${dealership.name}.`}
+          onClose={() => { setAuthOpen(false); setPendingAct(null); }}
         >
           <CustomerAuth
             dealership={dealership}

@@ -6,6 +6,7 @@ import { slugify, tint, inkOn } from '../lib/format';
 import { CURRENCIES, symbolFor } from '../lib/money';
 import { prepareLogo, isImageLogo } from '../lib/image';
 import { planFor } from '../lib/plans';
+import { SOCIAL_FIELDS } from '../lib/social';
 import { Link } from '../lib/router';
 import Mark from '../components/Mark';
 
@@ -363,6 +364,31 @@ export default function StoreSettings({ dealership, reload }) {
               <input className="input" value={form.address || ''} disabled={saving}
                 onChange={(e) => set('address', e.target.value)} placeholder="212 Northgate, Leeds LS2 8QT" />
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Social ──────────────────────────────────────────── */}
+      <div className="sec">
+        <div className="sec-hd">
+          <div>
+            <div className="sec-h">Social</div>
+            <div className="sec-s">Shown as icons in your storefront footer. Leave any blank and its icon doesn't appear.</div>
+          </div>
+        </div>
+        <div className="sec-bd">
+          <div className="fgrid">
+            {SOCIAL_FIELDS.map(({ key, label, Icon, phone }) => (
+              <div className="field" key={key}>
+                <label className="label" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <Icon width={14} height={14} />{label}
+                </label>
+                <input className="input" value={form[key] || ''} disabled={saving}
+                  onChange={(e) => set(key, e.target.value)}
+                  inputMode={phone ? 'tel' : undefined}
+                  placeholder={phone ? '+1 305 555 0142' : '@yourdealership or a full link'} />
+              </div>
+            ))}
           </div>
         </div>
       </div>

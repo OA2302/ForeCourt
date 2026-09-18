@@ -93,7 +93,14 @@ alter table public.dealerships
   add column if not exists rental_late_fee    numeric,
   -- The dealer's own words on the confirmation screen, under a headline the
   -- app picks from what actually happened (bought / reserved / hired / asked).
-  add column if not exists success_message    text default '';
+  add column if not exists success_message    text default '',
+  -- Where else to find them. Each is a handle or a full link (WhatsApp takes
+  -- a phone number); a blank one simply has no icon in the footer.
+  add column if not exists social_instagram   text default '',
+  add column if not exists social_facebook    text default '',
+  add column if not exists social_tiktok      text default '',
+  add column if not exists social_x           text default '',
+  add column if not exists social_whatsapp    text default '';
 
 -- Who may operate which dealership. Platform staff hold a row with a null
 -- dealership_id — they are not tied to one tenant, they oversee all of them.

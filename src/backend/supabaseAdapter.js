@@ -59,6 +59,9 @@ const toDealership = (r) => r && ({
   rentalCancelHours: r.rental_cancel_hours ?? 24,
   rentalLateFee: r.rental_late_fee ?? null,
   successMessage: r.success_message || '',
+
+  socialInstagram: r.social_instagram || '', socialFacebook: r.social_facebook || '',
+  socialTiktok: r.social_tiktok || '', socialX: r.social_x || '', socialWhatsapp: r.social_whatsapp || '',
 });
 
 const fromDealership = (d) => ({
@@ -79,6 +82,8 @@ const fromDealership = (d) => ({
   rental_excess: d.rentalExcess, rental_fuel_policy: d.rentalFuelPolicy,
   rental_cancel_hours: d.rentalCancelHours, rental_late_fee: d.rentalLateFee,
   success_message: d.successMessage,
+  social_instagram: d.socialInstagram, social_facebook: d.socialFacebook,
+  social_tiktok: d.socialTiktok, social_x: d.socialX, social_whatsapp: d.socialWhatsapp,
   ...(d.modes ? { sells: d.modes.sale, rents: d.modes.rent } : {}),
 });
 
@@ -211,6 +216,8 @@ export async function updateDealership(id, patch) {
       rentalExcess: 'rental_excess', rentalFuelPolicy: 'rental_fuel_policy',
       rentalCancelHours: 'rental_cancel_hours', rentalLateFee: 'rental_late_fee',
       successMessage: 'success_message',
+      socialInstagram: 'social_instagram', socialFacebook: 'social_facebook',
+      socialTiktok: 'social_tiktok', socialX: 'social_x', socialWhatsapp: 'social_whatsapp',
     }),
     ...(patch.modes ? { sells: patch.modes.sale, rents: patch.modes.rent } : {}),
   };

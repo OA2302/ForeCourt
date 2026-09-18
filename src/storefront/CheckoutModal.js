@@ -124,12 +124,18 @@ export default function CheckoutModal({
     : null;
 
   const takesPayment = intent === 'deposit' || intent === 'full';
+
+  // `intent` also reads 'enquiry' for test drives, finance applications and
+  // hire-date requests — each of which already says what the customer wants.
+  // Only a bare enquiry is just a question, and a blank one tells a dealer nothing.
+  const plainEnquiry = !rent && !testDrive && !finance && intent === 'enquiry';
   const dueNow = intent === 'full' ? (rent ? quote.dueNow : total) : intent === 'deposit' ? deposit : 0;
 
   const validate = () => {
     const e = {};
     if (!name.trim()) e.name = 'Tell us who to contact';
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) e.email = 'A valid email, please';
+    if (plainEnquiry && note.trim().length < 10) e.note = 'Tell them what you’d like to know';
     if (rent) {
       if (!from) e.dates = 'Pick a pick-up day on the calendar';
       else if (!to) e.dates = 'Pick the day you bring it back';
@@ -144,9 +150,9 @@ export default function CheckoutModal({
   };
 
   /**
-   * Orders belong to an account, so an unrecognised shopper is identified
-   * first — after the form, not before it, so nobody is asked to sign in
-   * before they have seen what it costs.
+   * The storefront asks a shopper to sign in before this form ever opens, so
+   * the identify step below is a safety net now — for a session that expired
+   * while they were filling it in — rather than the normal way through.
    */
   const submit = () => {
     if (!validate()) return;
@@ -340,6 +346,32 @@ export default function CheckoutModal({
   }
 
   // ── Form ────────────────────────────────────────────────
+  const noteField = (
+    <Field
+      label={plainEnquiry ? 'Your question' : 'Anything we should know?'}
+      error={errors.note}
+      hint={plainEnquiry
+        ? `What would you like ${dealership.name} to tell you about this one?`
+        : rent
+          ? 'A child seat, an early pick-up, anything else — optional.'
+          : testDrive
+            ? 'Which model or trim you want to try, or a better time to reach you — optional.'
+            : 'A preferred collection date, or a question before you commit — optional.'}
+    >
+      <textarea className={`input${errors.note ? ' bad' : ''}`} value={note}
+        onChange={(e) => setNote(e.target.value)} disabled={saving}
+        style={{ minHeight: plainEnquiry ? 96 : 60 }}
+        placeholder={plainEnquiry
+          ? 'Is the service history complete? Would you take a part exchange?…'
+          : rent
+            ? "I'll need a child seat for a 4-year-old…"
+            : testDrive
+              ? "Would the automatic be available to try as well…"
+              : 'Is the service history complete…'}
+      />
+    </Field>
+  );
+
   const payLabel = !signedIn
     ? 'Continue'
     : testDrive
@@ -391,7 +423,7 @@ export default function CheckoutModal({
         <Field
           label="Email"
           error={errors.email}
-          hint={signedIn ? 'Signed in — this order will be saved to your account.' : 'You will sign in or create an account on the next step.'}
+          hint={signedIn ? 'Signed in — this order will be saved to your account.' : undefined}
         >
           <input className={`input${errors.email ? ' bad' : ''}`} type="email" value={email}
             onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
@@ -402,6 +434,9 @@ export default function CheckoutModal({
           <input className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
             placeholder="+234 801 234 5678" disabled={saving} />
         </Field>
+
+        {/* On a plain enquiry the question *is* the form, so it comes first. */}
+        {plainEnquiry && noteField}
 
         {testDrive && (
           <Field
@@ -582,23 +617,7 @@ export default function CheckoutModal({
           </div>
         )}
 
-        <Field
-          label="Anything we should know?"
-          hint={rent
-            ? 'A child seat, an early pick-up, anything else — optional.'
-            : testDrive
-              ? 'Which model or trim you want to try, or a better time to reach you — optional.'
-              : 'A preferred collection date, or a question before you commit — optional.'}
-        >
-          <textarea className="input" value={note} onChange={(e) => setNote(e.target.value)} disabled={saving}
-            style={{ minHeight: 60 }}
-            placeholder={rent
-              ? "I'll need a child seat for a 4-year-old…"
-              : testDrive
-                ? "Would the automatic be available to try as well…"
-                : 'Is the service history complete…'}
-          />
-        </Field>
+        {!plainEnquiry && noteField}
       </div>
     </Modal>
   );

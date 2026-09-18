@@ -552,3 +552,11 @@
 
 .store-foot-contact{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
 .store-foot-contact a{color:var(--accent);font-weight:550}
+
+.store-social{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.store-social-a{
+  width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+  color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent-line);
+  transition:background .15s,color .15s,transform .15s;
+}
+.store-social-a:hover{background:var(--accent);color:var(--accent-ink);transform:translateY(-1px)}
