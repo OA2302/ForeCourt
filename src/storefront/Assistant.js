@@ -162,7 +162,7 @@ export default function Assistant({ dealership, signedIn }) {
       <form className="asst-in" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input ref={input} className="input" value={draft} onChange={(e) => setDraft(e.target.value)}
           placeholder="Ask about a car…" maxLength={800} disabled={sending} aria-label="Your message" />
-        <button type="submit" className="asst-send" disabled={sending || !draft.trim()} aria-label="Send">
+        <button type="submit" className="asst-send" disabled={sending || !draft.trim()} aria-label="Send message">
           <ISend width={17} height={17} />
         </button>
       </form>

@@ -12,7 +12,7 @@ import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
 import { visibleIds, planFor } from '../lib/plans';
 import { rememberDealer } from '../lib/lastDealer';
-import { socialLinks } from '../lib/social';
+import { contactLinks } from '../lib/social';
 import CustomerAuth from '../customer/CustomerAuth';
 import VehicleCard from './VehicleCard';
 import VehicleDetail from './VehicleDetail';
@@ -233,7 +233,7 @@ export default function Storefront({ slug, session, onSession }) {
   // same browser gets a checkout prefilled with their own email, and an order
   // in their own dashboard.
   const isOwner = Boolean(session?.dealershipId) && session.dealershipId === dealership.id;
-  const socials = socialLinks(dealership);
+  const contacts = contactLinks(dealership);
 
   return (
     <div className="store">
@@ -424,34 +424,39 @@ export default function Storefront({ slug, session, onSession }) {
 
       {/* ── Footer ──────────────────────────────────────────── */}
       <footer className="store-foot">
-        <div className="wrap store-foot-in">
-          <div>
-            <div style={{ fontWeight: 650, color: 'var(--ink)' }}>{dealership.name}</div>
-            <div style={{ marginTop: 4 }}>{dealership.address || dealership.city}</div>
-            <div className="store-foot-contact">
-              {dealership.email && <a href={`mailto:${dealership.email}`}>Email us</a>}
-              {dealership.email && dealership.phone && <span aria-hidden="true">·</span>}
-              {dealership.phone && <a href={`tel:${dealership.phone.replace(/\s+/g, '')}`}>{dealership.phone}</a>}
+        <div className="wrap">
+          <div className="store-foot-top">
+            <div className="store-foot-id">
+              <div className="store-foot-name">{dealership.name}</div>
+              <div>{dealership.address || dealership.city}</div>
+              {dealership.hours && <div>{dealership.hours}</div>}
             </div>
-            {dealership.hours && <div style={{ marginTop: 4 }}>{dealership.hours}</div>}
-            {/* Only the ones they filled in — no row at all when there are none. */}
-            {socials.length > 0 && (
-              <div className="store-social">
-                {socials.map(({ key, label, href, Icon }) => (
-                  <a key={key} href={href} target="_blank" rel="noopener noreferrer"
-                    className="store-social-a" aria-label={`${dealership.name} on ${label}`} title={label}>
-                    <Icon width={16} height={16} />
+
+            {/* Every way to reach them, each with its own name on it — and
+                only the ones they actually filled in. */}
+            {contacts.length > 0 && (
+              <div className="store-contacts">
+                {contacts.map(({ key, label, href, display, Icon, external }) => (
+                  <a key={key} href={href} className="store-contact" title={`${label}: ${display}`}
+                    {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+                    <span className="store-contact-ic"><Icon width={16} height={16} /></span>
+                    <span className="store-contact-t">
+                      <span className="store-contact-k">{label}</span>
+                      <strong>{display}</strong>
+                    </span>
                   </a>
                 ))}
               </div>
             )}
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
-            <div style={{ display: 'flex', gap: 14, fontSize: 12 }}>
+
+          <div className="store-foot-bar">
+            <span>© {new Date().getFullYear()} {dealership.name}</span>
+            <nav className="store-foot-legal" aria-label="Legal">
               <Link to="/terms" className="link-quiet">Terms</Link>
               <Link to="/privacy" className="link-quiet">Privacy</Link>
-            </div>
-            <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
+              <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
+            </nav>
           </div>
         </div>
       </footer>

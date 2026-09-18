@@ -163,11 +163,14 @@ export default function StoreSettings({ dealership, reload }) {
               <label className="label">Contact email</label>
               <input className="input" type="email" value={form.email || ''}
                 onChange={(e) => set('email', e.target.value)} disabled={saving} />
+              <span className="hint">In your footer with an email icon — and where new-order alerts go.</span>
             </div>
 
             <div className="field">
-              <label className="label">Phone</label>
-              <input className="input" value={form.phone || ''} onChange={(e) => set('phone', e.target.value)} disabled={saving} />
+              <label className="label">Phone for calls</label>
+              <input className="input" type="tel" value={form.phone || ''} onChange={(e) => set('phone', e.target.value)}
+                disabled={saving} placeholder="+1 305 555 0142" />
+              <span className="hint">In your footer with a call icon. WhatsApp has its own number, under Social.</span>
             </div>
           </div>
         </div>
@@ -373,7 +376,10 @@ export default function StoreSettings({ dealership, reload }) {
         <div className="sec-hd">
           <div>
             <div className="sec-h">Social</div>
-            <div className="sec-s">Shown as icons in your storefront footer. Leave any blank and its icon doesn't appear.</div>
+            <div className="sec-s">
+              Shown in your storefront footer with the handle beside each icon, so customers can see which account
+              it is before they tap. Leave any blank and it doesn't appear at all.
+            </div>
           </div>
         </div>
         <div className="sec-bd">
@@ -381,7 +387,7 @@ export default function StoreSettings({ dealership, reload }) {
             {SOCIAL_FIELDS.map(({ key, label, Icon, phone }) => (
               <div className="field" key={key}>
                 <label className="label" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <Icon width={14} height={14} />{label}
+                  <Icon width={14} height={14} />{phone ? `${label} number` : label}
                 </label>
                 <input className="input" value={form[key] || ''} disabled={saving}
                   onChange={(e) => set(key, e.target.value)}

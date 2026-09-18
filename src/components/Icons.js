@@ -34,6 +34,8 @@ export const ISort    = (p) => <svg {...s} {...p}><path d="M7 4v16m0 0-3.5-3.5M7
 export const IVideo    = (p) => <svg {...s} {...p}><rect x="2" y="6" width="14" height="12" rx="2" /><path d="m22 8-6 4 6 4z" /></svg>;
 export const IChat    = (p) => <svg {...s} {...p}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12z" /></svg>;
 export const ISend    = (p) => <svg {...s} {...p}><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" /></svg>;
+export const IMail    = (p) => <svg {...s} {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>;
+export const IPhone   = (p) => <svg {...s} {...p}><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" /></svg>;
 
 // Brand marks are solid shapes, not line art — same override IHeart uses to
 // fill, so they sit at the same optical weight as each other in the footer.
