@@ -385,8 +385,8 @@ Optional secrets, all with sensible defaults:
 | Secret | Default | What it is |
 |---|---|---|
 | `GROQ_MODEL` | `llama-3.3-70b-versatile` | The model. A secret rather than code, so a retired model is a one-line fix. If the one set doesn't exist, the function picks one Groq lists and logs which, so it can be pinned. |
-| `ASSISTANT_VISITOR_HOUR` | 15 | Messages one visitor can send per hour |
-| `ASSISTANT_VISITOR_DAY` | 40 | …and per day |
+| `ASSISTANT_VISITOR_HOUR` | 30 | Messages one visitor can send one storefront per hour. The storefront's own staff and platform admins aren't held to this |
+| `ASSISTANT_VISITOR_DAY` | 100 | …and per day |
 | `ASSISTANT_DEALER_DAY` | 400 | Messages one storefront can take per day, across all its visitors |
 | `ASSISTANT_PLATFORM_DAY` | 5000 | The ceiling for the whole platform per day — your worst-case bill |
 
