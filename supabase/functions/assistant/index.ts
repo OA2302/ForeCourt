@@ -2,14 +2,18 @@
  * Forecourt storefront assistant — Scale plan only.
  *
  * Deploy:   supabase functions deploy assistant --no-verify-jwt
- * Secrets:  supabase secrets set GEMINI_API_KEY=…
- * Optional: GEMINI_MODEL, ASSISTANT_VISITOR_HOUR, ASSISTANT_VISITOR_DAY,
+ * Secrets:  supabase secrets set GROQ_API_KEY=…
+ * Optional: GROQ_MODEL, ASSISTANT_VISITOR_HOUR, ASSISTANT_VISITOR_DAY,
  *           ASSISTANT_DEALER_DAY, ASSISTANT_PLATFORM_DAY
  * Then switch it on in the platform console — it ships switched off.
  *
  * Two things arrive here:
  *   { action: "ask", slug, message, history }             → a reply
  *   { action: "feedback", slug, category, body, contact } → saved for the dealer
+ *
+ * Runs on Groq (an OpenAI-compatible chat API hosting open models), chosen
+ * for a free tier that stays up. Swapping providers again later only means
+ * rewriting ask() below — everything else here is provider-agnostic.
  *
  * The platform pays for every message, so nothing here trusts the browser:
  *  - Scale is checked against the database, never against a hidden button.
@@ -37,11 +41,14 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
+// Secrets pasted into the dashboard easily pick up a stray space or quotes,
+// and a key with a quote on the end is simply a wrong key to Groq.
+const secret = (name: string) => (Deno.env.get(name) ?? '').trim().replace(/^['"]+|['"]+$/g, '');
 // Never a fallback value here: this file is in git. The key lives only in
-// Supabase secrets (supabase secrets set GEMINI_API_KEY=…).
-const GEMINI_KEY = Deno.env.get('GEMINI_API_KEY') ?? '';
+// Supabase secrets (supabase secrets set GROQ_API_KEY=…).
+const GROQ_KEY = secret('GROQ_API_KEY');
 // Configurable so a retired or renamed model is a secret change, not a deploy.
-const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash-lite';
+const GROQ_MODEL = secret('GROQ_MODEL') || 'llama-3.3-70b-versatile';
 
 const cap = (name: string, fallback: number) => Number(Deno.env.get(name)) || fallback;
 const LIMITS = {
@@ -363,56 +370,80 @@ Use the exact # number shown before that car in <inventory>. Only offer reserve,
 10. Plain text, no markdown, under 120 words. Name vehicles by year and model. Quote prices exactly as written, in ${d.currency || 'USD'}.`;
 }
 
-// ── Gemini ───────────────────────────────────────────────────────────────────
+// ── Groq ─────────────────────────────────────────────────────────────────────
 type Turn = { role: 'user' | 'model'; text: string; sig?: string };
+type Message = { role: 'system' | 'user' | 'assistant'; content: string };
+
+const GROQ_URL = 'https://api.groq.com/openai/v1';
+// Tried in this order when the configured model turns out not to exist —
+// Groq retires models now and then, and a renamed model shouldn't take the
+// assistant down. Whichever gets used is logged, so it can be pinned.
+const FALLBACK_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+let model = GROQ_MODEL;
+
+/** A chat model this key can actually use, from Groq's own list. */
+async function availableModel() {
+  const res = await fetch(`${GROQ_URL}/models`, {
+    headers: { Authorization: `Bearer ${GROQ_KEY}` }, signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) return null;
+  const ids: string[] = ((await res.json())?.data || []).map((m: { id: string }) => m.id);
+  return FALLBACK_MODELS.find((id) => ids.includes(id))
+    ?? ids.find((id) => /llama|gpt-oss|qwen/i.test(id) && !/guard|whisper|tts|vision|prompt/i.test(id))
+    ?? null;
+}
 
 async function ask(system: string, context: string, turns: Turn[]) {
-  // Gemini wants turns to alternate. Dropping a forged reply can leave two
-  // visitor turns side by side, so neighbours with the same role are merged.
-  const contents: { role: string; parts: { text: string }[] }[] = [];
+  // Groq speaks the OpenAI chat format: rules and data ride in one system
+  // message, and our "model" turns are its "assistant" turns. Neighbours from
+  // the same side (left behind when a forged reply is dropped) are merged, and
+  // what follows the system message starts with the visitor.
+  const messages: Message[] = [{ role: 'system', content: `${system}\n\n${context}` }];
   for (const t of turns) {
-    const last = contents[contents.length - 1];
-    if (last && last.role === t.role) last.parts[0].text += `\n\n${t.text}`;
-    else contents.push({ role: t.role, parts: [{ text: t.text }] });
+    const role = t.role === 'model' ? 'assistant' : 'user';
+    const last = messages[messages.length - 1];
+    if (last.role === role) last.content += `\n\n${t.text}`;
+    else messages.push({ role, content: t.text });
   }
-  while (contents.length && contents[0].role !== 'user') contents.shift();
+  while (messages.length > 1 && messages[1].role !== 'user') messages.splice(1, 1);
 
-  const body = JSON.stringify({
-    // The fixed part — rules, dealership, inventory — goes first and stays
-    // identical between messages, which is what Gemini's caching keys on.
-    systemInstruction: { parts: [{ text: `${system}\n\n${context}` }] },
-    contents,
-    generationConfig: { temperature: 0.2, maxOutputTokens: 600 },
-  });
-
-  // Google's own servers occasionally answer "busy, try again" (503, or a
-  // 500) — a real, common thing, not a misconfiguration. One short retry
-  // absorbs that without the visitor ever seeing it. A model that flatly
-  // doesn't exist (404), a bad key (401/403) or an exhausted quota (429)
-  // won't fix itself by waiting, so those fail straight away instead.
-  let lastStatus = 0;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 600));
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
-      {
-        method: 'POST',
-        // The key rides in a header, not the URL, so it stays out of request logs.
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-        body,
-        signal: AbortSignal.timeout(15000),
-      },
-    );
+  // "Busy, try again" (500/502/503) gets one short retry. A model Groq doesn't
+  // recognise gets swapped, once, for one it lists. A bad key (401) or a spent
+  // quota (429) won't fix itself by waiting, so those fail straight away —
+  // carrying Groq's own explanation, so the function's logs say exactly why.
+  let retried = false;
+  let swapped = false;
+  for (;;) {
+    const res = await fetch(`${GROQ_URL}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${GROQ_KEY}` },
+      body: JSON.stringify({ model, messages, temperature: 0.2, max_tokens: 600 }),
+      signal: AbortSignal.timeout(15000),
+    });
     if (res.ok) {
       const data = await res.json();
-      const text = (data?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || '').join('').trim();
+      const text = String(data?.choices?.[0]?.message?.content ?? '').trim();
       if (!text) throw new Error('upstream empty');
       return text;
     }
-    lastStatus = res.status;
-    if (res.status !== 500 && res.status !== 503) break;
+
+    const detail = clip(await res.text().catch(() => ''), 300);
+    if ([500, 502, 503].includes(res.status) && !retried) {
+      retried = true;
+      await new Promise((r) => setTimeout(r, 600));
+      continue;
+    }
+    if ((res.status === 404 || (res.status === 400 && /model/i.test(detail))) && !swapped) {
+      swapped = true;
+      const next = await availableModel();
+      if (next && next !== model) {
+        console.warn(`assistant: model "${model}" isn't available, using "${next}" — set GROQ_MODEL=${next} to pin it`);
+        model = next;
+        continue;
+      }
+    }
+    throw new Error(`upstream ${res.status} (model ${model}): ${detail}`);
   }
-  throw new Error(`upstream ${lastStatus}`);
 }
 
 const FEEDBACK_LINE = /\[\[FEEDBACK\|(praise|complaint|suggestion|other)\|([\s\S]{1,400}?)\]\]\s*$/i;
@@ -463,7 +494,7 @@ async function handleAsk(req: Request, d: Record<string, unknown>, body: Record<
     // Swallowed from the customer either way, but this line is the only
     // reason a real failure (bad key, wrong model, quota, region) shows up
     // in Supabase's Edge Function logs instead of vanishing without a trace.
-    console.error('assistant: gemini call failed', { dealershipId: d.id, error: (err as Error).message });
+    console.error('assistant: groq call failed', { dealershipId: d.id, error: (err as Error).message });
     const reach = [d.phone && `call ${d.phone}`, d.email && `email ${d.email}`].filter(Boolean).join(' or ');
     return json({ error: `I couldn't get an answer just now${reach ? ` — ${reach} and the team will help` : ''}.`, code: 'upstream' }, 502);
   }
@@ -532,7 +563,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? 'ask');
     if (!['ask', 'feedback'].includes(action)) return json({ error: 'Unknown action', code: 'bad_request' }, 400);
-    if (!GEMINI_KEY) return json({ error: "The assistant isn't switched on yet.", code: 'not_configured' }, 503);
+    if (!GROQ_KEY) return json({ error: "The assistant isn't switched on yet.", code: 'not_configured' }, 503);
 
     const d = await loadStore(String(body.slug ?? ''));
     if (!d) return json({ error: 'No such storefront', code: 'not_found' }, 404);

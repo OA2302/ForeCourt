@@ -223,9 +223,8 @@ function Privacy() {
         need to process a transaction, governed by their own privacy policies. Our database and hosting
         run on Supabase infrastructure, secured by row-level rules enforced by the database itself, not
         only by the app on top of it. Messages you send to a dealership's chat assistant are processed by
-        Google (Gemini) to produce the reply, along with that dealership's public listings and, if you are
-        signed in, your own orders with them. This currently runs on Google's free-tier terms, under which
-        Google may use this content to improve their own products — we will update this if that changes.
+        Groq, which runs the AI model that writes the reply, along with that dealership's public listings
+        and, if you are signed in, your own orders with them — under Groq's own terms and privacy policy.
         We do not share data with anyone else.
       </p>
 

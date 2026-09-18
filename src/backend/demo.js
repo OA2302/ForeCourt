@@ -48,7 +48,7 @@ function db() {
   if (!Array.isArray(cache.blocks)) cache.blocks = [];
   if (!Array.isArray(cache.feedback)) cache.feedback = [];
   // Demo is local and free, so the assistant is simply on — the kill switch
-  // exists for the real, per-message Gemini bill.
+  // exists for the real, per-message AI bill.
   if (!cache.settings) cache.settings = { assistantEnabled: true };
   return cache;
 }
@@ -584,7 +584,7 @@ export async function setPaymentsProvider() {
 }
 
 // ── Storefront assistant ───────────────────────────────────────────────────
-// No Gemini here, and no pretending there is: a scripted responder that knows
+// No AI here, and no pretending there is: a scripted responder that knows
 // the basics from the local data, labelled as such in the widget, so the
 // widget, the feedback card and the dashboard tab can all be tried offline.
 export async function assistantEnabled() { return db().settings.assistantEnabled !== false; }

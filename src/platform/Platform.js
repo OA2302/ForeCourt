@@ -413,7 +413,7 @@ export default function Platform({ session, onSignOut }) {
               <div>
                 <div className="sec-h">Storefront assistant</div>
                 <div className="sec-s">
-                  The chat assistant on Scale storefronts. Every message is a Gemini call Forecourt pays for,
+                  The chat assistant on Scale storefronts. Every message is a call to Groq on Forecourt&rsquo;s key,
                   so it has its own switch, capped per visitor, per dealership and platform-wide.
                 </div>
               </div>
@@ -436,7 +436,7 @@ export default function Platform({ session, onSignOut }) {
               </button>
               <p className="hint" style={{ marginTop: 10 }}>
                 Needs the <span className="mono">assistant</span> function deployed with a{' '}
-                <span className="mono">GEMINI_API_KEY</span> — until then the button shows but answers that it isn&rsquo;t set up.
+                <span className="mono">GROQ_API_KEY</span> — until then the button shows but answers that it isn&rsquo;t set up.
               </p>
             </div>
           </div>

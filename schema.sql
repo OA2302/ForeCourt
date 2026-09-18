@@ -1052,7 +1052,7 @@ as $$
 $$;
 
 -- ── Storefront assistant (Scale plan) ─────────────────────────────────────
--- Every message costs the platform a Gemini call, so each one is counted
+-- Every message costs the platform an AI call, so each one is counted
 -- before it is sent. Only counters live here — never what anyone said. A
 -- signed-out visitor is keyed by a hash of their IP, never the IP itself.
 create table if not exists public.assistant_usage (

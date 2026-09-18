@@ -67,7 +67,7 @@ export const paymentsMode        = (...a) => api.paymentsMode(...a);
 export const setPaymentsProvider = (...a) => api.setPaymentsProvider(...a);
 
 /**
- * The storefront assistant (Scale plan). Live, a Gemini-backed edge function
+ * The storefront assistant (Scale plan). Live, a Groq-backed edge function
  * that checks the plan and meters every message; in demo, a labelled script.
  */
 export const assistantEnabled    = (...a) => api.assistantEnabled(...a);

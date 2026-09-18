@@ -359,37 +359,42 @@ payments function's webhook handling.
 
 A chat button on Scale storefronts, answering from that dealership's own
 listings, terms and — for a signed-in customer — their own orders with them.
-Every message is a Gemini call **Forecourt pays for**, so it is metered and
-ships switched off.
+Every message is a call to **Groq** on Forecourt's own key, so it is metered
+and ships switched off.
 
 ```bash
 supabase functions deploy assistant --no-verify-jwt
-supabase secrets set GEMINI_API_KEY=…
+supabase secrets set GROQ_API_KEY=…
 ```
 
 Then **Platform console → Storefront assistant → Switch it on.** Leave it off
 while payments are in test mode: there, anyone can "pay" for Scale without
 paying, which would hand them a bill you pay.
 
-**Use a paid Gemini key.** On the free tier Google may use the prompts —
-customers' questions — to improve its products, which your privacy policy
-does not allow for.
+**Groq's free tier has limits** — requests and tokens per minute and per day,
+for the whole account (the Limits page in the Groq console shows yours). Past
+them Groq refuses, and the assistant tells the visitor to call or email the
+dealership instead. Keep `ASSISTANT_PLATFORM_DAY` inside your daily allowance.
+
+If it answers with "I couldn't get an answer just now", the function's logs
+say why in Groq's own words — an invalid key, a model it doesn't have, or a
+limit reached.
 
 Optional secrets, all with sensible defaults:
 
 | Secret | Default | What it is |
 |---|---|---|
-| `GEMINI_MODEL` | `gemini-2.5-flash-lite` | The model. A secret rather than code, so a retired model is a one-line fix. Avoid models that "think" by default — thinking spends the reply's token budget. |
+| `GROQ_MODEL` | `llama-3.3-70b-versatile` | The model. A secret rather than code, so a retired model is a one-line fix. If the one set doesn't exist, the function picks one Groq lists and logs which, so it can be pinned. |
 | `ASSISTANT_VISITOR_HOUR` | 15 | Messages one visitor can send per hour |
 | `ASSISTANT_VISITOR_DAY` | 40 | …and per day |
 | `ASSISTANT_DEALER_DAY` | 400 | Messages one storefront can take per day, across all its visitors |
 | `ASSISTANT_PLATFORM_DAY` | 5000 | The ceiling for the whole platform per day — your worst-case bill |
 
-The daily caps are the cost ceiling: multiply `ASSISTANT_PLATFORM_DAY` by the
-price of one message (~12k tokens in, ~250 out, at Google's current rate for
-your model) and that is the most a day can cost. For a hard stop that holds
-even if the code is wrong, also set a quota and a budget alert on the key in
-Google Cloud.
+On a paid Groq plan the daily caps are the cost ceiling: multiply
+`ASSISTANT_PLATFORM_DAY` by the price of one message (a few thousand tokens in,
+~250 out, at Groq's rate for your model) and that is the most a day can cost.
+For a hard stop that holds even if the code is wrong, also set a spending limit
+in the Groq console.
 
 What it will not do: take payment, book, change an order, quote anything not
 in the listing, or see anyone else's orders — its prompt only ever contains
