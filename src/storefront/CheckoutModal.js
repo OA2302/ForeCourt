@@ -21,7 +21,7 @@ import CustomerAuth from '../customer/CustomerAuth';
  * the dealership has switched on.
  */
 export default function CheckoutModal({
-  vehicle, dealership, mode, session, action = 'enquiry', onClose, onDone,
+  vehicle, dealership, mode, session, action = 'enquiry', initialFrom = '', initialTo = '', onClose, onDone,
 }) {
   const rent = mode === 'rent';
   const can = saleActions(dealership, vehicle);
@@ -43,10 +43,13 @@ export default function CheckoutModal({
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
   const [agreed, setAgreed] = useState(false);
-  // Both empty on purpose — the calendar shows what is free before anything
-  // is chosen, rather than pre-filling dates that might already be taken.
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  // Empty by default — the calendar shows what is free before anything is
+  // chosen, rather than pre-filling dates that might already be taken. The
+  // one exception is the assistant handing over dates a customer already
+  // gave it; either way this is just a starting value the customer still
+  // sees, can change, and gets checked live for real before they can submit.
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
   const [errors, setErrors] = useState({});
 
   const [wantsFinance, setWantsFinance] = useState(action === 'finance');

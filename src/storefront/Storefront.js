@@ -4,7 +4,7 @@ import {
   myBookings, assistantEnabled,
 } from '../backend';
 import { Link } from '../lib/router';
-import { Loading, Empty, Modal } from '../components/Ui';
+import { Loading, Empty, Modal, toast } from '../components/Ui';
 import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe, IUser, ICar, ISort, IPhone } from '../components/Icons';
 import Mark from '../components/Mark';
 import { compactMoney } from '../lib/money';
@@ -139,9 +139,9 @@ export default function Storefront({ slug, session, onSession }) {
    * enquiring all need an account, so a signed-out shopper is asked first —
    * before they have typed anything — the same way saving a car already works.
    */
-  const act = useCallback((vehicle, action) => {
-    if (!signedIn) { setPendingAct({ vehicle, action }); setAuthOpen(true); return; }
-    setCheckout({ vehicle, action });
+  const act = useCallback((vehicle, action, extra) => {
+    if (!signedIn) { setPendingAct({ vehicle, action, ...extra }); setAuthOpen(true); return; }
+    setCheckout({ vehicle, action, ...extra });
   }, [signedIn]);
 
   // Sign-in finishing only *starts* a session refresh up in App — it lands a
@@ -151,6 +151,17 @@ export default function Storefront({ slug, session, onSession }) {
   useEffect(() => {
     if (signedIn && pendingAct) { setCheckout(pendingAct); setPendingAct(null); }
   }, [signedIn, pendingAct]);
+
+  // The assistant hands over a car + action (and dates, for a hire) once a
+  // customer has settled on one in chat. This goes through the same `act()`
+  // every "Buy now"/"Rent now" button already uses — same sign-in gate, same
+  // checkout — the assistant just pre-fills what a human would have typed.
+  const onAssistantOffer = useCallback((offer) => {
+    const vehicle = vehicles.find((v) => v.id === offer.vehicleId);
+    if (!vehicle) { toast("That car isn't available anymore — have a look at the listings.", 'error'); return; }
+    if (offer.action === 'rent') setMode('rent');
+    act(vehicle, offer.action, offer.action === 'rent' ? { from: offer.from || '', to: offer.to || '' } : undefined);
+  }, [vehicles, act]);
 
   const toggleFav = useCallback((id) => {
     if (!signedIn) { setAuthOpen(true); return; }
@@ -526,7 +537,7 @@ export default function Storefront({ slug, session, onSession }) {
 
       {/* Out of the way while a drawer or modal owns the screen. */}
       {assistantOn && planFor(dealership).assistant && !detail && !checkout && !authOpen && (
-        <Assistant dealership={dealership} signedIn={signedIn} />
+        <Assistant dealership={dealership} signedIn={signedIn} onOffer={onAssistantOffer} />
       )}
 
       {checkout && (
@@ -536,6 +547,8 @@ export default function Storefront({ slug, session, onSession }) {
           dealership={dealership}
           session={session}
           mode={mode}
+          initialFrom={checkout.from || ''}
+          initialTo={checkout.to || ''}
           onClose={() => setCheckout(null)}
           onDone={refreshAvailability}
         />

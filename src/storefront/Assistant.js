@@ -11,19 +11,30 @@ const CATEGORIES = [
 ];
 
 const storeKey = (slug) => `forecourt.assistant.${slug}`;
-const load = (slug) => { try { return JSON.parse(sessionStorage.getItem(storeKey(slug))) || []; } catch { return []; } };
-const keep = (slug, msgs) => { try { sessionStorage.setItem(storeKey(slug), JSON.stringify(msgs.slice(-30))); } catch { /* private mode */ } };
+const TTL_MS = 24 * 60 * 60 * 1000;
+const load = (slug) => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(storeKey(slug)));
+    if (!raw?.msgs || !raw.savedAt || Date.now() - raw.savedAt > TTL_MS) return [];
+    return raw.msgs;
+  } catch { return []; }
+};
+const keep = (slug, msgs) => {
+  try { localStorage.setItem(storeKey(slug), JSON.stringify({ msgs: msgs.slice(-30), savedAt: Date.now() })); }
+  catch { /* private mode */ }
+};
 
 /**
  * A dealership's own assistant, bottom-right on its storefront (Scale plan).
  *
- * The conversation lives in this tab's sessionStorage and nowhere else — the
- * server keeps no transcript. Replies come back signed, and are sent back
- * exactly as received, so the server can tell its own words from anything
- * edited in between. Messages marked `local` (the greeting, errors, "sent")
- * are shown but never sent as history.
+ * The conversation lives in this browser's localStorage and nowhere else —
+ * the server keeps no transcript. It's kept for 24 hours since the last
+ * message, or until "New conversation" clears it. Replies come back signed,
+ * and are sent back exactly as received, so the server can tell its own
+ * words from anything edited in between. Messages marked `local` (the
+ * greeting, errors, "sent") are shown but never sent as history.
  */
-export default function Assistant({ dealership, signedIn }) {
+export default function Assistant({ dealership, signedIn, onOffer }) {
   const slug = dealership.slug;
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState(() => load(slug));
@@ -31,6 +42,7 @@ export default function Assistant({ dealership, signedIn }) {
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState(null);   // { category, text, contact }
   const [sendingFeedback, setSendingFeedback] = useState(false);
+  const [offer, setOffer] = useState(null);         // { vehicleId, action, from, to }
   const input = useRef(null);
   const end = useRef(null);
 
@@ -59,6 +71,7 @@ export default function Assistant({ dealership, signedIn }) {
     const message = String(text ?? draft).trim();
     if (!message || sending) return;
     setDraft('');
+    setOffer(null);
     const history = msgs.filter((m) => !m.local).slice(-10).map(({ role, text: t, sig }) => ({ role, text: t, sig }));
     setMsgs((m) => [...m, { role: 'user', text: message }]);
     setSending(true);
@@ -66,11 +79,16 @@ export default function Assistant({ dealership, signedIn }) {
       const res = await askAssistant({ slug, message, history });
       setMsgs((m) => [...m, { role: 'model', text: res.reply, sig: res.sig }]);
       if (res.feedbackDraft) setFeedback({ ...res.feedbackDraft, contact: '' });
+      if (res.offer) setOffer(res.offer);
     } catch (err) {
       setMsgs((m) => [...m, { role: 'model', text: err.message, local: true, error: true }]);
     }
     setSending(false);
   }, [draft, sending, msgs, slug]);
+
+  // "New conversation" starts a clean slate — an unsent feedback draft or
+  // offer from the conversation being cleared would be an orphan without it.
+  const resetConversation = () => { setMsgs([]); setFeedback(null); setOffer(null); setDraft(''); };
 
   const submitFeedback = async () => {
     const body = feedback.text.trim();
@@ -103,10 +121,15 @@ export default function Assistant({ dealership, signedIn }) {
   return (
     <div className="asst" role="dialog" aria-label={`${dealership.name} assistant`}>
       <div className="asst-top">
-        <div style={{ minWidth: 0 }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
           <div className="asst-name">{dealership.name}</div>
           <div className="asst-sub">{LIVE ? 'Assistant · usually answers in seconds' : 'Demo assistant — scripted answers'}</div>
         </div>
+        {msgs.length > 0 && (
+          <button type="button" className="asst-new" onClick={resetConversation} aria-label="Start a new conversation">
+            New conversation
+          </button>
+        )}
         <button type="button" className="asst-x" onClick={() => setOpen(false)} aria-label="Close"><IClose /></button>
       </div>
 
@@ -154,6 +177,16 @@ export default function Assistant({ dealership, signedIn }) {
                 {sendingFeedback ? <Spinner size={13} /> : 'Send'}
               </button>
             </div>
+          </div>
+        )}
+
+        {offer && (
+          <div className="asst-offer">
+            <div className="asst-offer-h">Ready to continue?</div>
+            <button type="button" className="btn btn-primary btn-sm grow"
+              onClick={() => { onOffer?.(offer); setOffer(null); }}>
+              Continue to checkout
+            </button>
           </div>
         )}
         <div ref={end} />

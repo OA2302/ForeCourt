@@ -200,8 +200,9 @@ function Privacy() {
         enquiring all need an account; until you sign in, a storefront only remembers which dealership you
         last visited, in your own browser, so your account page can look like theirs.</p>
       <p><strong>If you use a dealership's chat assistant:</strong> the messages you type, sent to
-        generate a reply. We do not keep the conversation — it stays in your browser tab and is gone when
-        you close it. We keep only a count of how many messages were sent, so the service can't be abused;
+        generate a reply. We do not keep a copy on our servers — the conversation is kept in your browser
+        for up to 24 hours, so you can pick it back up if you return, and you can clear it yourself at any
+        time with the assistant's "New conversation" button. We keep only a count of how many messages were sent, so the service can't be abused;
         if you are signed out that count is tied to a scrambled form of your connection, never your
         actual IP address. If the assistant offers to pass feedback on and you press Send, that message,
         and any contact details you add, are kept for the dealership.</p>
@@ -222,9 +223,10 @@ function Privacy() {
         need to process a transaction, governed by their own privacy policies. Our database and hosting
         run on Supabase infrastructure, secured by row-level rules enforced by the database itself, not
         only by the app on top of it. Messages you send to a dealership's chat assistant are processed by
-        Google (Gemini) to produce the reply, under Google's terms for its paid service — along with that
-        dealership's public listings and, if you are signed in, your own orders with them. We do not share
-        data with anyone else.
+        Google (Gemini) to produce the reply, along with that dealership's public listings and, if you are
+        signed in, your own orders with them. This currently runs on Google's free-tier terms, under which
+        Google may use this content to improve their own products — we will update this if that changes.
+        We do not share data with anyone else.
       </p>
 
       <h2>4. How long we keep it</h2>
