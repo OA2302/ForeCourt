@@ -36,6 +36,7 @@ const plain = (s) => String(s ?? '')
   .replace(/[‐‑]/g, '-')
   .replace(/\s*[  ]%/g, '%')          // "9.9 %" → "9.9%"
   .replace(/[\s  ]+\/(day|week|month)\b/g, '/$1')   // "$1,350 /day" → "$1,350/day"
+  .replace(/(\d)[\s  ]+([kKmM])\b/g, '$1$2')        // "$30 k" → "$30k"
   .replace(/[  ]/g, ' ');
 
 const mapsHref = (address) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
@@ -105,16 +106,18 @@ const ACTION_BUTTON = {
 };
 const slotOf = (at) => new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-function CarCards({ ids, byId, mode, money, onOpen }) {
+function CarCards({ ids, byId, mode, side: asked, money, onOpen }) {
   const cars = ids.map((id) => byId.get(id)).filter(Boolean);
   if (!cars.length) return null;
   return (
     <div className="asst-cars">
       {cars.map((v) => {
-        const side = sideFor(v, mode);
+        // The side the conversation was about (hire or sale), when the car has
+        // it — a question about hiring shows day rates, not sale prices.
+        const side = (asked === 'rent' && v.forRent) || (asked === 'sale' && v.forSale) ? asked : sideFor(v, mode);
         const img = imagesFor(v, side)[0];
         return (
-          <button key={v.id} type="button" className="asst-car" onClick={() => onOpen(v)}>
+          <button key={v.id} type="button" className="asst-car" onClick={() => onOpen(v, side)}>
             <span className="asst-car-img">{img ? <img src={img} alt="" loading="lazy" /> : <ICar />}</span>
             <span className="asst-car-name">{v.year} {v.name}</span>
             <span className="asst-car-price">
@@ -225,7 +228,7 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
       const res = await askAssistant({ slug, message, history });
       setMsgs((m) => [...m, {
         role: 'model', text: res.reply, sig: res.sig,
-        offer: res.offer || null, cars: Array.isArray(res.cars) ? res.cars : [],
+        offer: res.offer || null, cars: Array.isArray(res.cars) ? res.cars : [], carsFor: res.carsFor || null,
       }]);
       if (res.feedbackDraft) setFeedback({ ...res.feedbackDraft, contact: '' });
     } catch (err) {
@@ -310,8 +313,8 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
               {m.role === 'model' && !m.local ? <Linked text={m.text} targets={targets} /> : m.text}
             </div>
             {m.cars?.length > 0 && (
-              <CarCards ids={m.cars} byId={byId} mode={mode} money={money}
-                onOpen={(v) => leaveFor(() => onOpenCar?.(v))} />
+              <CarCards ids={m.cars} byId={byId} mode={mode} side={m.carsFor} money={money}
+                onOpen={(v, side) => leaveFor(() => onOpenCar?.(v, side))} />
             )}
             {m.offer && (
               <OfferCard offer={m.offer} byId={byId} money={money}

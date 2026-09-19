@@ -175,9 +175,10 @@ export default function Storefront({ slug, session, onSession }) {
 
   // A photo card in the chat opens the full listing — on the side of the car
   // that exists, when it's only for sale or only for hire.
-  const onAssistantCar = useCallback((vehicle) => {
+  const onAssistantCar = useCallback((vehicle, side) => {
     if (vehicle.forSale && !vehicle.forRent) setMode('sale');
     else if (vehicle.forRent && !vehicle.forSale) setMode('rent');
+    else if (side === 'rent' || side === 'sale') setMode(side);   // the side the chat was about
     setDetail(vehicle);
   }, []);
 

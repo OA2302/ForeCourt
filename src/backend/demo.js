@@ -655,7 +655,7 @@ export async function askAssistant({ slug, message }) {
   } else {
     reply = `In demo mode I only know the basics. The live assistant would answer this from ${d.name}'s listings — ${reach}.`;
   }
-  return { reply, sig: 'demo', feedbackDraft, offer, cars: shown };
+  return { reply, sig: 'demo', feedbackDraft, offer, cars: shown, carsFor: shown.length ? (wantsHire || /hire/.test(text) ? 'rent' : 'sale') : null };
 }
 
 export async function sendFeedback({ slug, category, body, contact }) {
