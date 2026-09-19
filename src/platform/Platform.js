@@ -246,38 +246,38 @@ export default function Platform({ session, onSignOut }) {
             ) : (
               <div className="sec-bd flush">
                 <div className="tbl-wrap" style={{ border: 'none', borderRadius: 0 }}>
-                  <table className="tbl">
+                  <table className="tbl stack">
                     <thead>
                       <tr>
-                        <th>Dealership</th><th>Model</th><th>Listings</th>
-                        <th>Volume</th><th>Plan</th><th>Joined</th><th>Status</th><th />
+                        <th>Dealership</th><th>Listings</th>
+                        <th>Volume</th><th>Plan</th><th className="hide-md">Joined</th><th>Status</th><th />
                       </tr>
                     </thead>
                     <tbody>
                       {shown.map((d) => (
                         <tr key={d.id}>
-                          <td>
+                          <td className="wide">
                             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                               <Mark
                                 dealership={d}
                                 className="store-card-mark"
-                                style={{ width: 32, height: 32, fontSize: 15, background: tint(d.accent, 0.12), color: d.accent }}
+                                style={{ width: 32, height: 32, fontSize: 15, background: tint(d.accent, 0.12), color: d.accent, flexShrink: 0 }}
                               />
                               <div style={{ minWidth: 0 }}>
                                 <div style={{ fontWeight: 650 }}>{d.name}</div>
-                                <div style={{ fontSize: 12, color: 'var(--muted)' }}>/d/{d.slug}</div>
+                                {/* What it does rides under its address — one column fewer to fit. */}
+                                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                                  /d/{d.slug} · {d.modes.sale && d.modes.rent ? 'Sales & rentals' : d.modes.rent ? 'Rentals' : 'Sales'}
+                                </div>
                               </div>
                             </div>
                           </td>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            {d.modes.sale && d.modes.rent ? 'Sales & rentals' : d.modes.rent ? 'Rentals' : 'Sales'}
-                          </td>
-                          <td className="mono">{d.live} / {d.listings}</td>
-                          <td className="mono" style={{ fontWeight: 650 }}>
+                          <td className="mono" data-label="Listings">{d.live} / {d.listings}</td>
+                          <td className="mono" data-label="Volume" style={{ fontWeight: 650 }}>
                             {compactMoney(d.gmv, d.currency)}
                             {d.pending ? <span className="pill pill-amber" style={{ marginLeft: 6 }}>{d.pending} pending</span> : null}
                           </td>
-                          <td>
+                          <td data-label="Plan">
                             <select
                               className="input" style={{ padding: '6px 26px 6px 9px', fontSize: 12.5, minWidth: 108 }}
                               value={d.plan} disabled={busy === d.id}
@@ -287,8 +287,8 @@ export default function Platform({ session, onSignOut }) {
                               {Object.values(PLANS).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                             </select>
                           </td>
-                          <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(d.createdAt)}</td>
-                          <td>
+                          <td className="hide-md" data-label="Joined" style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(d.createdAt)}</td>
+                          <td data-label="Status">
                             <button
                               className={`pill ${d.status === 'active' ? 'pill-green' : 'pill-grey'}`}
                               onClick={() => toggleStatus(d)} disabled={busy === d.id}
@@ -297,7 +297,7 @@ export default function Platform({ session, onSignOut }) {
                               <span className="pill-dot" />{d.status}
                             </button>
                           </td>
-                          <td>
+                          <td className="wide">
                             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                               <button className="btn btn-ghost btn-sm" onClick={() => manage(d)} title="Work inside this dealership">
                                 Open<IArrow />
@@ -381,23 +381,23 @@ export default function Platform({ session, onSignOut }) {
 
               {payments.length > 0 && (
                 <div className="tbl-wrap" style={{ marginTop: 16 }}>
-                  <table className="tbl">
+                  <table className="tbl stack">
                     <thead>
                       <tr><th>Reference</th><th>Dealership</th><th>For</th><th>Amount</th><th>Status</th><th>When</th></tr>
                     </thead>
                     <tbody>
                       {payments.slice(0, 12).map((p) => (
                         <tr key={p.id}>
-                          <td className="mono" style={{ whiteSpace: 'nowrap' }}>{p.reference}</td>
-                          <td>{rows.find((d) => d.id === p.dealershipId)?.name || '—'}</td>
-                          <td>{p.kind === 'plan' ? 'Subscription' : p.detail?.vehicle || p.kind}</td>
-                          <td className="mono">{money(p.amount, { currency: p.currency })}</td>
-                          <td>
+                          <td className="mono wide" data-label="Reference" style={{ whiteSpace: 'nowrap' }}>{p.reference}</td>
+                          <td data-label="Dealership">{rows.find((d) => d.id === p.dealershipId)?.name || '—'}</td>
+                          <td data-label="For">{p.kind === 'plan' ? 'Subscription' : p.detail?.vehicle || p.kind}</td>
+                          <td className="mono" data-label="Amount">{money(p.amount, { currency: p.currency })}</td>
+                          <td data-label="Status">
                             <span className={`pill ${p.status === 'paid' ? 'pill-green' : p.status === 'pending' ? 'pill-amber' : 'pill-grey'}`}>
                               <span className="pill-dot" />{p.status}
                             </span>
                           </td>
-                          <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(p.createdAt)}</td>
+                          <td data-label="When" style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(p.createdAt)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -473,7 +473,7 @@ export default function Platform({ session, onSignOut }) {
               )}
 
               <div className="tbl-wrap" style={{ marginTop: 14 }}>
-                <table className="tbl">
+                <table className="tbl stack">
                   <thead>
                     <tr><th>Admin</th><th>Status</th><th>Added</th><th /></tr>
                   </thead>
@@ -483,7 +483,7 @@ export default function Platform({ session, onSignOut }) {
                     )}
                     {admins.map((a) => (
                       <tr key={a.email}>
-                        <td>
+                        <td className="wide">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <span className="store-card-mark" style={{ width: 30, height: 30, background: 'var(--surface-2)', color: 'var(--muted)' }}>
                               <IUsers />
@@ -494,13 +494,13 @@ export default function Platform({ session, onSignOut }) {
                             </div>
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Status">
                           <span className={`pill ${a.pending ? 'pill-amber' : 'pill-violet'}`}>
                             <span className="pill-dot" />{a.pending ? 'invited' : 'admin'}
                           </span>
                         </td>
-                        <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(a.createdAt)}</td>
-                        <td>
+                        <td data-label="Added" style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(a.createdAt)}</td>
+                        <td className="wide">
                           <button className="mini danger" title="Remove admin" onClick={() => setDropAdmin(a)}>
                             <ITrash />
                           </button>
@@ -537,18 +537,18 @@ export default function Platform({ session, onSignOut }) {
                 <Empty icon="🗒️" title="Nothing logged yet" message="Administrative actions will appear here as they happen." />
               ) : (
                 <div className="tbl-wrap" style={{ border: 'none', borderRadius: 0 }}>
-                  <table className="tbl">
+                  <table className="tbl stack">
                     <thead>
                       <tr><th>When</th><th>Who</th><th>Action</th><th>On</th><th>Detail</th></tr>
                     </thead>
                     <tbody>
                       {auditLog.map((l) => (
                         <tr key={l.id}>
-                          <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(l.createdAt)}</td>
-                          <td className="mono">{l.actorEmail}</td>
-                          <td>{l.action}</td>
-                          <td className="mono">{l.target || '—'}</td>
-                          <td style={{ fontSize: 12, color: 'var(--muted)' }}>
+                          <td data-label="When" style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(l.createdAt)}</td>
+                          <td className="mono" data-label="Who">{l.actorEmail}</td>
+                          <td data-label="Action">{l.action}</td>
+                          <td className="mono" data-label="On">{l.target || '—'}</td>
+                          <td data-label="Detail" style={{ fontSize: 12, color: 'var(--muted)' }}>
                             {l.detail?.from !== undefined ? `${l.detail.from} → ${l.detail.to}` : ''}
                           </td>
                         </tr>
