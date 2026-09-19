@@ -21,7 +21,8 @@ import CustomerAuth from '../customer/CustomerAuth';
  * the dealership has switched on.
  */
 export default function CheckoutModal({
-  vehicle, dealership, mode, session, action = 'enquiry', initialFrom = '', initialTo = '', onClose, onDone,
+  vehicle, dealership, mode, session, action = 'enquiry', initialFrom = '', initialTo = '',
+  initialDriveAt = '', initialNote = '', onClose, onDone,
 }) {
   const rent = mode === 'rent';
   const can = saleActions(dealership, vehicle);
@@ -41,7 +42,9 @@ export default function CheckoutModal({
   const [name, setName] = useState('');
   const [email, setEmail] = useState(session?.email || '');
   const [phone, setPhone] = useState('');
-  const [note, setNote] = useState('');
+  // Starts with what the visitor already told the assistant, if they came
+  // from the chat — still theirs to edit or clear before it's sent.
+  const [note, setNote] = useState(initialNote);
   const [agreed, setAgreed] = useState(false);
   // Empty by default — the calendar shows what is free before anything is
   // chosen, rather than pre-filling dates that might already be taken. The
@@ -61,7 +64,8 @@ export default function CheckoutModal({
     action === 'reserve' ? 'deposit' : action === 'full' ? 'full' : 'enquiry'
   );
   const testDrive = action === 'test_drive';
-  const [driveAt, setDriveAt] = useState(`${addDays(today(), 1)}T10:00`);
+  // Tomorrow at ten, unless the chat already agreed a day and time.
+  const [driveAt, setDriveAt] = useState(initialDriveAt || `${addDays(today(), 1)}T10:00`);
 
   const [px, setPx] = useState(false);
   const [pxReg, setPxReg] = useState('');

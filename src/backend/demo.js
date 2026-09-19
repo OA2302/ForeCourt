@@ -619,6 +619,11 @@ export async function askAssistant({ slug, message }) {
     const category = /complain|terrible|awful|rude|disappointed/i.test(text) ? 'complaint'
       : /suggest/i.test(text) ? 'suggestion' : 'praise';
     feedbackDraft = { category, text: String(message).slice(0, 300) };
+  } else if (named && /test ?drive|test ?ride/.test(text) && named.forSale && d.testDrives !== false) {
+    // Next Thursday at two, carried into the checkout's date-and-time field.
+    const day = addDays(today(), ((4 - new Date().getDay() + 7) % 7) || 7);
+    offer = { vehicleId: named.id, action: 'test_drive', from: null, to: null, driveAt: `${day}T14:00`, note: 'Asked the assistant for a test drive on Thursday afternoon.' };
+    reply = `Happy to — I've pencilled in Thursday at 2pm for the ${named.year} ${named.name}. Tap Book the test drive below, and change the time there if you need to.`;
   } else if (named && wantsHire && named.forRent) {
     // The live assistant reads the calendar; the script just offers next
     // Friday to Monday, so the checkout card can be tried end to end.

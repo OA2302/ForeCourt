@@ -35,6 +35,7 @@ const keep = (slug, msgs) => {
 const plain = (s) => String(s ?? '')
   .replace(/[‐‑]/g, '-')
   .replace(/\s*[  ]%/g, '%')          // "9.9 %" → "9.9%"
+  .replace(/[\s  ]+\/(day|week|month)\b/g, '/$1')   // "$1,350 /day" → "$1,350/day"
   .replace(/[  ]/g, ' ');
 
 const mapsHref = (address) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
@@ -96,8 +97,13 @@ const sideFor = (v, mode) => (v.forSale && !v.forRent ? 'sale' : v.forRent && !v
 const dayOf = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
 const ACTION_LABEL = {
-  rent: 'Hire', reserve: 'Reserve with a deposit', full: 'Buy outright', finance: 'Apply for finance', test_drive: 'Book a test drive',
+  rent: 'Hire', reserve: 'Reserve with a deposit', full: 'Buy outright', finance: 'Finance application', test_drive: 'Test drive',
 };
+// The button says what it does — "Continue to checkout" is wrong for a test drive.
+const ACTION_BUTTON = {
+  rent: 'Book these dates', reserve: 'Reserve it', full: 'Continue to checkout', finance: 'Start the application', test_drive: 'Book the test drive',
+};
+const slotOf = (at) => new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 function CarCards({ ids, byId, mode, money, onOpen }) {
   const cars = ids.map((id) => byId.get(id)).filter(Boolean);
@@ -129,7 +135,9 @@ function OfferCard({ offer, byId, money, onGo }) {
   const days = rent && offer.from && offer.to ? daysBetween(offer.from, offer.to) : 0;
   const detail = rent
     ? (days ? `${dayOf(offer.from)} → ${dayOf(offer.to)} · ${days} day${days === 1 ? '' : 's'}` : 'Pick your dates at checkout')
-    : (v.price ? money(v.price) : '');
+    : offer.action === 'test_drive'
+      ? (offer.driveAt ? slotOf(offer.driveAt) : 'Pick a time at checkout')
+      : (v.price ? money(v.price) : '');
   return (
     <div className="asst-offer">
       <div className="asst-offer-car">
@@ -139,7 +147,7 @@ function OfferCard({ offer, byId, money, onGo }) {
           <span className="asst-offer-sub">{ACTION_LABEL[offer.action]}{detail ? ` · ${detail}` : ''}</span>
         </span>
       </div>
-      <button type="button" className="btn btn-primary btn-sm" onClick={onGo}>Continue to checkout</button>
+      <button type="button" className="btn btn-primary btn-sm" onClick={onGo}>{ACTION_BUTTON[offer.action] || 'Continue to checkout'}</button>
     </div>
   );
 }

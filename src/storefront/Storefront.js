@@ -163,7 +163,14 @@ export default function Storefront({ slug, session, onSession }) {
     const vehicle = vehicles.find((v) => v.id === offer.vehicleId);
     if (!vehicle) { toast("That car isn't available anymore — have a look at the listings.", 'error'); return; }
     setMode(offer.action === 'rent' ? 'rent' : 'sale');
-    act(vehicle, offer.action, offer.action === 'rent' ? { from: offer.from || '', to: offer.to || '' } : undefined);
+    // Everything the chat settled — hire dates, a test-drive slot, what the
+    // visitor said it's for — arrives filled in, still theirs to change.
+    act(vehicle, offer.action, {
+      from: offer.action === 'rent' ? offer.from || '' : '',
+      to: offer.action === 'rent' ? offer.to || '' : '',
+      driveAt: offer.action === 'test_drive' ? offer.driveAt || '' : '',
+      note: offer.note || '',
+    });
   }, [vehicles, act]);
 
   // A photo card in the chat opens the full listing — on the side of the car
@@ -561,6 +568,8 @@ export default function Storefront({ slug, session, onSession }) {
           mode={mode}
           initialFrom={checkout.from || ''}
           initialTo={checkout.to || ''}
+          initialDriveAt={checkout.driveAt || ''}
+          initialNote={checkout.note || ''}
           onClose={() => setCheckout(null)}
           onDone={refreshAvailability}
         />
