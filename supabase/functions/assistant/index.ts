@@ -750,6 +750,19 @@ function namedIn(text: string, rows: Record<string, unknown>[]) {
   return found.sort((a, b) => a.at - b.at).map((f) => f.id);
 }
 
+/** A request for photos should produce cards even if the model forgets its marker. */
+function asksForPhotos(text: string) {
+  return /\b(show|see|send|display|share|find|give|got|have)\b[\s\S]{0,32}\b(photo|photos|picture|pictures|pic|pics|image|images)\b/i.test(text)
+    || /\b(photo|photos|picture|pictures|pic|pics|image|images)\b[\s\S]{0,24}\b(of|for|from|available|you have)\b/i.test(text)
+    || /\bwhat does\b[\s\S]{0,18}\b(look like|it look like)\b/i.test(text);
+}
+
+function hasPhoto(v: Record<string, unknown>, side: 'rent' | 'sale' | null) {
+  const rent = Array.isArray(v.rent_images) && v.rent_images.length > 0;
+  const sale = Array.isArray(v.images) && v.images.length > 0;
+  return side === 'rent' ? rent || sale : side === 'sale' ? sale : rent || sale;
+}
+
 /** Up to two other hire cars free on these dates — the same kind first, then the nearest in price. */
 function similarFree(d: Record<string, unknown>, v: Record<string, unknown>, from: string, to: string,
   inv: { refs: Map<number, Record<string, unknown>>; taken: Map<string, Set<string>> }) {
@@ -924,8 +937,15 @@ async function handleAsk(req: Request, d: Record<string, unknown>, body: Record<
   // Cards for the cars the reply talked about — the ones it names, in its
   // order, with the tags only as a fallback — plus any alternatives found
   // above. Each once, and not the one the checkout card already shows.
-  const named = wantCards ? namedIn(reply, [...inv.refs.values()]) : [];
-  const shown = named.length ? named : carTags.map((t) => inv.refs.get(t)?.id);
+  const inventoryRows = [...inv.refs.values()];
+  const photoRequest = asksForPhotos(message);
+  const named = wantCards ? namedIn(reply, inventoryRows) : [];
+  const requested = named.length ? named : photoRequest ? namedIn(`${message}\n${reply}`, inventoryRows) : [];
+  const tagged = carTags.map((t) => inv.refs.get(t)?.id).filter(Boolean);
+  const photoFallback = photoRequest && !requested.length
+    ? inventoryRows.filter((v) => hasPhoto(v, carsFor)).map((v) => v.id)
+    : [];
+  const shown = requested.length ? requested : tagged.length ? tagged : photoFallback;
   const cars = [...new Set([...shown, ...extraCars])]
     .filter((id) => id && id !== offer?.vehicleId)
     .slice(0, 6);

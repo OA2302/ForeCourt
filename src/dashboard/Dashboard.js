@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { getDealership, listVehicles, listOrders, listBookings, listFeedback, signOut } from '../backend';
 import { navigate, Link } from '../lib/router';
 import { Loading, Empty, toast } from '../components/Ui';
-import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers, IChat } from '../components/Icons';
+import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers, IChat, IBank } from '../components/Icons';
 import Mark from '../components/Mark';
 import useBrand from '../storefront/useBrand';
 import AccountSettings from '../components/AccountSettings';
@@ -12,11 +12,12 @@ import Orders from './Orders';
 import StoreSettings from './StoreSettings';
 import Billing from './Billing';
 import Feedback from './Feedback';
+import Payouts from './Payouts';
 import { planFor } from '../lib/plans';
 
 const TITLES = {
   overview: 'Overview', inventory: 'Inventory', orders: 'Sales orders',
-  rentals: 'Rental bookings', storefront: 'Storefront', billing: 'Plan & billing', account: 'Account',
+  rentals: 'Rental bookings', storefront: 'Storefront', payouts: 'Getting paid', billing: 'Plan & billing', account: 'Account',
   feedback: 'Feedback',
 };
 
@@ -89,6 +90,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
 
   const settingsNav = [
     { id: 'storefront', label: 'Storefront', icon: <IStore /> },
+    { id: 'payouts', label: 'Getting paid', icon: <IBank /> },
     { id: 'billing', label: 'Plan & billing', icon: <ICard /> },
     { id: 'account', label: 'Account', icon: <IUsers /> },
   ];
@@ -99,6 +101,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
     orders: <Orders kind="sale" rows={orders} dealership={dealership} reload={load} openId={openId} />,
     rentals: <Orders kind="rent" rows={bookings} dealership={dealership} reload={load} openId={openId} />,
     storefront: <StoreSettings dealership={dealership} reload={load} />,
+    payouts: <Payouts dealership={dealership} />,
     billing: <Billing dealership={dealership} vehicles={vehicles} reload={load} />,
     account: <AccountSettings session={session} />,
     feedback: <Feedback rows={feedback} reload={load} />,

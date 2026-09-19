@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { dealerWebhookUrl } from '../lib/payouts';
 
 /**
  * Supabase adapter — the same surface as demo.js, backed by Postgres.
@@ -588,9 +589,13 @@ const toPayment = (r) => r && ({
 
 export async function paymentsMode() {
   const { data, error } = await supabase
-    .from('platform_settings').select('payments_provider, plan_currency').eq('id', 1).maybeSingle();
-  if (error || !data) return { provider: 'simulated', planCurrency: 'USD' };
-  return { provider: data.payments_provider || 'simulated', planCurrency: data.plan_currency || 'USD' };
+    .from('platform_settings').select('*').eq('id', 1).maybeSingle();
+  if (error || !data) return { provider: 'simulated', planCurrency: 'USD', commission: 0 };
+  return {
+    provider: data.payments_provider || 'simulated',
+    planCurrency: data.plan_currency || 'USD',
+    commission: Number(data.commission_pct) || 0,
+  };
 }
 
 export async function setPaymentsProvider(provider) {
@@ -598,6 +603,58 @@ export async function setPaymentsProvider(provider) {
   if (error) fail('setPaymentsProvider')(error);
   return data;
 }
+
+export async function setCommission(pct) {
+  const { data, error } = await supabase.rpc('set_commission', { p_pct: Number(pct) });
+  if (error) fail('setCommission')(error);
+  return Number(data);
+}
+
+// ── How a dealership gets paid ─────────────────────────────────────────────
+const toPayout = (r) => r && ({
+  method: r.method, bankName: r.bank_name || '', bankCode: r.bank_code || '',
+  accountLast4: r.account_last4 || '', accountName: r.account_name || '',
+  keyHint: r.key_hint || '', live: r.live, updatedAt: r.updated_at,
+});
+
+export async function getPayout(dealershipId) {
+  const { data, error } = await supabase.from('dealer_payouts').select('*').eq('dealership_id', dealershipId).maybeSingle();
+  // A table that isn't there yet (schema not re-run) reads as "not set up".
+  if (error) return null;
+  return toPayout(data);
+}
+
+/** The payments function's own words on failure — which bank, which key, why. */
+async function invokePayments(body) {
+  const { data, error } = await supabase.functions.invoke('payments', { body });
+  if (!error && !data?.error) return data;
+  let detail = data;
+  if (error) { try { detail = await error.context?.json(); } catch { detail = null; } }
+  throw new Error(detail?.error || error?.message || 'The payments service is unavailable right now.');
+}
+
+export async function listPayoutBanks() {
+  return (await invokePayments({ action: 'payout_banks' })).banks || [];
+}
+
+export async function resolvePayoutAccount({ bankCode, accountNumber }) {
+  return (await invokePayments({ action: 'payout_resolve', bankCode, accountNumber })).accountName || '';
+}
+
+export async function payIntoBank({ dealershipId, bankCode, accountNumber }) {
+  return toPayout((await invokePayments({ action: 'payout_bank', dealershipId, bankCode, accountNumber })).payout);
+}
+
+export async function saveOwnPaymentKeys({ dealershipId, provider, secretKey, webhookSecret }) {
+  return toPayout((await invokePayments({ action: 'payout_keys', dealershipId, provider, secretKey, webhookSecret })).payout);
+}
+
+export async function clearPayout(dealershipId) {
+  await invokePayments({ action: 'payout_clear', dealershipId });
+  return null;
+}
+
+export const payoutWebhookUrl = (dealershipId) => dealerWebhookUrl(url, dealershipId);
 
 // ── Storefront assistant (Scale plan) ──────────────────────────────────────
 /** Whether the platform has the assistant switched on at all. */

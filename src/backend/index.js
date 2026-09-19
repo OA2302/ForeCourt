@@ -65,6 +65,21 @@ export const removeVideo       = (...a) => api.removeVideo?.(...a);
  */
 export const paymentsMode        = (...a) => api.paymentsMode(...a);
 export const setPaymentsProvider = (...a) => api.setPaymentsProvider(...a);
+export const setCommission       = (...a) => api.setCommission(...a);
+
+/**
+ * How a dealership gets paid: into its bank through Forecourt's Paystack, or
+ * through its own Paystack/Stripe keys. Live, the payments function checks the
+ * account or key with the provider and keeps the keys sealed; demo stores a
+ * labelled stand-in so the page can be tried.
+ */
+export const getPayout           = (...a) => api.getPayout(...a);
+export const listPayoutBanks     = (...a) => api.listPayoutBanks(...a);
+export const resolvePayoutAccount = (...a) => api.resolvePayoutAccount(...a);
+export const payIntoBank         = (...a) => api.payIntoBank(...a);
+export const saveOwnPaymentKeys  = (...a) => api.saveOwnPaymentKeys(...a);
+export const clearPayout         = (...a) => api.clearPayout(...a);
+export const payoutWebhookUrl    = (...a) => api.payoutWebhookUrl(...a);
 
 /**
  * The storefront assistant (Scale plan). Live, a Groq-backed edge function

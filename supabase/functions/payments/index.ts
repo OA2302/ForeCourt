@@ -4,25 +4,43 @@
  * Deploy:   supabase functions deploy payments --no-verify-jwt
  * Secrets:  supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…
  *      or:  supabase secrets set STRIPE_SECRET_KEY=sk_live_… STRIPE_WEBHOOK_SECRET=whsec_…
+ * Optional: PAYMENT_KEYS_SECRET — any long random string; locks away the keys
+ *           dealers paste in. Set it once and never change it (falls back to
+ *           the service-role key if unset).
  * Webhook:  point Paystack/Stripe at  <project>.functions.supabase.co/payments
  * Then flip the provider in the Forecourt platform console.
  *
  * Until a key is set the platform stays in simulated mode and never calls this
- * function at all — which is why the app works end to end with no account.
+ * function for checkout at all — which is why the app works end to end with
+ * no account.
  *
- * Four things arrive here:
+ * Where the money goes is decided here, per payment, never by the browser:
+ *   - a plan (Forecourt's own subscription)      → Forecourt's account
+ *   - a dealer paid into their bank              → Forecourt's Paystack, split
+ *                                                   straight to their account
+ *   - a dealer on their own Paystack/Stripe keys → their account, their keys;
+ *                                                   Forecourt never holds it
+ *   - a dealer who has set neither               → Forecourt's account, as before
+ * Each payment records whose account took it (collected_by), and verifying,
+ * refunding and trusting a webhook all use that same account's keys.
+ *
+ * What arrives here:
  *   { action: "checkout", reference, returnUrl }  → a hosted checkout URL
  *   { action: "verify", reference }               → settle from the provider's word
- *   { action: "refund", reference }                → refund a settled payment
- *   a provider webhook POST                        → settle from theirs, unprompted
+ *   { action: "refund", reference }               → refund a settled payment
+ *   { action: "payout_banks" }                    → banks a dealer can be paid into
+ *   { action: "payout_resolve", bankCode, accountNumber } → the account's name
+ *   { action: "payout_bank", dealershipId, bankCode, accountNumber } → paid to that bank
+ *   { action: "payout_keys", dealershipId, provider, secretKey, webhookSecret? } → their own keys
+ *   { action: "payout_clear", dealershipId }      → back to neither
+ *   a provider webhook POST                       → settle from theirs, unprompted
+ *                                                   (…/payments?dealer=<id> for a dealer's own account)
  *
  * The client can never mark a payment paid once a real provider is connected:
  * settle_payment() in Postgres refuses, and only this function holds the
- * service-role key that bypasses it. A webhook is only ever acted on after its
- * signature is verified against the provider's own secret — the body is never
- * trusted just because it arrived shaped like an event; anyone can find this
- * URL and POST to it. Refunding is further gated to the dealership that owns
- * the payment, or platform staff, checked from the caller's own session.
+ * service-role key that bypasses it. A webhook is only acted on after its
+ * signature is verified against the right secret, and a payment is only
+ * settled once the provider itself confirms the amount and currency owed.
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
@@ -34,6 +52,13 @@ const STRIPE_KEY = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
 // Stripe signs webhooks with a *second*, separate secret handed out when you
 // register the endpoint in the Stripe dashboard — not the API key above.
 const STRIPE_WEBHOOK_SECRET = Deno.env.get('STRIPE_WEBHOOK_SECRET') ?? '';
+const VAULT_SECRET = Deno.env.get('PAYMENT_KEYS_SECRET') || SERVICE_KEY;
+// Paying out into a bank uses Forecourt's own Paystack, which settles in one
+// country's currency — Nigeria's, unless Forecourt's Paystack is elsewhere.
+const PAYOUT_CURRENCY = (Deno.env.get('PAYSTACK_CURRENCY') || 'NGN').toUpperCase();
+const PAYSTACK_COUNTRY: Record<string, string> = { NGN: 'nigeria', GHS: 'ghana', KES: 'kenya', ZAR: 'south africa' };
+// Paystack won't take more than this in one payment, in any currency.
+const PAYSTACK_MAX = 10_000_000;
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
@@ -49,41 +74,67 @@ const json = (body: unknown, status = 200) =>
 /** Minor units: kobo, cents, pence. Both providers want integers. */
 const minor = (amount: number) => Math.round(Number(amount) * 100);
 
+const enc = new TextEncoder();
 const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
 const hmac = async (secret: string, message: string, hash: 'SHA-256' | 'SHA-512') => {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash }, false, ['sign']);
-  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message)));
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(message)));
 };
 
+// ── The vault for dealers' keys ──────────────────────────────────────────────
+// A dealer's secret key can move their money, so it is never stored as typed:
+// AES-GCM with a key only this function can derive, and read back only at the
+// moment a payment needs it. The table it lives in has no policies at all.
+let vaultKey: CryptoKey | null = null;
+async function vault() {
+  vaultKey ??= await crypto.subtle.importKey(
+    'raw', await crypto.subtle.digest('SHA-256', enc.encode(`forecourt-payment-keys:${VAULT_SECRET}`)),
+    'AES-GCM', false, ['encrypt', 'decrypt'],
+  );
+  return vaultKey;
+}
+const b64 = (u8: Uint8Array) => btoa(String.fromCharCode(...u8));
+const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function seal(plain: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await vault(), enc.encode(plain)));
+  return `v1:${b64(iv)}:${b64(sealed)}`;
+}
+async function unseal(stored: string) {
+  const [, iv, body] = stored.split(':');
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await vault(), unb64(body)));
+}
+
+// ── Signatures ───────────────────────────────────────────────────────────────
 /**
- * Paystack signs the raw request body with your secret key (HMAC-SHA512) and
- * sends the result as x-paystack-signature. No separate webhook secret exists
- * for Paystack — the API key doubles as the signing key.
+ * Paystack signs the raw request body with the account's secret key
+ * (HMAC-SHA512) and sends the result as x-paystack-signature. No separate
+ * webhook secret exists for Paystack — the API key doubles as the signing key.
  */
-async function verifyPaystackSignature(rawBody: string, signature: string | null) {
-  if (!signature || !PAYSTACK_KEY) return false;
-  return (await hmac(PAYSTACK_KEY, rawBody, 'SHA-512')) === signature;
+async function verifyPaystackSignature(rawBody: string, signature: string | null, key: string) {
+  if (!signature || !key) return false;
+  return (await hmac(key, rawBody, 'SHA-512')) === signature;
 }
 
 /**
  * Stripe's header looks like `t=<unix seconds>,v1=<hex hmac>`. The signed
  * message is "<timestamp>.<raw body>", HMAC-SHA256'd with the webhook signing
- * secret — a different value from the API key, generated when the endpoint is
- * registered. A stale timestamp is rejected too, so a captured signature
- * cannot be replayed indefinitely.
+ * secret — a different value from the API key. A stale timestamp is rejected
+ * too, so a captured signature cannot be replayed indefinitely.
  */
-async function verifyStripeSignature(rawBody: string, header: string | null) {
-  if (!header || !STRIPE_WEBHOOK_SECRET) return false;
+async function verifyStripeSignature(rawBody: string, header: string | null, secret: string) {
+  if (!header || !secret) return false;
   const parts = Object.fromEntries(header.split(',').map((p) => p.split('=')));
   const { t: timestamp, v1 } = parts;
   if (!timestamp || !v1) return false;
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false; // 5 minute tolerance
-  return (await hmac(STRIPE_WEBHOOK_SECRET, `${timestamp}.${rawBody}`, 'SHA-256')) === v1;
+  return (await hmac(secret, `${timestamp}.${rawBody}`, 'SHA-256')) === v1;
 }
 
-async function activeProvider(): Promise<string> {
-  const { data } = await db.from('platform_settings').select('payments_provider').eq('id', 1).maybeSingle();
-  return data?.payments_provider ?? 'simulated';
+// ── Reading the platform and the dealer ─────────────────────────────────────
+async function platformSettings() {
+  const { data } = await db.from('platform_settings').select('payments_provider, commission_pct').eq('id', 1).maybeSingle();
+  return { provider: data?.payments_provider ?? 'simulated', commission: Number(data?.commission_pct) || 0 };
 }
 
 async function loadPayment(reference: string) {
@@ -101,6 +152,57 @@ async function callerOf(req: Request) {
   if (error || !data?.user) return null;
   const { data: member } = await db.from('memberships').select('role, dealership_id').eq('user_id', data.user.id).maybeSingle();
   return { userId: data.user.id, role: member?.role ?? null, dealershipId: member?.dealership_id ?? null };
+}
+
+/** A dealership's own staff, or platform staff — nobody else touches its payouts or refunds. */
+async function mayManage(req: Request, dealershipId: string) {
+  const caller = await callerOf(req);
+  return Boolean(caller && (caller.role === 'platform' || (caller.role === 'dealer' && caller.dealershipId === dealershipId)));
+}
+
+/** A dealer's own keys, unsealed — only ever at the moment a payment needs them. */
+async function dealerKeys(dealershipId: string) {
+  const { data } = await db.from('dealer_payment_secrets').select('secret_key, webhook_secret').eq('dealership_id', dealershipId).maybeSingle();
+  if (!data?.secret_key) return null;
+  return { secret: await unseal(data.secret_key), webhook: data.webhook_secret ? await unseal(data.webhook_secret) : '' };
+}
+
+// ── Where a payment goes ─────────────────────────────────────────────────────
+type Route = {
+  provider: 'paystack' | 'stripe';
+  key: string;
+  collectedBy: 'platform' | 'dealer';
+  subaccount?: string;
+};
+
+function platformRoute(provider: string): Route {
+  if (provider === 'paystack' && PAYSTACK_KEY) return { provider, key: PAYSTACK_KEY, collectedBy: 'platform' };
+  if (provider === 'stripe' && STRIPE_KEY) return { provider, key: STRIPE_KEY, collectedBy: 'platform' };
+  throw new Error(`Forecourt's ${provider} key isn't set up yet.`);
+}
+
+/** Decided fresh for every checkout, from what the dealership has set up — never from the browser. */
+async function routeFor(payment: Record<string, any>, platformProvider: string): Promise<Route> {
+  if (payment.kind === 'plan' || !payment.dealership_id) return platformRoute(platformProvider);
+  const { data: payout } = await db.from('dealer_payouts').select('*').eq('dealership_id', payment.dealership_id).maybeSingle();
+  if (payout?.method === 'paystack' || payout?.method === 'stripe') {
+    const keys = await dealerKeys(payment.dealership_id);
+    if (keys) return { provider: payout.method, key: keys.secret, collectedBy: 'dealer' };
+  }
+  if (payout?.method === 'bank' && payout.subaccount_code && PAYSTACK_KEY) {
+    return { provider: 'paystack', key: PAYSTACK_KEY, collectedBy: 'platform', subaccount: payout.subaccount_code };
+  }
+  return platformRoute(platformProvider);
+}
+
+/** The account a payment was actually taken through — to check or refund it with the same one. */
+async function routeOfPayment(payment: Record<string, any>): Promise<Route> {
+  if (payment.collected_by === 'dealer') {
+    const keys = await dealerKeys(payment.dealership_id);
+    if (!keys) throw new Error("This dealership's own payment keys have been removed, so this payment can't be checked here.");
+    return { provider: payment.provider, key: keys.secret, collectedBy: 'dealer' };
+  }
+  return platformRoute(payment.provider);
 }
 
 /** The one write that matters. Idempotent: a replayed webhook changes nothing. */
@@ -125,11 +227,25 @@ async function settle(reference: string, providerRef: string | null) {
   return { ...payment, status: 'paid' };
 }
 
-/** The other write that matters, and the one that was missing entirely. */
-async function refund(payment: any, provider: string) {
-  if (provider === 'paystack') await paystackRefund(payment.reference);
-  else if (provider === 'stripe') await stripeRefund(payment.reference);
-  else throw new Error(`Cannot refund through provider: ${provider}`);
+/** What the provider says was paid — settled only when it is exactly what was owed. */
+type Confirmed = { id: string; amount: number; currency: string } | null;
+const matches = (payment: Record<string, any>, c: Confirmed) =>
+  Boolean(c && c.amount === minor(payment.amount) && c.currency.toUpperCase() === String(payment.currency).toUpperCase());
+
+async function confirm(payment: Record<string, any>, route: Route) {
+  const c = route.provider === 'paystack'
+    ? await paystackVerify(payment.reference, route.key)
+    : await stripeVerify(payment.reference, route.key);
+  if (c && !matches(payment, c)) {
+    console.error('payments: amount or currency did not match — not settled', { reference: payment.reference, confirmed: c });
+    return null;
+  }
+  return c;
+}
+
+async function refund(payment: Record<string, any>, route: Route) {
+  if (route.provider === 'paystack') await paystackRefund(payment.reference, route.key);
+  else await stripeRefund(payment.reference, route.key);
 
   const { error } = await db
     .from('payments')
@@ -147,10 +263,19 @@ async function refund(payment: any, provider: string) {
 }
 
 // ── Paystack ───────────────────────────────────────────────────────────────
-async function paystackCheckout(payment: any, returnUrl: string) {
-  const res = await fetch('https://api.paystack.co/transaction/initialize', {
+async function paystack(key: string, path: string, init: RequestInit = {}) {
+  const res = await fetch(`https://api.paystack.co${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!body.status) throw new Error(body.message || `Paystack refused (${res.status})`);
+  return body.data;
+}
+
+async function paystackCheckout(payment: Record<string, any>, returnUrl: string, route: Route, commission: number) {
+  const data = await paystack(route.key, '/transaction/initialize', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${PAYSTACK_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: payment.email || 'customer@forecourt.app',
       amount: minor(payment.amount),
@@ -158,36 +283,35 @@ async function paystackCheckout(payment: any, returnUrl: string) {
       reference: payment.reference,
       callback_url: returnUrl,
       metadata: { kind: payment.kind, dealership_id: payment.dealership_id, ...payment.detail },
-      // Where a dealership's own payout account is set, Paystack splits to it.
-      ...(payment.detail?.subaccount ? { subaccount: payment.detail.subaccount } : {}),
+      // Paid into the dealer's bank: Paystack settles to their subaccount, the
+      // dealer bears Paystack's fee on their own money, and Forecourt keeps
+      // its commission — nothing, unless one has been set.
+      ...(route.subaccount ? {
+        subaccount: route.subaccount,
+        bearer: 'subaccount',
+        ...(commission > 0 ? { transaction_charge: Math.round(minor(payment.amount) * commission / 100) } : {}),
+      } : {}),
     }),
   });
-  const body = await res.json();
-  if (!body.status) throw new Error(body.message || 'Paystack refused the transaction');
-  return body.data.authorization_url as string;
+  return data.authorization_url as string;
 }
 
-async function paystackVerify(reference: string) {
+async function paystackVerify(reference: string, key: string): Promise<Confirmed> {
   const res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
-    headers: { Authorization: `Bearer ${PAYSTACK_KEY}` },
+    headers: { Authorization: `Bearer ${key}` },
   });
   const body = await res.json();
-  return body?.data?.status === 'success' ? (body.data.id?.toString() ?? reference) : null;
+  const d = body?.data;
+  return d?.status === 'success' ? { id: String(d.id ?? reference), amount: Number(d.amount), currency: String(d.currency) } : null;
 }
 
 /** Paystack refunds by transaction reference directly — no lookup needed. */
-async function paystackRefund(transactionReference: string) {
-  const res = await fetch('https://api.paystack.co/refund', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${PAYSTACK_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ transaction: transactionReference }),
-  });
-  const body = await res.json();
-  if (!body.status) throw new Error(body.message || 'Paystack refused the refund');
+async function paystackRefund(transactionReference: string, key: string) {
+  await paystack(key, '/refund', { method: 'POST', body: JSON.stringify({ transaction: transactionReference }) });
 }
 
 // ── Stripe ─────────────────────────────────────────────────────────────────
-async function stripeCheckout(payment: any, returnUrl: string) {
+async function stripeCheckout(payment: Record<string, any>, returnUrl: string, key: string) {
   const form = new URLSearchParams({
     mode: 'payment',
     success_url: returnUrl,
@@ -204,7 +328,7 @@ async function stripeCheckout(payment: any, returnUrl: string) {
 
   const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${STRIPE_KEY}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: form,
   });
   const body = await res.json();
@@ -212,32 +336,124 @@ async function stripeCheckout(payment: any, returnUrl: string) {
   return body.url as string;
 }
 
-async function findStripeSession(reference: string) {
+async function findStripeSession(reference: string, key: string) {
   const res = await fetch(
     `https://api.stripe.com/v1/checkout/sessions?limit=1&client_reference_id=${encodeURIComponent(reference)}`,
-    { headers: { Authorization: `Bearer ${STRIPE_KEY}` } },
+    { headers: { Authorization: `Bearer ${key}` } },
   );
   const body = await res.json();
   return body?.data?.[0] ?? null;
 }
 
-async function stripeVerify(reference: string) {
-  const session = await findStripeSession(reference);
-  return session?.payment_status === 'paid' ? session.id : null;
+async function stripeVerify(reference: string, key: string): Promise<Confirmed> {
+  const s = await findStripeSession(reference, key);
+  return s?.payment_status === 'paid' ? { id: s.id, amount: Number(s.amount_total), currency: String(s.currency) } : null;
 }
 
 /** A Checkout Session cannot be refunded directly — its payment_intent can. */
-async function stripeRefund(reference: string) {
-  const session = await findStripeSession(reference);
+async function stripeRefund(reference: string, key: string) {
+  const session = await findStripeSession(reference, key);
   if (!session?.payment_intent) throw new Error('Could not find the original Stripe payment to refund');
 
   const res = await fetch('https://api.stripe.com/v1/refunds', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${STRIPE_KEY}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ payment_intent: session.payment_intent }),
   });
   const body = await res.json();
   if (body.error) throw new Error(body.error.message);
+}
+
+// ── Setting up how a dealer is paid ─────────────────────────────────────────
+function needPlatformPaystack() {
+  if (!PAYSTACK_KEY) throw new Error("Forecourt's Paystack isn't connected yet, so paying into a bank account isn't available. Your own Paystack or Stripe keys work now.");
+}
+
+async function payoutBanks() {
+  needPlatformPaystack();
+  const country = PAYSTACK_COUNTRY[PAYOUT_CURRENCY] || 'nigeria';
+  const rows = await paystack(PAYSTACK_KEY, `/bank?country=${encodeURIComponent(country)}&currency=${PAYOUT_CURRENCY}&perPage=200`);
+  return (rows || [])
+    .filter((b: Record<string, unknown>) => b.active !== false && !b.is_deleted)
+    .map((b: Record<string, unknown>) => ({ code: String(b.code), name: String(b.name) }));
+}
+
+async function resolveAccount(bankCode: string, accountNumber: string) {
+  needPlatformPaystack();
+  if (!/^\d{6,20}$/.test(accountNumber)) throw new Error('That account number looks wrong — digits only.');
+  const d = await paystack(PAYSTACK_KEY,
+    `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`)
+    .catch(() => { throw new Error("Paystack couldn't find that account at that bank — check the number and the bank."); });
+  return String(d.account_name || '');
+}
+
+async function payIntoBank(dealershipId: string, bankCode: string, accountNumber: string) {
+  needPlatformPaystack();
+  const { data: d } = await db.from('dealerships').select('name, email, currency').eq('id', dealershipId).single();
+  if (String(d?.currency || '').toUpperCase() !== PAYOUT_CURRENCY) {
+    throw new Error(`Paying into a bank works for ${PAYOUT_CURRENCY} storefronts — use your own Paystack or Stripe keys instead.`);
+  }
+  const accountName = await resolveAccount(bankCode, accountNumber);
+  const { data: existing } = await db.from('dealer_payouts').select('subaccount_code').eq('dealership_id', dealershipId).maybeSingle();
+  // percentage_charge 0: the whole payment is the dealer's. Any commission is
+  // taken per payment instead (transaction_charge), so changing it never
+  // means touching every dealer's subaccount.
+  const fields = {
+    business_name: d.name, settlement_bank: bankCode, account_number: accountNumber,
+    percentage_charge: 0, primary_contact_email: d.email || undefined,
+  };
+  const sub = existing?.subaccount_code
+    ? await paystack(PAYSTACK_KEY, `/subaccount/${existing.subaccount_code}`, { method: 'PUT', body: JSON.stringify(fields) })
+    : await paystack(PAYSTACK_KEY, '/subaccount', { method: 'POST', body: JSON.stringify(fields) });
+  const banks = await payoutBanks().catch(() => []);
+  const row = {
+    dealership_id: dealershipId, method: 'bank',
+    subaccount_code: sub.subaccount_code || existing?.subaccount_code,
+    bank_code: bankCode, bank_name: banks.find((b: { code: string }) => b.code === bankCode)?.name || sub.settlement_bank || '',
+    account_last4: accountNumber.slice(-4), account_name: accountName || sub.account_name || '',
+    key_hint: null, live: !PAYSTACK_KEY.startsWith('sk_test_'), updated_at: new Date().toISOString(),
+  };
+  const { error } = await db.from('dealer_payouts').upsert(row);
+  if (error) throw new Error(error.message);
+  await db.from('dealer_payment_secrets').delete().eq('dealership_id', dealershipId);
+  return row;
+}
+
+/** A dealer's own keys — checked with the provider before anything is kept, then sealed. */
+async function useOwnKeys(dealershipId: string, provider: string, secretKey: string, webhookSecret: string) {
+  const key = String(secretKey || '').trim();
+  const whsec = String(webhookSecret || '').trim();
+  if (!['paystack', 'stripe'].includes(provider)) throw new Error('Choose Paystack or Stripe.');
+  if (/^pk_/.test(key)) throw new Error("That's your public key — paste the secret key, the one starting sk_.");
+  if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(key)) throw new Error('That doesn\'t look like a secret key — it starts with sk_live_ or sk_test_.');
+  if (provider === 'stripe' && !/^whsec_[A-Za-z0-9]+$/.test(whsec)) {
+    throw new Error("Stripe also needs the webhook signing secret (it starts with whsec_) — it's how we know a payment really went through.");
+  }
+
+  // One harmless read with the key proves it's real and live for this provider.
+  const ok = provider === 'paystack'
+    ? await fetch('https://api.paystack.co/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json()).then((b) => Boolean(b?.status)).catch(() => false)
+    : await fetch('https://api.stripe.com/v1/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.ok).catch(() => false);
+  if (!ok) throw new Error(`${provider === 'paystack' ? 'Paystack' : 'Stripe'} didn't accept that key — copy it again from your dashboard.`);
+
+  const { error: secretErr } = await db.from('dealer_payment_secrets').upsert({
+    dealership_id: dealershipId, secret_key: await seal(key), webhook_secret: whsec ? await seal(whsec) : null,
+    updated_at: new Date().toISOString(),
+  });
+  if (secretErr) throw new Error(secretErr.message);
+  const row = {
+    dealership_id: dealershipId, method: provider, subaccount_code: null, bank_code: null, bank_name: null,
+    account_last4: null, account_name: null, key_hint: key.slice(-4), live: key.includes('_live_'),
+    updated_at: new Date().toISOString(),
+  };
+  const { error } = await db.from('dealer_payouts').upsert(row);
+  if (error) throw new Error(error.message);
+  return row;
+}
+
+async function clearPayout(dealershipId: string) {
+  await db.from('dealer_payment_secrets').delete().eq('dealership_id', dealershipId);
+  await db.from('dealer_payouts').delete().eq('dealership_id', dealershipId);
 }
 
 // ── Entry ──────────────────────────────────────────────────────────────────
@@ -251,80 +467,123 @@ Deno.serve(async (req) => {
     let payload: any = {};
     try { payload = JSON.parse(rawBody || '{}'); } catch { payload = {}; }
 
-    const provider = await activeProvider();
-
     // A provider webhook: no action field, but an event shape we recognise.
     // This is the one request nobody asked us to expect, so it is the one we
-    // trust least — the body is only acted on once its signature checks out
-    // against the secret only Forecourt and the provider know.
+    // trust least. A dealer's own account posts to …/payments?dealer=<id> and
+    // is checked against that dealer's keys; anything else against Forecourt's.
     if (!payload.action) {
-      const verified = provider === 'paystack'
-        ? await verifyPaystackSignature(rawBody, req.headers.get('x-paystack-signature'))
-        : provider === 'stripe'
-          ? await verifyStripeSignature(rawBody, req.headers.get('stripe-signature'))
-          : false;
+      const dealerId = new URL(req.url).searchParams.get('dealer');
+      const paystackSig = req.headers.get('x-paystack-signature');
+      const stripeSig = req.headers.get('stripe-signature');
+      const provider = paystackSig ? 'paystack' : stripeSig ? 'stripe' : null;
+      if (!provider) return json({ error: 'Signature check failed' }, 401);
+
+      let key = '';
+      let verified = false;
+      if (dealerId) {
+        const keys = await dealerKeys(dealerId).catch(() => null);
+        if (keys) {
+          key = keys.secret;
+          verified = provider === 'paystack'
+            ? await verifyPaystackSignature(rawBody, paystackSig, keys.secret)
+            : await verifyStripeSignature(rawBody, stripeSig, keys.webhook);
+        }
+      } else {
+        key = provider === 'paystack' ? PAYSTACK_KEY : STRIPE_KEY;
+        verified = provider === 'paystack'
+          ? await verifyPaystackSignature(rawBody, paystackSig, PAYSTACK_KEY)
+          : await verifyStripeSignature(rawBody, stripeSig, STRIPE_WEBHOOK_SECRET);
+      }
       if (!verified) return json({ error: 'Signature check failed' }, 401);
 
       const reference =
         payload?.data?.reference                                  // Paystack
         ?? payload?.data?.object?.client_reference_id             // Stripe
         ?? payload?.data?.object?.metadata?.reference;
-
       const succeeded =
         payload?.event === 'charge.success'
         || payload?.type === 'checkout.session.completed'
         || payload?.type === 'payment_intent.succeeded';
 
       if (reference && succeeded) {
-        // Belt and braces even with a verified signature: never trust the
-        // event body for the amount, ask the provider directly.
-        const confirmed = provider === 'paystack'
-          ? await paystackVerify(reference)
-          : provider === 'stripe' ? await stripeVerify(reference) : null;
-        if (confirmed) await settle(reference, confirmed);
+        const payment = await loadPayment(reference).catch(() => null);
+        // Only a payment taken through the account this webhook speaks for.
+        const ours = payment && payment.provider === provider && (dealerId
+          ? payment.collected_by === 'dealer' && payment.dealership_id === dealerId
+          : payment.collected_by !== 'dealer');
+        if (ours) {
+          // Belt and braces even with a verified signature: ask the provider
+          // directly, and settle only for the amount and currency owed.
+          const c = await confirm(payment, { provider, key, collectedBy: dealerId ? 'dealer' : 'platform' });
+          if (c) await settle(reference, c.id);
+        }
       }
       return json({ received: true });
     }
 
-    if (provider === 'simulated') {
+    const { action } = payload;
+
+    // Setting up how a dealer is paid works whether or not Forecourt is live —
+    // a dealer should be ready before the first real customer arrives.
+    if (action === 'payout_banks') return json({ banks: await payoutBanks() });
+    if (action === 'payout_resolve') {
+      return json({ accountName: await resolveAccount(String(payload.bankCode || ''), String(payload.accountNumber || '')) });
+    }
+    if (['payout_bank', 'payout_keys', 'payout_clear'].includes(action)) {
+      const dealershipId = String(payload.dealershipId || '');
+      if (!dealershipId || !(await mayManage(req, dealershipId))) return json({ error: 'Only this dealership can change how it gets paid.' }, 403);
+      if (action === 'payout_bank') {
+        return json({ payout: await payIntoBank(dealershipId, String(payload.bankCode || ''), String(payload.accountNumber || '')) });
+      }
+      if (action === 'payout_keys') {
+        return json({ payout: await useOwnKeys(dealershipId, String(payload.provider || ''), payload.secretKey, payload.webhookSecret) });
+      }
+      await clearPayout(dealershipId);
+      return json({ payout: null });
+    }
+
+    const settings = await platformSettings();
+    if (settings.provider === 'simulated') {
       return json({ error: 'No payment provider is connected — the app settles these itself.' }, 400);
     }
 
-    const { action, reference, returnUrl } = payload;
+    const { reference, returnUrl } = payload;
     if (!reference) return json({ error: 'A reference is required' }, 400);
 
     if (action === 'checkout') {
       const payment = await loadPayment(reference);
       if (payment.status === 'paid') return json({ error: 'That payment is already settled' }, 409);
 
-      const back = returnUrl ?? `${req.headers.get('origin') ?? ''}/pay/return?reference=${reference}`;
-      const url = provider === 'paystack'
-        ? await paystackCheckout(payment, back)
-        : await stripeCheckout(payment, back);
+      const route = await routeFor(payment, settings.provider);
+      if (route.provider === 'paystack' && Number(payment.amount) > PAYSTACK_MAX) {
+        return json({
+          error: `Paystack can't take more than ${PAYSTACK_MAX.toLocaleString('en-US')} in one payment. Ask the dealership about paying this by bank transfer.`,
+        }, 400);
+      }
 
-      await db.from('payments').update({ provider }).eq('id', payment.id);
-      return json({ url, provider });
+      const back = returnUrl ?? `${req.headers.get('origin') ?? ''}/pay/return?reference=${reference}`;
+      const url = route.provider === 'paystack'
+        ? await paystackCheckout(payment, back, route, settings.commission)
+        : await stripeCheckout(payment, back, route.key);
+
+      await db.from('payments').update({ provider: route.provider, collected_by: route.collectedBy }).eq('id', payment.id);
+      return json({ url, provider: route.provider });
     }
 
     if (action === 'verify') {
-      const confirmed = provider === 'paystack'
-        ? await paystackVerify(reference)
-        : await stripeVerify(reference);
-      if (confirmed) await settle(reference, confirmed);
-      return json({ status: confirmed ? 'paid' : 'pending', reference });
+      const payment = await loadPayment(reference);
+      if (payment.status === 'paid') return json({ status: 'paid', reference });
+      const c = await confirm(payment, await routeOfPayment(payment));
+      if (c) await settle(reference, c.id);
+      return json({ status: c ? 'paid' : 'pending', reference });
     }
 
     if (action === 'refund') {
-      const caller = await callerOf(req);
-      if (!caller) return json({ error: 'Sign in required' }, 401);
-
       const payment = await loadPayment(reference);
       if (payment.status !== 'paid') return json({ error: 'Only a settled payment can be refunded' }, 409);
+      if (!payment.dealership_id || !(await mayManage(req, payment.dealership_id))) return json({ error: 'Not your payment to refund' }, 403);
 
-      const authorised = caller.role === 'platform' || (caller.role === 'dealer' && caller.dealershipId === payment.dealership_id);
-      if (!authorised) return json({ error: 'Not your payment to refund' }, 403);
-
-      await refund(payment, provider);
+      await refund(payment, await routeOfPayment(payment));
       return json({ refunded: true, reference });
     }
 

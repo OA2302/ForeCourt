@@ -3,7 +3,7 @@ import {
   listDealerships, listVehicles, listOrders, listBookings,
   updateDealership, deleteDealership, signOut, PLANS,
   listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
-  paymentsMode, setPaymentsProvider, listPayments, listAuditLog,
+  paymentsMode, setPaymentsProvider, setCommission, listPayments, listAuditLog,
   assistantEnabled, setAssistantEnabled,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
@@ -45,6 +45,8 @@ export default function Platform({ session, onSignOut }) {
   const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState(null);
   const [provider, setProvider] = useState('simulated');
+  const [commission, setCommissionState] = useState(0);
+  const [commissionDraft, setCommissionDraft] = useState('0');
   const [assistantOn, setAssistantOn] = useState(false);
   const [payments, setPayments] = useState([]);
   const [auditLog, setAuditLog] = useState([]);
@@ -76,6 +78,8 @@ export default function Platform({ session, onSignOut }) {
     try {
       const [mode, rows] = await Promise.all([paymentsMode(), listPayments()]);
       setProvider(mode.provider);
+      setCommissionState(Number(mode.commission) || 0);
+      setCommissionDraft(String(Number(mode.commission) || 0));
       setPayments(rows);
     } catch (err) { console.warn('payments:', err.message); }
 
@@ -116,6 +120,19 @@ export default function Platform({ session, onSignOut }) {
       await updateDealership(d.id, planChangePatch(d, plan));
       await load();
       toast(`${d.name} → ${plan.name}`, 'success');
+    } catch (err) { toast(err.message, 'error'); }
+    setBusy(null);
+  };
+
+  const saveCommission = async () => {
+    const pct = Number(commissionDraft);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 20) { toast('Between 0 and 20 percent', 'error'); return; }
+    setBusy('commission');
+    try {
+      const saved = await setCommission(pct);
+      setCommissionState(saved);
+      setCommissionDraft(String(saved));
+      toast(saved > 0 ? `Forecourt now keeps ${saved}% of each bank-paid dealer payment` : 'No commission — dealers keep every payment', 'success');
     } catch (err) { toast(err.message, 'error'); }
     setBusy(null);
   };
@@ -370,6 +387,31 @@ export default function Platform({ session, onSignOut }) {
                     </>
                   )}
                 </span>
+              </div>
+
+              {/* Forecourt's cut of a dealer's online payment. Only possible where the
+                  money passes through Forecourt's Paystack on its way to the dealer's
+                  bank — a dealer on their own keys is paid by their provider directly. */}
+              <div className="commission">
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontWeight: 650, fontSize: 13.5 }}>Commission on dealer payments</div>
+                  <div className="hint">
+                    {commission > 0 ? `Forecourt keeps ${commission}% of each payment to a dealer paid into their bank.` : 'Off — dealers keep every payment. Plans are the business.'}
+                    {' '}Dealers on their own Paystack or Stripe keys are never charged one.
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <div style={{ position: 'relative' }}>
+                    <input className="input mono" type="number" min={0} max={20} step={0.5} value={commissionDraft}
+                      onChange={(e) => setCommissionDraft(e.target.value)} disabled={busy === 'commission'}
+                      style={{ width: 92, paddingRight: 26 }} aria-label="Commission percent" />
+                    <span style={{ position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)', fontSize: 13 }}>%</span>
+                  </div>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={saveCommission}
+                    disabled={busy === 'commission' || Number(commissionDraft) === commission}>
+                    {busy === 'commission' ? <Spinner size={13} /> : 'Save'}
+                  </button>
+                </div>
               </div>
 
               <div className="stats" style={{ marginTop: 18 }}>

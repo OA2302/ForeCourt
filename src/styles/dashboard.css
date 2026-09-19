@@ -382,6 +382,10 @@
   width:32px;height:32px;border-radius:9px;flex-shrink:0;
   display:grid;place-items:center;font-size:16px;background:var(--surface-2);
 }
+.commission{
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px;
+  padding:13px 14px;border:1px solid var(--border);border-radius:var(--r-sm);
+}
 
 /* ── Customer sign-in / sign-up ────────────────────────────────── */
 .identify{display:flex;flex-direction:column;gap:14px}

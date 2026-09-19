@@ -577,12 +577,81 @@ export async function removePhoto() { /* nothing to clean up in demo mode */ }
 // Demo mode is permanently simulated: the same rows and statuses the Supabase
 // adapter writes, so the screens cannot tell the difference.
 export async function paymentsMode() {
-  return { provider: 'simulated', planCurrency: 'USD' };
+  return { provider: 'simulated', planCurrency: 'USD', commission: Number(db().settings.commissionPct) || 0 };
 }
 
 export async function setPaymentsProvider() {
   throw new Error('Demo mode has no provider to connect — configure Supabase first.');
 }
+
+export async function setCommission(pct) {
+  const n = Number(pct);
+  if (!Number.isFinite(n) || n < 0 || n > 20) throw new Error('Commission must be between 0 and 20 percent');
+  db().settings.commissionPct = Math.round(n * 100) / 100;
+  save();
+  return db().settings.commissionPct;
+}
+
+// ── How a dealership gets paid ─────────────────────────────────────────────
+// Demo mode never talks to Paystack or Stripe: a short list of real Nigerian
+// banks, a stand-in account name, and keys checked for shape only — enough to
+// try the page, labelled as such on it. Nothing secret is ever kept here.
+const DEMO_BANKS = [
+  ['044', 'Access Bank'], ['058', 'Guaranty Trust Bank'], ['011', 'First Bank of Nigeria'],
+  ['033', 'United Bank For Africa'], ['057', 'Zenith Bank'], ['070', 'Fidelity Bank'],
+  ['232', 'Sterling Bank'], ['50515', 'Moniepoint MFB'], ['999992', 'OPay'], ['100004', 'PalmPay'],
+].map(([code, name]) => ({ code, name }));
+
+const payouts = () => { db().payouts = db().payouts || {}; return db().payouts; };
+
+export async function getPayout(dealershipId) {
+  await delay(120);
+  return payouts()[dealershipId] || null;
+}
+
+export async function listPayoutBanks() { await delay(150); return DEMO_BANKS; }
+
+export async function resolvePayoutAccount({ bankCode, accountNumber }) {
+  await delay(400);
+  if (!/^\d{10}$/.test(String(accountNumber || ''))) throw new Error('A Nigerian account number is 10 digits.');
+  if (!DEMO_BANKS.some((b) => b.code === bankCode)) throw new Error('Pick your bank.');
+  return 'DEMO ACCOUNT HOLDER';
+}
+
+export async function payIntoBank({ dealershipId, bankCode, accountNumber }) {
+  const accountName = await resolvePayoutAccount({ bankCode, accountNumber });
+  payouts()[dealershipId] = {
+    method: 'bank', bankCode, bankName: DEMO_BANKS.find((b) => b.code === bankCode)?.name || '',
+    accountLast4: String(accountNumber).slice(-4), accountName, keyHint: '', live: false, updatedAt: new Date().toISOString(),
+  };
+  save();
+  return payouts()[dealershipId];
+}
+
+export async function saveOwnPaymentKeys({ dealershipId, provider, secretKey, webhookSecret }) {
+  await delay(400);
+  const key = String(secretKey || '').trim();
+  if (/^pk_/.test(key)) throw new Error("That's your public key — paste the secret key, the one starting sk_.");
+  if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(key)) throw new Error('A secret key starts with sk_live_ or sk_test_.');
+  if (provider === 'stripe' && !/^whsec_[A-Za-z0-9]+$/.test(String(webhookSecret || '').trim())) {
+    throw new Error('Stripe also needs the webhook signing secret — it starts with whsec_.');
+  }
+  // Only the last four characters are kept, even here — never the key.
+  payouts()[dealershipId] = {
+    method: provider, bankCode: '', bankName: '', accountLast4: '', accountName: '',
+    keyHint: key.slice(-4), live: key.includes('_live_'), updatedAt: new Date().toISOString(),
+  };
+  save();
+  return payouts()[dealershipId];
+}
+
+export async function clearPayout(dealershipId) {
+  delete payouts()[dealershipId];
+  save();
+  return null;
+}
+
+export const payoutWebhookUrl = (dealershipId) => `https://your-project.supabase.co/functions/v1/payments?dealer=${dealershipId}`;
 
 // ── Storefront assistant ───────────────────────────────────────────────────
 // No AI here, and no pretending there is: a scripted responder that knows

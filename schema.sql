@@ -436,7 +436,11 @@ alter table public.payments
   add column if not exists settled_at  timestamptz,
   add column if not exists refunded_at timestamptz,
   add column if not exists email       text default '',
-  add column if not exists detail      jsonb;
+  add column if not exists detail      jsonb,
+  -- Whose account took the money: 'platform' (Forecourt's, split to a dealer's
+  -- bank or not) or 'dealer' (the dealer's own Paystack/Stripe keys). Checking
+  -- and refunding a payment has to use the same account that took it.
+  add column if not exists collected_by text not null default 'platform';
 
 -- ── Stock decrement that cannot race ──────────────────────────────────────
 -- Kept for a dealer who wants to move stock by hand, but no longer called when
@@ -490,6 +494,31 @@ begin
   end if;
   update public.platform_settings set payments_provider = p_provider, updated_at = now() where id = 1;
   return p_provider;
+end;
+$$;
+
+-- Forecourt's cut of a dealer's online payment, taken at the moment Paystack
+-- splits it — only for dealers paid into their bank through Forecourt's own
+-- Paystack. A dealer on their own keys is paid by their provider directly, so
+-- there is nothing for Forecourt to take. Starts at 0: plans are the business.
+alter table public.platform_settings
+  add column if not exists commission_pct numeric not null default 0;
+
+create or replace function public.set_commission(p_pct numeric)
+returns numeric
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can change the commission' using errcode = '42501';
+  end if;
+  if p_pct is null or p_pct < 0 or p_pct > 20 then
+    raise exception 'Commission must be between 0 and 20 percent';
+  end if;
+  update public.platform_settings set commission_pct = round(p_pct, 2), updated_at = now() where id = 1;
+  return round(p_pct, 2);
 end;
 $$;
 
@@ -723,9 +752,15 @@ begin
   select * into p from public.payments where id = p_payment;
   if not found or p.status <> 'paid' then return; end if;
 
+  -- "Paid" follows the money that actually arrived, not what the payment was
+  -- started as: the amount comes from the browser, so a payment begun as
+  -- "full" for less than is owed used to mark the order paid. Now it's paid
+  -- once the whole price has arrived, and a deposit otherwise (a finance
+  -- deposit included — the rest is still owed) — with the real figure in
+  -- amount_paid for the dealer to see.
   if p.kind = 'order' then
     update public.orders
-       set payment_status = case when p.detail->>'intent' = 'full' then 'paid' else 'deposit_paid' end,
+       set payment_status = case when coalesce(amount_paid, 0) + p.amount + 0.5 >= amount then 'paid' else 'deposit_paid' end,
            amount_paid    = coalesce(amount_paid, 0) + p.amount,
            payment_ref    = p.reference,
            payment_provider = p.provider,
@@ -734,7 +769,7 @@ begin
 
   elsif p.kind = 'booking' then
     update public.bookings
-       set payment_status = case when p.detail->>'intent' = 'full' then 'paid' else 'deposit_paid' end,
+       set payment_status = case when coalesce(amount_paid, 0) + p.amount + 0.5 >= total then 'paid' else 'deposit_paid' end,
            amount_paid    = coalesce(amount_paid, 0) + p.amount,
            payment_ref    = p.reference,
            payment_provider = p.provider,
@@ -1051,6 +1086,46 @@ as $$
    limit greatest(1, least(p_limit, 500));
 $$;
 
+-- ── How each dealership gets paid ─────────────────────────────────────────
+-- Two ways, the dealer's choice:
+--   bank     — Forecourt's Paystack takes the payment and pays it straight into
+--              the dealer's bank account (a Paystack subaccount). No keys.
+--   paystack — the dealer's own Paystack or Stripe account, through keys they
+--   stripe     paste in; the money never touches Forecourt's account at all.
+-- No row means neither is set up: the platform account collects, as before.
+--
+-- Nothing here is written from the browser — only the payments function
+-- (service role), after checking the bank account or key with the provider.
+-- The dealer and platform staff can read what is set, never the keys: those
+-- live apart in dealer_payment_secrets, encrypted, which nobody but the
+-- service role can read at all.
+create table if not exists public.dealer_payouts (
+  dealership_id   uuid primary key references public.dealerships(id) on delete cascade,
+  method          text not null check (method in ('bank', 'paystack', 'stripe')),
+  subaccount_code text,
+  bank_code       text,
+  bank_name       text,
+  account_last4   text,
+  account_name    text,
+  key_hint        text,
+  live            boolean,
+  updated_at      timestamptz not null default now()
+);
+alter table public.dealer_payouts enable row level security;
+drop policy if exists dealer_payouts_read on public.dealer_payouts;
+create policy dealer_payouts_read on public.dealer_payouts
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+create table if not exists public.dealer_payment_secrets (
+  dealership_id  uuid primary key references public.dealerships(id) on delete cascade,
+  secret_key     text not null,     -- AES-GCM ciphertext, sealed by the payments function
+  webhook_secret text,              -- Stripe's signing secret, sealed the same way
+  updated_at     timestamptz not null default now()
+);
+-- RLS on and no policies: no browser, however signed in, can read or write these.
+alter table public.dealer_payment_secrets enable row level security;
+revoke all on public.dealer_payment_secrets from anon, authenticated;
+
 -- ── Storefront assistant (Scale plan) ─────────────────────────────────────
 -- Every message costs the platform an AI call, so each one is counted
 -- before it is sent. Only counters live here — never what anyone said. A
@@ -1202,6 +1277,7 @@ revoke all on function public.settle_payment(text)             from public;
 revoke all on function public.refund_payment(text, uuid)       from public;
 revoke all on function public.cancel_mine(text, uuid)          from public;
 revoke all on function public.set_payments_provider(text)      from public;
+revoke all on function public.set_commission(numeric)            from public;
 revoke all on function public.create_dealership(jsonb)         from public;
 revoke all on function public.claim_membership()               from public;
 revoke all on function public.grant_platform_admin(text)       from public;
@@ -1226,6 +1302,7 @@ grant execute on function public.list_platform_admins()       to authenticated;
 grant execute on function public.list_audit_log(int)          to authenticated;
 grant execute on function public.set_payments_provider(text)  to authenticated;
 grant execute on function public.set_assistant_enabled(boolean) to authenticated;
+grant execute on function public.set_commission(numeric)      to authenticated;
 -- Shoppers are anonymous when they pay, so these two are open to anon. Neither
 -- can invent money: start_payment only opens a pending row, and settle_payment
 -- refuses the moment a real provider is connected.
