@@ -58,13 +58,16 @@ function CopyBox({ value }) {
 
 /**
  * How a dealership gets paid. Two ways, its choice:
- *   - into its bank account: Forecourt's Paystack takes the payment and pays
- *     it straight in. Nothing to sign up for — just a bank and a number;
- *   - through its own Paystack or Stripe: it pastes its keys, and customers'
- *     money lands in its own account and dashboard.
- * Either way the money is the dealer's, not held by Forecourt. The keys are
- * checked with the provider and locked away by the payments function — this
- * page never sees one again after it's sent.
+ *   - into its bank account: the platform's Paystack takes the payment and
+ *     pays it straight in. Nothing to sign up for — just a bank and a number;
+ *   - through its own Paystack, Flutterwave or Stripe: it pastes its keys, and
+ *     customers' money lands in its own account and dashboard.
+ * Either way the money is the dealer's, never held by the platform. The keys
+ * are checked with the provider and locked away by the payments function —
+ * this page never sees one again after it's sent.
+ *
+ * Which of those appear is the platform's decision, made in the console; the
+ * currency decides whether the bank route can work at all.
  */
 export default function Payouts({ dealership }) {
   const [payout, setPayout] = useState(undefined);   // undefined while loading, null when not set up

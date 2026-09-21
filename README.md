@@ -103,28 +103,75 @@ follows it. Forecourt bills its own plans in one currency, separately.
 
 ## Payments
 
-There is one switch for the whole platform, in the staff console:
+Two decisions, made in two different places.
 
-| Provider | What happens |
+**The platform decides whether money is real.** One switch in the staff
+console — Test mode or Live — and a tick list of which ways of getting paid a
+dealership may choose from.
+
+| Mode | What happens |
 |---|---|
 | **Test mode** (default) | The full flow runs — a real `payments` row, a real reference, a real settled status — with a simulated card step. No keys, no account. |
-| **Paystack** / **Stripe** | The same buttons redirect to their hosted checkout, and only the provider's webhook may settle a payment. |
+| **Live** | The same buttons redirect to a hosted checkout, and only the provider's webhook may settle a payment. |
+
+**Each dealership decides where its own money lands**, on its Getting paid
+page. The money is never held by the platform.
+
+| Route | How it works |
+|---|---|
+| **Straight into their bank** | The platform's Paystack takes the payment into a subaccount and settles to their account, usually next working day. Naira storefronts only — it is the platform's own Paystack, which settles in one country's currency. Nothing for the dealer to sign up for. |
+| **Their own Paystack / Flutterwave / Stripe** | They paste their secret key. It is checked with the provider, sealed with AES-GCM, and read back only at the moment a payment needs it — never shown again, not even to them. Money lands in their own account and shows in their own dashboard. |
+| **Nothing set up** | The platform collects and pays out by hand. |
+
+The route is decided **server-side on every checkout**, from what the
+dealership has saved — never from anything the browser sends. An earlier
+version trusted a subaccount code out of the request body, which is a stranger
+choosing where the money goes.
 
 Going live is deployment, not a rewrite:
 
 ```bash
 supabase functions deploy payments --no-verify-jwt
-supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…      # or:
+
+# Whichever the platform itself collects through (plan subscriptions, and any
+# dealership that hasn't set its own up):
+supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…
 supabase secrets set STRIPE_SECRET_KEY=sk_live_… STRIPE_WEBHOOK_SECRET=whsec_…
+supabase secrets set FLUTTERWAVE_SECRET_KEY=FLWSECK-… FLUTTERWAVE_WEBHOOK_HASH=…
+
+# Optional, set once: the key that seals dealers' own keys in the vault.
+# Without it the service-role key is used, so rotating that would lock them out.
+supabase secrets set PAYMENT_KEYS_SECRET=$(openssl rand -hex 32)
+
 # point the provider's webhook at <project>.functions.supabase.co/payments
-# then pick the provider in /platform → Payments
+# then flip the switch in /platform → Payments
 ```
 
-Stripe needs a second secret. `STRIPE_SECRET_KEY` authenticates *to* Stripe;
-`STRIPE_WEBHOOK_SECRET` is issued separately when you register the endpoint in
-the Stripe dashboard, and is what lets the function tell a genuine webhook from
-anyone who found the URL and POSTed to it. Paystack signs with its API key
-directly, so it needs nothing extra.
+A dealership on its own keys points its provider at
+`…/functions/v1/payments?dealer=<their id>`, which the Getting paid page shows
+them with a Copy button.
+
+Each provider proves a webhook differently, and each is handled on its own
+terms. **Stripe** signs with a second secret issued when you register the
+endpoint — `STRIPE_SECRET_KEY` authenticates *to* Stripe, `STRIPE_WEBHOOK_SECRET`
+is what tells a genuine webhook from anyone who found the URL. **Paystack**
+signs with its API key directly, so it needs nothing extra. **Flutterwave**
+signs nothing at all: it echoes back whatever secret hash you typed into its
+dashboard, so that is compared in fixed time, and an unset hash never matches.
+
+Flutterwave also talks in whole naira where the other two talk in kobo and
+cents; that converts at the boundary, so one comparison still decides whether
+what was paid is what was owed.
+
+**Forecourt's cut** is 0% by default — plans are the business. It can be set in
+the console, and is taken by Paystack at the moment it splits the payment, so
+only dealerships paid into their bank through the platform's own Paystack can
+be charged one. A dealership on its own keys is paid directly by its provider
+and is never charged.
+
+Paystack will not take more than 10,000,000 in one payment, in any currency. A
+naira storefront selling a car above that needs a flat deposit rather than a
+percentage, or a bank transfer arranged off the platform.
 
 The client cannot fake a payment once that switch moves: `settle_payment()`
 refuses outright when a real provider is configured, and only the edge function
@@ -403,6 +450,33 @@ with their own session so row-level security still applies. No conversation is
 stored; feedback reaches the dealer's **Feedback** tab only when the customer
 presses Send on it.
 
+### Subscriptions, and what happens when one lapses
+
+A plan runs 31 days. `plan_renews_at` is written by `apply_payment()` and is
+the only source of truth — there is no scheduled job, and nothing to drift out
+of step, because the state is derived from the date every time it is read.
+
+| When | What the dealer sees | What customers see |
+|---|---|---|
+| 7 days out | Amber bar across the dashboard with the date and the amount | Nothing |
+| The date passes | Red bar: renew today or the storefront goes dark tomorrow | Nothing |
+| 1 day later | Red bar: your storefront is offline | A short "not taking enquiries right now" page |
+
+The last row is enforced by RLS, not by the browser: `plan_lapsed()` gates the
+vehicles read policy and the order and booking insert policies, so a lapsed
+dealership serves no listings and accepts no orders whatever the client
+believes. `planState()` in `src/lib/subscription.js` says the same thing for
+the warnings, and the two have to change together.
+
+**Nothing is ever deleted.** The dashboard stays fully open, the inventory and
+orders stay exactly as they were, and renewing puts the storefront back at
+once. Renewing early adds to what is left rather than throwing it away. Only
+platform staff delete a dealership, by hand.
+
+Signing up on a paid plan starts the clock, which turns "Scale is free to
+anyone who picks it at signup" into a first month on the house. Free plans, and
+seeded or staff-granted ones with no renewal date, never lapse.
+
 ### Plans are enforced by the database, not just the UI
 
 A dealer can only move to a *cheaper* plan themselves. `guard_dealership_billing`
@@ -419,6 +493,51 @@ refresh.
 
 Both adapters expose the same functions with the same shapes, so no screen
 changes.
+
+### Teaching the assistant, and hearing what it couldn't answer
+
+The assistant knows the inventory and the storefront settings, and nothing
+else. A dealership writes the rest — part exchange, parking, warranty, whatever
+customers actually ask — on its own **The assistant** page, in its own words.
+Those notes ride in a `<house_notes>` block on every message and outrank the
+model's general knowledge. They are capped at 30, because every note is on
+every message and that is a real bill.
+
+Deliberately notes, not an editable system prompt. Facts are one thing; a
+tenant writing instructions is an invitation to talk the assistant out of its
+own rules, and those rules are what stop it quoting a price nobody listed.
+
+When it does have to turn a fair question away it ends its reply with a marker
+the function records in `assistant_gaps`, deduplicated and counted. The same
+page lists them, most-asked first — the only honest answer to "what should I
+write about next", since every line is something a real visitor wanted.
+`record_assistant_gap()` is service-role only: nothing from a browser should
+be able to plant a question a dealer then answers in good faith.
+
+### Renaming the platform, and the legal pages
+
+Everything user-facing says `brand()` rather than a hardcoded name, so the
+platform can be called something else from the console. The name is read
+synchronously from a copy in the browser — it appears in titles and headings
+that render before any request returns — and re-renders only if the fetched
+value actually differs. Renaming asks for the new name to be typed a second
+time.
+
+The Terms and Privacy pages live as plain text in
+[`src/marketing/legalText.js`](src/marketing/legalText.js) and are editable
+from the console, which loads the shipped wording into the editor rather than
+a blank box. An empty override means "use what ships", so there is no way to
+end up with a blank privacy policy. The renderer understands headings, bullets
+and bold and nothing else.
+
+The wording is Nigeria-first — the NDPA as the backbone, GDPR-aware for
+dealerships trading in the UK and EU — and every `[bracketed]` placeholder is
+listed back in the console until it is filled in. It is a serious first draft,
+not legal advice.
+
+One thing renaming does **not** reach: the `<title>`, description and noscript
+line in `public/index.html`, which are served before any JavaScript runs, so a
+search engine reads them as written. Edit those by hand.
 
 ### Seeding real content into production
 

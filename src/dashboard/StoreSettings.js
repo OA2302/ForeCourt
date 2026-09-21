@@ -651,7 +651,7 @@ export default function StoreSettings({ dealership, reload }) {
               <div className="notice quiet">
                 <span>
                   {provider === 'simulated'
-                    ? `${brand()} is in test mode: checkout runs end to end but no card is charged. Once the platform connects Paystack or Stripe, these same buttons take real money.`
+                    ? `${brand()} is in test mode: checkout runs end to end but no card is charged. Once payments go live, these same buttons take real money.`
                     : `Payments are live through ${provider}.`}
                 </span>
               </div>
