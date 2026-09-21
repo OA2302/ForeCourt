@@ -1234,6 +1234,38 @@ create table if not exists public.dealer_payment_secrets (
 alter table public.dealer_payment_secrets enable row level security;
 revoke all on public.dealer_payment_secrets from anon, authenticated;
 
+-- ── The platform's own payment keys ───────────────────────────────────────
+-- The same split as a dealership's: what may be shown lives in one table,
+-- what must never be read back lives in another with no policies at all.
+--
+-- These keys move every payment the platform itself collects — plan
+-- subscriptions, and anything for a dealership that has not set up its own —
+-- so they are written only through the payments function, checked with the
+-- provider first, and sealed with the same AES-GCM vault. A key set here
+-- takes precedence over the matching environment variable, which stays as
+-- the fallback so nothing already deployed stops working.
+create table if not exists public.platform_payment_keys (
+  provider     text primary key check (provider in ('paystack', 'stripe', 'flutterwave')),
+  key_hint     text,             -- last four characters, all that is ever shown
+  live         boolean,
+  has_webhook  boolean not null default false,
+  updated_at   timestamptz not null default now()
+);
+alter table public.platform_payment_keys enable row level security;
+drop policy if exists platform_keys_read on public.platform_payment_keys;
+create policy platform_keys_read on public.platform_payment_keys
+  for select using (public.is_platform_staff());
+
+create table if not exists public.platform_payment_secrets (
+  provider       text primary key check (provider in ('paystack', 'stripe', 'flutterwave')),
+  secret_key     text not null,   -- AES-GCM ciphertext, sealed by the payments function
+  webhook_secret text,            -- Stripe's signing secret / Flutterwave's hash, sealed too
+  updated_at     timestamptz not null default now()
+);
+-- RLS on and no policies: no browser, however signed in, reads or writes these.
+alter table public.platform_payment_secrets enable row level security;
+revoke all on public.platform_payment_secrets from anon, authenticated;
+
 -- ── Storefront assistant (Scale plan) ─────────────────────────────────────
 -- Every message costs the platform an AI call, so each one is counted
 -- before it is sent. Only counters live here — never what anyone said. A

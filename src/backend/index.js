@@ -87,6 +87,11 @@ export const saveOwnPaymentKeys  = (...a) => api.saveOwnPaymentKeys(...a);
 export const clearPayout         = (...a) => api.clearPayout(...a);
 export const payoutWebhookUrl    = (...a) => api.payoutWebhookUrl(...a);
 
+/** The platform's own provider keys — staff only, sealed, never read back. */
+export const listPlatformKeys    = (...a) => api.listPlatformKeys(...a);
+export const savePlatformKeys    = (...a) => api.savePlatformKeys(...a);
+export const clearPlatformKeys   = (...a) => api.clearPlatformKeys(...a);
+
 /**
  * The storefront assistant (Scale plan). Live, a Groq-backed edge function
  * that checks the plan and meters every message; in demo, a labelled script.

@@ -686,6 +686,20 @@ export async function clearPayout(dealershipId) {
   return null;
 }
 
+// ── The platform's own keys ─────────────────────────────────────────────────
+// Read and written only through the payments function, which holds the vault.
+// What comes back is the last four characters and where the key came from —
+// the key itself is never sent to a browser again once it has been saved.
+
+export const listPlatformKeys = async () =>
+  (await invokePayments({ action: 'platform_keys' })).keys || [];
+
+export const savePlatformKeys = async ({ provider, secretKey, webhookSecret }) =>
+  (await invokePayments({ action: 'platform_keys_save', provider, secretKey, webhookSecret })).keys || [];
+
+export const clearPlatformKeys = async (provider) =>
+  (await invokePayments({ action: 'platform_keys_clear', provider })).keys || [];
+
 export const payoutWebhookUrl = (dealershipId) => dealerWebhookUrl(url, dealershipId);
 
 // ── Storefront assistant (Scale plan) ──────────────────────────────────────

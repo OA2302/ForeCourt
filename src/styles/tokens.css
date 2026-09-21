@@ -233,12 +233,6 @@ textarea.input{resize:vertical;min-height:92px;line-height:1.55}
 .toast-error{border-left-color:var(--red)}
 .toast-info{border-left-color:var(--accent)}
 
-/* ── Scrollbar ───────────────────────────────────────────── */
-::-webkit-scrollbar{width:11px;height:11px}
-::-webkit-scrollbar-track{background:transparent}
-::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:99px;border:3px solid var(--bg)}
-::-webkit-scrollbar-thumb:hover{background:var(--faint)}
-
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important}
 }

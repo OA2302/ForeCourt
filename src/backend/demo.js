@@ -689,6 +689,40 @@ export async function saveOwnPaymentKeys({ dealershipId, provider, secretKey, we
   return payouts()[dealershipId];
 }
 
+// The demo has no provider to check a key with, so it keeps the shape and
+// the last four characters and nothing else — enough to try the page.
+export async function listPlatformKeys() {
+  await delay(80);
+  const set = db().settings;
+  if (!set.platformKeys) set.platformKeys = {};
+  return ['paystack', 'stripe', 'flutterwave'].map((provider) => set.platformKeys[provider]
+    || { provider, source: null, hint: null, live: null, hasWebhook: false, updatedAt: null });
+}
+
+export async function savePlatformKeys({ provider, secretKey, webhookSecret }) {
+  await delay(400);
+  const problem = keyProblem(provider, secretKey, webhookSecret);
+  if (problem) throw new Error(problem);
+  const key = String(secretKey).trim();
+  const set = db().settings;
+  if (!set.platformKeys) set.platformKeys = {};
+  set.platformKeys[provider] = {
+    provider, source: 'console', hint: key.slice(-4),
+    live: provider === 'flutterwave' ? !/^FLWSECK_TEST/i.test(key) : key.includes('_live_'),
+    hasWebhook: Boolean(String(webhookSecret || '').trim()), updatedAt: new Date().toISOString(),
+  };
+  save();
+  return listPlatformKeys();
+}
+
+export async function clearPlatformKeys(provider) {
+  await delay(160);
+  const set = db().settings;
+  if (set.platformKeys) delete set.platformKeys[provider];
+  save();
+  return listPlatformKeys();
+}
+
 export async function clearPayout(dealershipId) {
   delete payouts()[dealershipId];
   save();

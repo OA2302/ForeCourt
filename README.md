@@ -133,19 +133,30 @@ Going live is deployment, not a rewrite:
 ```bash
 supabase functions deploy payments --no-verify-jwt
 
-# Whichever the platform itself collects through (plan subscriptions, and any
-# dealership that hasn't set its own up):
-supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…
-supabase secrets set STRIPE_SECRET_KEY=sk_live_… STRIPE_WEBHOOK_SECRET=whsec_…
-supabase secrets set FLUTTERWAVE_SECRET_KEY=FLWSECK-… FLUTTERWAVE_WEBHOOK_HASH=…
-
-# Optional, set once: the key that seals dealers' own keys in the vault.
+# Optional, set once: the key that seals every pasted key in the vault.
 # Without it the service-role key is used, so rotating that would lock them out.
 supabase secrets set PAYMENT_KEYS_SECRET=$(openssl rand -hex 32)
 
 # point the provider's webhook at <project>.functions.supabase.co/payments
-# then flip the switch in /platform → Payments
+# then add the platform's own key and flip the switch in /platform → Payments
 ```
+
+The platform's own keys are pasted into the console, under Payments, the same
+way a dealership pastes its own: checked with the provider, sealed in the same
+vault, and never readable again — the page only ever learns the last four
+characters. They can also be set as environment variables, which is what
+existing deployments use:
+
+```bash
+supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…
+supabase secrets set STRIPE_SECRET_KEY=sk_live_… STRIPE_WEBHOOK_SECRET=whsec_…
+supabase secrets set FLUTTERWAVE_SECRET_KEY=FLWSECK-… FLUTTERWAVE_WEBHOOK_HASH=…
+```
+
+A key set in the console wins over the matching variable, so one can be
+replaced without a redeploy; the variable stays as the fallback, and the
+console says which of the two is actually doing the work rather than leaving
+a configured deployment looking empty.
 
 A dealership on its own keys points its provider at
 `…/functions/v1/payments?dealer=<their id>`, which the Getting paid page shows

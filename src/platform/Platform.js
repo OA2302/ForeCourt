@@ -19,6 +19,7 @@ import { isOut } from '../components/Availability';
 import { setAdminTenant } from './adminTenant';
 import Identity from './Identity';
 import Activity from './Activity';
+import PlatformKeys from './PlatformKeys';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
 import { ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 
@@ -468,6 +469,8 @@ export default function Platform({ session, onSignOut }) {
                   </div>
                 </>
               )}
+
+              <PlatformKeys provider={provider === 'simulated' ? null : provider} />
 
               {/* The menu every dealership sees on its own Getting paid page.
                   Turning one off here does not disturb a dealership already on

@@ -611,3 +611,19 @@
   .act-filters .select-box{min-width:0;flex:1}
   .act-range{width:100%;overflow-x:auto}
 }
+
+/* ── The platform's own provider keys ────────────────────────── */
+.key-list{display:grid;gap:8px}
+.key-row{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);
+}
+.key-row.on{border-color:var(--border-strong);background:var(--surface-2)}
+.key-form{
+  display:grid;gap:14px;margin-top:12px;padding:16px;
+  border:1px solid var(--border-strong);border-radius:var(--r);background:var(--surface-2);
+}
+@media(max-width:640px){
+  .key-row{gap:9px}
+  .key-row .btn{flex:1}
+}

@@ -33,6 +33,9 @@
  *   { action: "payout_bank", dealershipId, bankCode, accountNumber } → paid to that bank
  *   { action: "payout_keys", dealershipId, provider, secretKey, webhookSecret? } → their own keys
  *   { action: "payout_clear", dealershipId }      → back to neither
+ *   { action: "platform_keys" }                   → what the platform itself has set (staff)
+ *   { action: "platform_keys_save", provider, secretKey, webhookSecret? } → set one (staff)
+ *   { action: "platform_keys_clear", provider }   → back to the env variable, or nothing (staff)
  *   a provider webhook POST                       → settle from theirs, unprompted
  *                                                   (…/payments?dealer=<id> for a dealer's own account)
  *
@@ -178,6 +181,12 @@ async function mayManage(req: Request, dealershipId: string) {
   return Boolean(caller && (caller.role === 'platform' || (caller.role === 'dealer' && caller.dealershipId === dealershipId)));
 }
 
+/** Platform staff only. These keys collect for everyone, so a dealer is not enough. */
+async function isStaff(req: Request) {
+  const caller = await callerOf(req);
+  return caller?.role === 'platform';
+}
+
 /** A dealer's own keys, unsealed — only ever at the moment a payment needs them. */
 async function dealerKeys(dealershipId: string) {
   const { data } = await db.from('dealer_payment_secrets').select('secret_key, webhook_secret').eq('dealership_id', dealershipId).maybeSingle();
@@ -195,27 +204,47 @@ type Route = {
 };
 
 const PROVIDER_NAME: Record<string, string> = { paystack: 'Paystack', stripe: 'Stripe', flutterwave: 'Flutterwave' };
-const PLATFORM_KEYS: Record<string, string> = { paystack: PAYSTACK_KEY, stripe: STRIPE_KEY, flutterwave: FLUTTERWAVE_KEY };
+const ENV_KEYS: Record<string, string> = { paystack: PAYSTACK_KEY, stripe: STRIPE_KEY, flutterwave: FLUTTERWAVE_KEY };
+const ENV_HOOKS: Record<string, string> = { paystack: PAYSTACK_KEY, stripe: STRIPE_WEBHOOK_SECRET, flutterwave: FLUTTERWAVE_HASH };
 const KEYED_PROVIDERS: Provider[] = ['paystack', 'stripe', 'flutterwave'];
 
-function platformRoute(provider: string): Route {
-  const key = PLATFORM_KEYS[provider];
-  if (key) return { provider: provider as Provider, key, collectedBy: 'platform' };
-  throw new Error(`Forecourt's ${PROVIDER_NAME[provider] ?? provider} key isn't set up yet.`);
+/**
+ * The platform's own key for a provider: whatever staff saved in the console,
+ * otherwise the environment variable. The console wins so a key can be
+ * changed without a redeploy; the variable stays so nothing already deployed
+ * stops working the moment this ships.
+ */
+async function platformKeys(provider: string) {
+  const { data } = await db.from('platform_payment_secrets')
+    .select('secret_key, webhook_secret').eq('provider', provider).maybeSingle();
+  if (data?.secret_key) {
+    return {
+      secret: await unseal(data.secret_key),
+      webhook: data.webhook_secret ? await unseal(data.webhook_secret) : '',
+    };
+  }
+  return { secret: ENV_KEYS[provider] || '', webhook: ENV_HOOKS[provider] || '' };
+}
+
+async function platformRoute(provider: string): Promise<Route> {
+  const { secret } = await platformKeys(provider);
+  if (secret) return { provider: provider as Provider, key: secret, collectedBy: 'platform' };
+  throw new Error(`The ${PROVIDER_NAME[provider] ?? provider} key isn't set up yet — add it in the platform console under Payments.`);
 }
 
 /** Decided fresh for every checkout, from what the dealership has set up — never from the browser. */
 async function routeFor(payment: Record<string, any>, platformProvider: string): Promise<Route> {
-  if (payment.kind === 'plan' || !payment.dealership_id) return platformRoute(platformProvider);
+  if (payment.kind === 'plan' || !payment.dealership_id) return await platformRoute(platformProvider);
   const { data: payout } = await db.from('dealer_payouts').select('*').eq('dealership_id', payment.dealership_id).maybeSingle();
   if (KEYED_PROVIDERS.includes(payout?.method)) {
     const keys = await dealerKeys(payment.dealership_id);
     if (keys) return { provider: payout.method, key: keys.secret, collectedBy: 'dealer' };
   }
-  if (payout?.method === 'bank' && payout.subaccount_code && PAYSTACK_KEY) {
-    return { provider: 'paystack', key: PAYSTACK_KEY, collectedBy: 'platform', subaccount: payout.subaccount_code };
+  if (payout?.method === 'bank' && payout.subaccount_code) {
+    const { secret } = await platformKeys('paystack');
+    if (secret) return { provider: 'paystack', key: secret, collectedBy: 'platform', subaccount: payout.subaccount_code };
   }
-  return platformRoute(platformProvider);
+  return await platformRoute(platformProvider);
 }
 
 /** The account a payment was actually taken through — to check or refund it with the same one. */
@@ -225,7 +254,7 @@ async function routeOfPayment(payment: Record<string, any>): Promise<Route> {
     if (!keys) throw new Error("This dealership's own payment keys have been removed, so this payment can't be checked here.");
     return { provider: payment.provider, key: keys.secret, collectedBy: 'dealer' };
   }
-  return platformRoute(payment.provider);
+  return await platformRoute(payment.provider);
 }
 
 /** The one write that matters. Idempotent: a replayed webhook changes nothing. */
@@ -445,30 +474,35 @@ async function flutterwaveRefund(reference: string, key: string) {
 }
 
 // ── Setting up how a dealer is paid ─────────────────────────────────────────
-function needPlatformPaystack() {
-  if (!PAYSTACK_KEY) throw new Error("Forecourt's Paystack isn't connected yet, so paying into a bank account isn't available. Your own Paystack or Stripe keys work now.");
+/** The platform's Paystack, whichever way it was set. Paying into a bank needs it. */
+async function needPlatformPaystack() {
+  const { secret } = await platformKeys('paystack');
+  if (!secret) {
+    throw new Error("The platform's Paystack isn't connected yet, so paying into a bank account isn't available. A dealership's own keys still work.");
+  }
+  return secret;
 }
 
 async function payoutBanks() {
-  needPlatformPaystack();
+  const key = await needPlatformPaystack();
   const country = PAYSTACK_COUNTRY[PAYOUT_CURRENCY] || 'nigeria';
-  const rows = await paystack(PAYSTACK_KEY, `/bank?country=${encodeURIComponent(country)}&currency=${PAYOUT_CURRENCY}&perPage=200`);
+  const rows = await paystack(key, `/bank?country=${encodeURIComponent(country)}&currency=${PAYOUT_CURRENCY}&perPage=200`);
   return (rows || [])
     .filter((b: Record<string, unknown>) => b.active !== false && !b.is_deleted)
     .map((b: Record<string, unknown>) => ({ code: String(b.code), name: String(b.name) }));
 }
 
 async function resolveAccount(bankCode: string, accountNumber: string) {
-  needPlatformPaystack();
+  const key = await needPlatformPaystack();
   if (!/^\d{6,20}$/.test(accountNumber)) throw new Error('That account number looks wrong — digits only.');
-  const d = await paystack(PAYSTACK_KEY,
+  const d = await paystack(key,
     `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`)
     .catch(() => { throw new Error("Paystack couldn't find that account at that bank — check the number and the bank."); });
   return String(d.account_name || '');
 }
 
 async function payIntoBank(dealershipId: string, bankCode: string, accountNumber: string) {
-  needPlatformPaystack();
+  const key = await needPlatformPaystack();
   const { data: d } = await db.from('dealerships').select('name, email, currency').eq('id', dealershipId).single();
   if (!d) throw new Error('That dealership no longer exists.');
   if (String(d.currency || '').toUpperCase() !== PAYOUT_CURRENCY) {
@@ -484,15 +518,15 @@ async function payIntoBank(dealershipId: string, bankCode: string, accountNumber
     percentage_charge: 0, primary_contact_email: d.email || undefined,
   };
   const sub = existing?.subaccount_code
-    ? await paystack(PAYSTACK_KEY, `/subaccount/${existing.subaccount_code}`, { method: 'PUT', body: JSON.stringify(fields) })
-    : await paystack(PAYSTACK_KEY, '/subaccount', { method: 'POST', body: JSON.stringify(fields) });
+    ? await paystack(key, `/subaccount/${existing.subaccount_code}`, { method: 'PUT', body: JSON.stringify(fields) })
+    : await paystack(key, '/subaccount', { method: 'POST', body: JSON.stringify(fields) });
   const banks = await payoutBanks().catch(() => []);
   const row = {
     dealership_id: dealershipId, method: 'bank',
     subaccount_code: sub.subaccount_code || existing?.subaccount_code,
     bank_code: bankCode, bank_name: banks.find((b: { code: string }) => b.code === bankCode)?.name || sub.settlement_bank || '',
     account_last4: accountNumber.slice(-4), account_name: accountName || sub.account_name || '',
-    key_hint: null, live: !PAYSTACK_KEY.startsWith('sk_test_'), updated_at: new Date().toISOString(),
+    key_hint: null, live: !key.startsWith('sk_test_'), updated_at: new Date().toISOString(),
   };
   const { error } = await db.from('dealer_payouts').upsert(row);
   if (error) throw new Error(error.message);
@@ -500,8 +534,13 @@ async function payIntoBank(dealershipId: string, bankCode: string, accountNumber
   return row;
 }
 
-/** A dealer's own keys — checked with the provider before anything is kept, then sealed. */
-async function useOwnKeys(dealershipId: string, provider: string, secretKey: string, webhookSecret: string) {
+/**
+ * Everything that can be known about a key without spending it: that it is
+ * the right shape for its provider, that it is a secret and not a public key,
+ * and that the provider itself accepts it. Shared, so a key the platform
+ * pastes is held to exactly the standard a dealership's is.
+ */
+async function checkKeys(provider: string, secretKey: string, webhookSecret: string) {
   const key = String(secretKey || '').trim();
   const whsec = String(webhookSecret || '').trim();
   if (!KEYED_PROVIDERS.includes(provider as Provider)) throw new Error('Choose Paystack, Stripe or Flutterwave.');
@@ -516,7 +555,7 @@ async function useOwnKeys(dealershipId: string, provider: string, secretKey: str
       throw new Error('Flutterwave also needs the secret hash you set in its dashboard — it is how we know a payment really went through.');
     }
   } else {
-    if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(key)) throw new Error('That doesn\'t look like a secret key — it starts with sk_live_ or sk_test_.');
+    if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(key)) throw new Error("That doesn't look like a secret key — it starts with sk_live_ or sk_test_.");
     if (provider === 'stripe' && !/^whsec_[A-Za-z0-9]+$/.test(whsec)) {
       throw new Error("Stripe also needs the webhook signing secret (it starts with whsec_) — it's how we know a payment really went through.");
     }
@@ -530,6 +569,67 @@ async function useOwnKeys(dealershipId: string, provider: string, secretKey: str
       : await fetch('https://api.stripe.com/v1/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.ok).catch(() => false);
   if (!ok) throw new Error(`${PROVIDER_NAME[provider]} didn't accept that key — copy it again from your dashboard.`);
 
+  return {
+    key,
+    whsec,
+    hint: key.slice(-4),
+    live: provider === 'flutterwave' ? !/^FLWSECK_TEST/i.test(key) : key.includes('_live_'),
+  };
+}
+
+/**
+ * The platform's own key for a provider. Same checks, same vault, same
+ * promise that it is never readable again — the only difference is that this
+ * one collects for the platform rather than for one dealership.
+ */
+async function savePlatformKeys(provider: string, secretKey: string, webhookSecret: string) {
+  const { key, whsec, hint, live } = await checkKeys(provider, secretKey, webhookSecret);
+
+  const { error: secretErr } = await db.from('platform_payment_secrets').upsert({
+    provider, secret_key: await seal(key), webhook_secret: whsec ? await seal(whsec) : null,
+    updated_at: new Date().toISOString(),
+  });
+  if (secretErr) throw new Error(secretErr.message);
+
+  const row = { provider, key_hint: hint, live, has_webhook: Boolean(whsec), updated_at: new Date().toISOString() };
+  const { error } = await db.from('platform_payment_keys').upsert(row);
+  if (error) throw new Error(error.message);
+  return row;
+}
+
+async function clearPlatformKeys(provider: string) {
+  if (!KEYED_PROVIDERS.includes(provider as Provider)) throw new Error('Unknown provider');
+  await db.from('platform_payment_secrets').delete().eq('provider', provider);
+  await db.from('platform_payment_keys').delete().eq('provider', provider);
+}
+
+/**
+ * What is set up, for the console to show. Never a key — only its last four,
+ * and where it came from, so staff can see that a variable set at deploy time
+ * is doing the work even though the console box looks empty.
+ */
+async function platformKeyStatus() {
+  const { data } = await db.from('platform_payment_keys').select('*');
+  const saved = new Map((data || []).map((r) => [r.provider, r]));
+  return KEYED_PROVIDERS.map((provider) => {
+    const row = saved.get(provider);
+    if (row) return { provider, source: 'console', hint: row.key_hint, live: row.live, hasWebhook: row.has_webhook, updatedAt: row.updated_at };
+    const envKey = ENV_KEYS[provider];
+    if (envKey) {
+      return {
+        provider, source: 'env', hint: envKey.slice(-4),
+        live: provider === 'flutterwave' ? !/^FLWSECK_TEST/i.test(envKey) : envKey.includes('_live_'),
+        hasWebhook: Boolean(ENV_HOOKS[provider]), updatedAt: null,
+      };
+    }
+    return { provider, source: null, hint: null, live: null, hasWebhook: false, updatedAt: null };
+  });
+}
+
+/** A dealer's own keys — checked with the provider before anything is kept, then sealed. */
+async function useOwnKeys(dealershipId: string, provider: string, secretKey: string, webhookSecret: string) {
+  const { key, whsec, hint, live } = await checkKeys(provider, secretKey, webhookSecret);
+
   const { error: secretErr } = await db.from('dealer_payment_secrets').upsert({
     dealership_id: dealershipId, secret_key: await seal(key), webhook_secret: whsec ? await seal(whsec) : null,
     updated_at: new Date().toISOString(),
@@ -537,8 +637,7 @@ async function useOwnKeys(dealershipId: string, provider: string, secretKey: str
   if (secretErr) throw new Error(secretErr.message);
   const row = {
     dealership_id: dealershipId, method: provider, subaccount_code: null, bank_code: null, bank_name: null,
-    account_last4: null, account_name: null, key_hint: key.slice(-4),
-    live: provider === 'flutterwave' ? !/^FLWSECK_TEST/i.test(key) : key.includes('_live_'),
+    account_last4: null, account_name: null, key_hint: hint, live,
     updated_at: new Date().toISOString(),
   };
   const { error } = await db.from('dealer_payouts').upsert(row);
@@ -587,12 +686,14 @@ Deno.serve(async (req) => {
               : await verifyStripeSignature(rawBody, stripeSig, keys.webhook);
         }
       } else {
-        key = PLATFORM_KEYS[provider];
+        const own = await platformKeys(provider);
+        key = own.secret;
         verified = provider === 'paystack'
-          ? await verifyPaystackSignature(rawBody, paystackSig, PAYSTACK_KEY)
+          // Paystack has no separate webhook secret: the API key signs.
+          ? await verifyPaystackSignature(rawBody, paystackSig, own.secret)
           : provider === 'flutterwave'
-            ? sameSecret(flwHash, FLUTTERWAVE_HASH)
-            : await verifyStripeSignature(rawBody, stripeSig, STRIPE_WEBHOOK_SECRET);
+            ? sameSecret(flwHash, own.webhook)
+            : await verifyStripeSignature(rawBody, stripeSig, own.webhook);
       }
       if (!verified) return json({ error: 'Signature check failed' }, 401);
 
@@ -633,6 +734,19 @@ Deno.serve(async (req) => {
     if (action === 'payout_resolve') {
       return json({ accountName: await resolveAccount(String(payload.bankCode || ''), String(payload.accountNumber || '')) });
     }
+    // The platform's own keys. Staff only, and never readable back — the
+    // status call returns four characters and where the key came from.
+    if (['platform_keys', 'platform_keys_save', 'platform_keys_clear'].includes(action)) {
+      if (!(await isStaff(req))) return json({ error: 'Only platform staff can change these.' }, 403);
+      if (action === 'platform_keys') return json({ keys: await platformKeyStatus() });
+      if (action === 'platform_keys_save') {
+        await savePlatformKeys(String(payload.provider || ''), payload.secretKey, payload.webhookSecret);
+        return json({ keys: await platformKeyStatus() });
+      }
+      await clearPlatformKeys(String(payload.provider || ''));
+      return json({ keys: await platformKeyStatus() });
+    }
+
     if (['payout_bank', 'payout_keys', 'payout_clear'].includes(action)) {
       const dealershipId = String(payload.dealershipId || '');
       if (!dealershipId || !(await mayManage(req, dealershipId))) return json({ error: 'Only this dealership can change how it gets paid.' }, 403);
