@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { IClose, ICheck, IHeart, IShield, IKey, ICal, ICard, ITag, IArrow } from '../components/Icons';
 import Availability, { isOut } from '../components/Availability';
 import { miles } from '../lib/format';
@@ -33,8 +33,36 @@ export default function VehicleDetail({
       ? { action: 'full', icon: <ICard />, label: `Buy now · ${money(vehicle.price)}` }
       : { action: 'enquiry', icon: <ITag />, label: 'Enquire about this' };
 
-  const prev = useCallback(() => setI((n) => (n - 1 + images.length) % images.length), [images.length]);
-  const next = useCallback(() => setI((n) => (n + 1) % images.length), [images.length]);
+  /**
+   * The gallery is a scroll-snap track rather than one <img> whose src gets
+   * swapped. That is what makes it swipeable on a phone — the browser's own
+   * touch scrolling, with its momentum and rubber-banding — and it slides on
+   * a laptop for the same reason, since the arrows just scroll it. The index
+   * follows the scroll position rather than driving it, so a swipe, an arrow,
+   * a thumbnail and an arrow key all end up in the same place.
+   */
+  const track = useRef(null);
+  const goTo = useCallback((n) => {
+    const el = track.current;
+    if (!el) return;
+    el.scrollTo({ left: n * el.clientWidth, behavior: 'smooth' });
+  }, []);
+
+  const prev = useCallback(() => goTo((i - 1 + images.length) % images.length), [goTo, i, images.length]);
+  const next = useCallback(() => goTo((i + 1) % images.length), [goTo, i, images.length]);
+
+  // Switching between the sale and hire photo sets is a different gallery.
+  useEffect(() => {
+    setI(0);
+    if (track.current) track.current.scrollLeft = 0;
+  }, [mode]);
+
+  const onScroll = useCallback(() => {
+    const el = track.current;
+    if (!el || !el.clientWidth) return;
+    const n = Math.round(el.scrollLeft / el.clientWidth);
+    setI((cur) => (n === cur ? cur : Math.max(0, Math.min(images.length - 1, n))));
+  }, [images.length]);
 
   useEffect(() => {
     const h = (e) => {
@@ -72,9 +100,19 @@ export default function VehicleDetail({
       <div className="detail-scrim" onClick={onClose} />
       <aside className="detail" role="dialog" aria-modal="true" aria-label={vehicle.name}>
         <div className="detail-gal">
-          {images.length > 0
-            ? <img src={images[i]} alt={`${vehicle.name}, view ${i + 1} of ${images.length}`} />
-            : <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><span className="empty-icon">🚗</span></div>}
+          {images.length > 0 ? (
+            <div className="gal-track" ref={track} onScroll={onScroll}
+              aria-roledescription="carousel" aria-label={`${vehicle.name}, ${images.length} photos`}>
+              {images.map((src, n) => (
+                <div className="gal-slide" key={src + n} aria-hidden={n !== i}>
+                  <img src={src} alt={`${vehicle.name}, view ${n + 1} of ${images.length}`}
+                    loading={n === 0 ? 'eager' : 'lazy'} draggable={false} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><span className="empty-icon">🚗</span></div>
+          )}
 
           <button className="detail-x" onClick={onClose} aria-label="Close"><IClose /></button>
 
@@ -83,7 +121,10 @@ export default function VehicleDetail({
               <button className="gal-arrow gal-prev" onClick={prev} aria-label="Previous image">‹</button>
               <button className="gal-arrow gal-next" onClick={next} aria-label="Next image">›</button>
               <div className="gal-dots">
-                {images.map((_, n) => <span key={n} className={`gal-dot${n === i ? ' on' : ''}`} />)}
+                {images.map((_, n) => (
+                  <button key={n} type="button" className={`gal-dot${n === i ? ' on' : ''}`}
+                    onClick={() => goTo(n)} aria-label={`Photo ${n + 1} of ${images.length}`} />
+                ))}
               </div>
             </>
           )}
@@ -92,7 +133,7 @@ export default function VehicleDetail({
         {images.length > 1 && (
           <div className="detail-thumbs">
             {images.map((src, n) => (
-              <button key={src + n} className={`thumb${n === i ? ' on' : ''}`} onClick={() => setI(n)}
+              <button key={src + n} className={`thumb${n === i ? ' on' : ''}`} onClick={() => goTo(n)}
                 aria-label={`Show photo ${n + 1}`}>
                 <img src={src} alt="" loading="lazy" />
               </button>

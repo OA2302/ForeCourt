@@ -242,3 +242,36 @@ textarea.input{resize:vertical;min-height:92px;line-height:1.55}
   width:100%;height:100%;display:block;
   object-fit:contain;border-radius:inherit;
 }
+
+/* ── Pager ───────────────────────────────────────────────── */
+/* Under any long grid or table. Wide screens get numbered pages; narrow ones
+   get "Page 2 of 4" between the arrows, because a row of numbers at 390px is
+   either too small to hit or too wide to fit. */
+.pager{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  margin-top:26px;padding-top:18px;border-top:1px solid var(--border);
+}
+.pager-count{font-size:12.5px;color:var(--muted)}
+.pager-ctl{display:flex;align-items:center;gap:6px;margin-left:auto}
+.pager-nums{display:flex;align-items:center;gap:4px}
+.pager-step,.pager-num{
+  min-width:34px;height:34px;padding:0 9px;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;
+  color:var(--text);background:var(--surface);
+  border:1px solid var(--border);border-radius:var(--r-sm);
+  cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease;
+}
+.pager-step svg{width:15px;height:15px}
+.pager-step:hover:not(:disabled),.pager-num:hover:not(.on){background:var(--surface-2);border-color:var(--border-strong)}
+.pager-step:disabled{opacity:.4;cursor:not-allowed}
+.pager-num.on{color:#fff;background:var(--accent);border-color:var(--accent)}
+.pager-gap{padding:0 2px;font-size:13px;color:var(--faint)}
+.pager-of{display:none;font-size:13px;font-weight:600;color:var(--text);padding:0 6px;white-space:nowrap}
+@media(max-width:640px){
+  .pager{justify-content:center}
+  .pager-count{width:100%;text-align:center}
+  .pager-ctl{margin-left:0}
+  .pager-nums{display:none}
+  .pager-of{display:block}
+}

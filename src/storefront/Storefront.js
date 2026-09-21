@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   getDealership, listVehicles, listSavedVehicles, saveVehicle, unsaveVehicle, dealershipAvailability,
   myBookings, assistantEnabled,
@@ -19,6 +19,7 @@ import VehicleCard from './VehicleCard';
 import VehicleDetail from './VehicleDetail';
 import CheckoutModal from './CheckoutModal';
 import Assistant from './Assistant';
+import Pager, { usePaged } from '../components/Pager';
 
 const SORTS = [
   { value: 'featured', label: 'Featured first' },
@@ -55,6 +56,7 @@ export default function Storefront({ slug, session, onSession }) {
   const [contactOpen, setContactOpen] = useState(false);
 
   const [detail, setDetail] = useState(null);
+  const gridTop = useRef(null);
   const [checkout, setCheckout] = useState(null);
 
   useBrand(dealership);
@@ -233,6 +235,9 @@ export default function Storefront({ slug, session, onSession }) {
     // Whatever the sort, anything unavailable sinks to the bottom.
     return rows.sort((a, b) => Number(isOut(a, held[a.id], mode)) - Number(isOut(b, held[b.id], mode)));
   }, [vehicles, inMode, q, body, sort, showFavsOnly, favs, mode, held]);
+
+  // A change to any of these makes it a different list, so paging starts over.
+  const paged = usePaged(shown, `${mode}|${q}|${body}|${sort}|${showFavsOnly}`);
 
   const priceRange = useMemo(() => {
     const live = vehicles.filter(inMode).filter((v) => !isOut(v, held[v.id], mode));
@@ -422,7 +427,7 @@ export default function Storefront({ slug, session, onSession }) {
       </div>
 
       {/* ── Grid ────────────────────────────────────────────── */}
-      <main className="wrap" style={{ flex: 1 }}>
+      <main className="wrap" style={{ flex: 1 }} ref={gridTop}>
         {shown.length === 0 ? (
           <Empty
             icon={showFavsOnly ? '💙' : '🔎'}
@@ -437,23 +442,30 @@ export default function Storefront({ slug, session, onSession }) {
             )}
           />
         ) : (
-          <div className="v-grid">
-            {shown.map((v) => (
-              <VehicleCard
-                key={v.id}
-                vehicle={v}
-                dealership={dealership}
-                held={held[v.id] || 0}
-                mine={myBooked.has(v.id)}
-                isOwner={isOwner}
-                mode={mode}
-                isFav={favs.has(v.id)}
-                onFav={toggleFav}
-                onOpen={setDetail}
-                onAct={act}
-              />
-            ))}
-          </div>
+          <>
+            <div className="v-grid">
+              {paged.slice.map((v) => (
+                <VehicleCard
+                  key={v.id}
+                  vehicle={v}
+                  dealership={dealership}
+                  held={held[v.id] || 0}
+                  mine={myBooked.has(v.id)}
+                  isOwner={isOwner}
+                  mode={mode}
+                  isFav={favs.has(v.id)}
+                  onFav={toggleFav}
+                  onOpen={setDetail}
+                  onAct={act}
+                />
+              ))}
+            </div>
+            <Pager
+              {...paged}
+              label={mode === 'rent' ? 'to hire' : 'cars'}
+              onMove={() => gridTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            />
+          </>
         )}
       </main>
 
