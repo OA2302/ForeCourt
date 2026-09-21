@@ -546,3 +546,65 @@
   font-family:var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size:12.5px;line-height:1.65;resize:vertical;min-height:200px;white-space:pre-wrap;
 }
+
+/* ── Activity chart ──────────────────────────────────────────── */
+.act-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
+.act-filters .select-box{min-width:200px}
+.act-range button{padding:7px 13px;font-size:12.5px;font-weight:600;color:var(--muted);background:transparent;white-space:nowrap}
+.act-range button.on{color:var(--ink);background:var(--surface)}
+
+.act-figures{display:flex;gap:26px;flex-wrap:wrap;margin-bottom:20px}
+.act-fig-k{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);font-weight:550}
+.act-dot{width:9px;height:9px;border-radius:3px;flex-shrink:0}
+.act-fig-v{font-size:23px;font-weight:740;letter-spacing:-0.035em;margin-top:4px;line-height:1.1}
+.act-fig-n{font-size:11.5px;color:var(--faint);margin-top:2px}
+
+/* One row of columns. Each column is the full hit target, so a 3px bar on a
+   quiet Tuesday is still easy to hover. */
+.act-chart{
+  position:relative;display:flex;align-items:flex-end;gap:3px;
+  height:180px;padding:18px 0 0;
+  border-bottom:1px solid var(--border);
+}
+.act-col{
+  flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;
+  position:relative;cursor:default;border-radius:var(--r-xs) var(--r-xs) 0 0;
+}
+.act-col:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.act-col.on{background:var(--surface-2)}
+.act-stack{display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:2px}
+.act-bar{width:100%;border-radius:3px 3px 0 0;min-height:2px;transition:opacity .15s}
+/* The sale bar sits on the baseline, so only its top corners round. */
+.act-bar.sale{background:var(--chart-1);border-radius:0}
+.act-stack .act-bar.sale:first-child{border-radius:3px 3px 0 0}
+.act-bar.hire{background:var(--chart-2)}
+.act-col.on .act-bar{opacity:.82}
+.act-x{
+  position:absolute;top:100%;left:50%;transform:translateX(-50%);
+  padding-top:7px;font-size:10.5px;color:var(--faint);white-space:nowrap;
+}
+/* The busiest bucket's count, with a line at the height it means -- a lone
+   number floating over the plot says nothing about what it measures. */
+.act-peak{
+  position:absolute;top:0;left:0;right:0;
+  font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums;
+  padding-bottom:3px;border-bottom:1px dashed var(--border);
+}
+.act-tip{
+  position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);
+  display:flex;flex-direction:column;gap:3px;z-index:5;
+  padding:8px 10px;border-radius:var(--r-sm);white-space:nowrap;
+  background:var(--ink);color:#fff;font-size:11.5px;box-shadow:var(--sh-md);
+}
+.act-tip strong{font-size:11px;opacity:.75;font-weight:600}
+.act-tip span{display:flex;align-items:center;gap:6px}
+.act-tip i,.act-legend i{width:8px;height:8px;border-radius:2px;display:inline-block;flex-shrink:0}
+.act-legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:30px;font-size:12px;color:var(--muted)}
+.act-legend span{display:flex;align-items:center;gap:7px}
+.act-empty{font-size:13.5px;color:var(--muted);padding:28px 0}
+@media(max-width:640px){
+  .act-figures{gap:18px}
+  .act-chart{height:150px;gap:2px}
+  .act-filters .select-box{min-width:0;flex:1}
+  .act-range{width:100%;overflow-x:auto}
+}

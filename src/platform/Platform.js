@@ -18,6 +18,7 @@ import { money, compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { setAdminTenant } from './adminTenant';
 import Identity from './Identity';
+import Activity from './Activity';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
 import { ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 
@@ -51,6 +52,9 @@ export default function Platform({ session, onSignOut }) {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [confirm, setConfirm] = useState(null);
+  const [confirmName, setConfirmName] = useState('');   // typed back, for a delete
+  const [confirmSuspend, setConfirmSuspend] = useState(null);
+  const [confirmAssistant, setConfirmAssistant] = useState(false);
   const [confirmPlan, setConfirmPlan] = useState(null); // { dealership, plan, consequences }
   const [dropAdmin, setDropAdmin] = useState(null);
   const [invite, setInvite] = useState('');
@@ -67,6 +71,7 @@ export default function Platform({ session, onSignOut }) {
   const [commissionDraft, setCommissionDraft] = useState('0');
   const [assistantOn, setAssistantOn] = useState(false);
   const [payments, setPayments] = useState([]);
+  const [deals, setDeals] = useState({ orders: [], bookings: [] });
   const [auditLog, setAuditLog] = useState([]);
 
   const load = useCallback(async () => {
@@ -89,6 +94,7 @@ export default function Platform({ session, onSignOut }) {
                + rents.filter((b) => b.status === 'pending').length,
       };
     }));
+    setDeals({ orders, bookings });
 
     try { setAdmins(await listPlatformAdmins()); }
     catch (err) { console.warn('listPlatformAdmins:', err.message); }
@@ -116,9 +122,16 @@ export default function Platform({ session, onSignOut }) {
 
   useEffect(() => { load(); document.title = `Platform console · ${brand()}`; }, [load]);
 
-  const toggleStatus = async (d) => {
+  // Suspending takes a live business offline, so it says what that costs in
+  // their own numbers first. Putting one back costs nothing, so it just goes.
+  const askStatus = (d) => {
+    if (d.status !== 'active') { setStatus(d, 'active'); return; }
+    setConfirmSuspend(d);
+  };
+
+  const setStatus = async (d, status) => {
+    setConfirmSuspend(null);
     setBusy(d.id);
-    const status = d.status === 'active' ? 'suspended' : 'active';
     try {
       await updateDealership(d.id, { status });
       await load();
@@ -198,6 +211,7 @@ export default function Platform({ session, onSignOut }) {
   };
 
   const toggleAssistant = async (on) => {
+    setConfirmAssistant(false);
     setBusy('assistant');
     try {
       await setAssistantEnabled(on);
@@ -286,6 +300,8 @@ export default function Platform({ session, onSignOut }) {
               note={`${rows.reduce((s, d) => s + d.deals, 0)} orders and bookings${otherPots ? ` · ${otherPots} other currenc${otherPots === 1 ? 'y' : 'ies'} not counted` : ''}`} />
           </div>
 
+          <Activity dealerships={rows} orders={deals.orders} bookings={deals.bookings} />
+
           <div className="sec">
             <div className="sec-hd">
               <div>
@@ -351,7 +367,7 @@ export default function Platform({ session, onSignOut }) {
                           <td data-label="Status">
                             <button
                               className={`pill ${d.status === 'active' ? 'pill-green' : 'pill-grey'}`}
-                              onClick={() => toggleStatus(d)} disabled={busy === d.id}
+                              onClick={() => askStatus(d)} disabled={busy === d.id}
                               title={d.status === 'active' ? 'Suspend this dealership' : 'Reactivate'}
                             >
                               <span className="pill-dot" />{d.status}
@@ -363,7 +379,7 @@ export default function Platform({ session, onSignOut }) {
                                 Open<IArrow />
                               </button>
                               <Link to={`/d/${d.slug}`} className="mini" title="Open storefront"><IExternal /></Link>
-                              <button className="mini danger" onClick={() => setConfirm(d)} title="Remove tenant"><ITrash /></button>
+                              <button className="mini danger" onClick={() => { setConfirmName(''); setConfirm(d); }} title="Remove tenant"><ITrash /></button>
                             </div>
                           </td>
                         </tr>
@@ -577,7 +593,7 @@ export default function Platform({ session, onSignOut }) {
                 </div>
               )}
               <button type="button" className={`btn ${assistantOn ? 'btn-ghost' : 'btn-primary'}`}
-                disabled={busy === 'assistant'} onClick={() => toggleAssistant(!assistantOn)}>
+                disabled={busy === 'assistant'} onClick={() => (assistantOn ? setConfirmAssistant(true) : toggleAssistant(true))}>
                 {busy === 'assistant' ? <Spinner size={14} /> : assistantOn ? 'Switch it off' : 'Switch it on'}
               </button>
               <p className="hint" style={{ marginTop: 10 }}>
@@ -708,11 +724,69 @@ export default function Platform({ session, onSignOut }) {
         </div>
       </div>
 
+      {confirmSuspend && (
+        <Confirm
+          title={`Take ${confirmSuspend.name} offline?`}
+          message={
+            <>
+              Their storefront stops answering straight away:
+              <br />
+              • {confirmSuspend.listings} listing{confirmSuspend.listings !== 1 ? 's' : ''} stop showing, and
+              {' '}<strong>/d/{confirmSuspend.slug}</strong> shows nothing at all.
+              <br />
+              • No new orders, bookings or enquiries can be placed.
+              {confirmSuspend.pending > 0 && (
+                <>
+                  <br />
+                  • <strong>{confirmSuspend.pending} order{confirmSuspend.pending !== 1 ? 's' : ''} still waiting
+                  on them</strong> can’t be completed until they are back.
+                </>
+              )}
+              <br />
+              Nothing is deleted, and putting them back is one click.
+            </>
+          }
+          confirmLabel="Suspend them"
+          onConfirm={() => setStatus(confirmSuspend, 'suspended')}
+          onCancel={() => setConfirmSuspend(null)}
+        />
+      )}
+
+      {confirmAssistant && (
+        <Confirm
+          title="Switch the assistant off everywhere?"
+          message={
+            <>
+              Every Scale storefront loses its chat assistant immediately — the button disappears, and a
+              conversation someone is part-way through stops answering. Dealerships aren’t told, and their
+              plan doesn’t change, so they will notice before they hear from you. Switching it back on is
+              one click.
+            </>
+          }
+          confirmLabel="Switch it off"
+          onConfirm={() => toggleAssistant(false)}
+          onCancel={() => setConfirmAssistant(false)}
+        />
+      )}
+
       {confirm && (
         <Confirm
-          title={`Remove ${confirm.name}?`}
-          message="Their storefront, inventory, orders and bookings all go with them. This cannot be undone."
-          confirmLabel="Remove tenant"
+          title={`Delete ${confirm.name} for good?`}
+          message={
+            <>
+              This erases <strong>{confirm.listings} listing{confirm.listings !== 1 ? 's' : ''}</strong>,
+              {' '}<strong>{confirm.deals} order{confirm.deals !== 1 ? 's' : ''} and booking{confirm.deals !== 1 ? 's' : ''}</strong>
+              {confirm.gmv > 0 && <> worth {compactMoney(confirm.gmv)}</>}, their storefront at{' '}
+              <strong>/d/{confirm.slug}</strong>, and every customer record attached to them.
+              <br /><br />
+              <strong>It cannot be undone.</strong> If you only want them off the air for a while, suspend
+              them instead — that keeps all of it. Type their name to confirm.
+              <input className="input" style={{ marginTop: 12 }} autoFocus value={confirmName}
+                placeholder={confirm.name} onChange={(e) => setConfirmName(e.target.value)} />
+            </>
+          }
+          confirmLabel="Delete permanently"
+          confirmDisabled={confirmName.trim() !== confirm.name}
           onConfirm={() => remove(confirm)}
           onCancel={() => setConfirm(null)}
         />

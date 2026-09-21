@@ -10,7 +10,7 @@ import { visibleIds } from '../lib/plans';
 import { imagesFor, stockFor } from '../lib/offer';
 import VehicleForm from './VehicleForm';
 
-export default function Inventory({ dealership, vehicles, reload }) {
+export default function Inventory({ dealership, vehicles, orders = [], bookings = [], reload }) {
   const [editing, setEditing] = useState(null);   // vehicle | 'new' | null
   const [confirm, setConfirm] = useState(null);
   const [busyId, setBusyId] = useState(null);
@@ -89,6 +89,11 @@ export default function Inventory({ dealership, vehicles, reload }) {
     setConfirm(null);
     reload();
   };
+
+  /** Customers with an unfinished order or hire on this car. */
+  const OPEN = ['pending', 'confirmed', 'deposit_paid', 'paid', 'active'];
+  const waitingOn = (v) => [...orders, ...bookings]
+    .filter((r) => r.vehicleId === v.id && OPEN.includes(r.status)).length;
 
   if (editing) {
     return (
@@ -274,7 +279,19 @@ export default function Inventory({ dealership, vehicles, reload }) {
       {confirm && (
         <Confirm
           title={`Delete ${confirm.name}?`}
-          message="The listing disappears from your storefront right away. Past orders keep their record of it."
+          message={
+            <>
+              The listing disappears from your storefront right away, and past orders keep their record of it.
+              {waitingOn(confirm) > 0 && (
+                <>
+                  <br /><br />
+                  <strong>{waitingOn(confirm)} customer{waitingOn(confirm) !== 1 ? 's are' : ' is'} still waiting on this
+                  car</strong> — an order or hire that isn’t finished yet. Deleting it doesn’t cancel theirs,
+                  and you will still have to sort it out with them.
+                </>
+              )}
+            </>
+          }
           onConfirm={() => remove(confirm)}
           onCancel={() => setConfirm(null)}
         />

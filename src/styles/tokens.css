@@ -33,6 +33,15 @@
   --red:#c02626;        --red-soft:rgba(192,38,38,0.09);     --red-line:rgba(192,38,38,0.22);
   --violet:#6d28d9;     --violet-soft:rgba(109,40,217,0.09);
 
+  /* Chart series. Not the accent -- a tenant overrides that at runtime, and a
+     chart whose colours change with the brand cannot be labelled once. Not a
+     status colour either: amber and red mean "pending" and "wrong" here, and
+     a bar is neither. Blue and magenta because they are the pair that passed
+     the colour-blindness check -- blue against violet reads as one colour to
+     a deuteranope (delta-E 0.4), which is how they were nearly shipped. */
+  --chart-1:#2451d6;
+  --chart-2:#b02a6b;
+
   /* Shape */
   --r-xs:6px; --r-sm:9px; --r:13px; --r-lg:20px; --r-full:999px;
 

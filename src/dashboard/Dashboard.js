@@ -102,7 +102,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
 
   const body = {
     overview: <Overview dealership={dealership} vehicles={vehicles} orders={orders} bookings={bookings} onGo={go} />,
-    inventory: <Inventory dealership={dealership} vehicles={vehicles} reload={load} />,
+    inventory: <Inventory dealership={dealership} vehicles={vehicles} orders={orders} bookings={bookings} reload={load} />,
     orders: <Orders kind="sale" rows={orders} dealership={dealership} reload={load} openId={openId} />,
     rentals: <Orders kind="rent" rows={bookings} dealership={dealership} reload={load} openId={openId} />,
     storefront: <StoreSettings dealership={dealership} reload={load} />,
