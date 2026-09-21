@@ -489,11 +489,44 @@ begin
   if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
     raise exception 'Only platform staff can change the payments provider' using errcode = '42501';
   end if;
-  if p_provider not in ('simulated', 'paystack', 'stripe') then
+  if p_provider not in ('simulated', 'paystack', 'stripe', 'flutterwave') then
     raise exception 'Unknown provider: %', p_provider;
   end if;
   update public.platform_settings set payments_provider = p_provider, updated_at = now() where id = 1;
   return p_provider;
+end;
+$$;
+
+-- Which ways of getting paid a dealership may choose from. Forecourt's own
+-- provider (above) is where plan subscriptions land and who collects for a
+-- dealership that hasn't set anything up; this is the menu every dealership
+-- sees on its own "Getting paid" page.
+alter table public.platform_settings
+  add column if not exists payment_options text[] not null
+  default array['bank', 'paystack', 'stripe', 'flutterwave'];
+
+create or replace function public.set_payment_options(p_options text[])
+returns text[]
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  cleaned text[];
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can change the payment options' using errcode = '42501';
+  end if;
+  select array_agg(distinct o order by o) into cleaned
+    from unnest(p_options) as o
+   where o in ('bank', 'paystack', 'stripe', 'flutterwave');
+  -- Turning every option off would leave dealers no way to be paid at all
+  -- and no explanation why, so it is refused rather than quietly allowed.
+  if cleaned is null or array_length(cleaned, 1) = 0 then
+    raise exception 'Leave at least one way for a dealership to get paid';
+  end if;
+  update public.platform_settings set payment_options = cleaned, updated_at = now() where id = 1;
+  return cleaned;
 end;
 $$;
 
@@ -1354,6 +1387,7 @@ revoke all on function public.settle_payment(text)             from public;
 revoke all on function public.refund_payment(text, uuid)       from public;
 revoke all on function public.cancel_mine(text, uuid)          from public;
 revoke all on function public.set_payments_provider(text)      from public;
+revoke all on function public.set_payment_options(text[])       from public;
 revoke all on function public.set_commission(numeric)            from public;
 revoke all on function public.create_dealership(jsonb)         from public;
 revoke all on function public.claim_membership()               from public;
@@ -1381,6 +1415,7 @@ grant execute on function public.list_platform_admins()       to authenticated;
 -- log_action stays uncallable from outside; only staff read the log it fills.
 grant execute on function public.list_audit_log(int)          to authenticated;
 grant execute on function public.set_payments_provider(text)  to authenticated;
+grant execute on function public.set_payment_options(text[])   to authenticated;
 grant execute on function public.set_assistant_enabled(boolean) to authenticated;
 grant execute on function public.set_commission(numeric)      to authenticated;
 -- Shoppers are anonymous when they pay, so these two are open to anon. Neither

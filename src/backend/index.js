@@ -66,6 +66,7 @@ export const removeVideo       = (...a) => api.removeVideo?.(...a);
 export const paymentsMode        = (...a) => api.paymentsMode(...a);
 export const setPaymentsProvider = (...a) => api.setPaymentsProvider(...a);
 export const setCommission       = (...a) => api.setCommission(...a);
+export const setPaymentOptions   = (...a) => api.setPaymentOptions(...a);
 
 /**
  * How a dealership gets paid: into its bank through Forecourt's Paystack, or

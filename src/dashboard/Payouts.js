@@ -5,13 +5,41 @@ import {
 } from '../backend';
 import { ICheck, IShield } from '../components/Icons';
 import { toast, Spinner, Confirm } from '../components/Ui';
-import { canPayIntoBank, keyProblem, payoutSummary } from '../lib/payouts';
+import { canPayIntoBank, keyProblem, payoutSummary, needsWebhookSecret, PROVIDER_NAMES, ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 import { planFor } from '../lib/plans';
 import { date } from '../lib/format';
 
 const WHERE_KEYS = {
   paystack: 'Paystack dashboard → Settings → API Keys & Webhooks.',
   stripe: 'Stripe dashboard → Developers → API keys.',
+  flutterwave: 'Flutterwave dashboard → Settings → API.',
+};
+
+// Each provider's own name for the second secret, and where it lives.
+const WHERE_HOOK = {
+  stripe: {
+    label: 'Webhook signing secret',
+    placeholder: 'whsec_...',
+    hint: 'Stripe -> Developers -> Webhooks -> Add endpoint with the address below, then reveal its signing secret.',
+  },
+  flutterwave: {
+    label: 'Secret hash',
+    placeholder: 'Anything you like, kept secret',
+    hint: 'Flutterwave -> Settings -> Webhooks. Type a secret of your own into "Secret hash", save it there, and paste the same thing here.',
+  },
+};
+
+const WHERE_WEBHOOK = {
+  paystack: ' In Paystack: Settings -> API Keys & Webhooks, paste it into Webhook URL, and save.',
+  stripe: ' In Stripe: Developers -> Webhooks -> Add endpoint, paste this, and choose the event checkout.session.completed.',
+  flutterwave: ' In Flutterwave: Settings -> Webhooks, paste it into Webhook URL alongside your secret hash, and save.',
+};
+
+/** "Paystack, Stripe or Flutterwave" — an ordinary English list, however many. */
+const listNames = (ids) => {
+  const names = ids.map((id) => PROVIDER_NAMES[id]).filter(Boolean);
+  if (names.length <= 1) return names[0] || 'provider';
+  return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
 };
 
 function CopyBox({ value }) {
@@ -39,18 +67,26 @@ function CopyBox({ value }) {
  */
 export default function Payouts({ dealership }) {
   const [payout, setPayout] = useState(undefined);   // undefined while loading, null when not set up
-  const [mode, setMode] = useState({ provider: 'simulated', commission: 0 });
+  const [mode, setMode] = useState({ provider: 'simulated', commission: 0, options: ALL_PAYMENT_OPTIONS });
   const [choosing, setChoosing] = useState(null);    // 'bank' | 'keys' | null
   const [confirmStop, setConfirmStop] = useState(false);
 
-  const bankOk = canPayIntoBank(dealership.currency);
+  // Forecourt decides which ways of getting paid exist; the currency decides
+  // whether the bank route can work here.
+  const keyProviders = mode.options.filter((o) => o !== 'bank');
+  const bankOffered = mode.options.includes('bank');
+  const bankOk = bankOffered && canPayIntoBank(dealership.currency);
   const plan = planFor(dealership);
   const takesMoney = plan.deposits || plan.rentals;
 
   const load = useCallback(async () => {
     const [p, m] = await Promise.all([getPayout(dealership.id), paymentsMode().catch(() => ({}))]);
     setPayout(p || null);
-    setMode({ provider: m.provider || 'simulated', commission: Number(m.commission) || 0 });
+    setMode({
+      provider: m.provider || 'simulated',
+      commission: Number(m.commission) || 0,
+      options: m.options?.length ? m.options : ALL_PAYMENT_OPTIONS,
+    });
   }, [dealership.id]);
 
   useEffect(() => { load(); }, [load]);
@@ -103,10 +139,8 @@ export default function Payouts({ dealership }) {
                   <div className="label" style={{ marginBottom: 6 }}>Your webhook address</div>
                   <CopyBox value={payoutWebhookUrl(dealership.id)} />
                   <p className="hint" style={{ marginTop: 6 }}>
-                    It’s how {payout.method === 'stripe' ? 'Stripe' : 'Paystack'} tells us a payment went through, so the order is marked paid on its own.
-                    {payout.method === 'stripe'
-                      ? ' In Stripe: Developers → Webhooks → Add endpoint, paste this, and choose the event checkout.session.completed.'
-                      : ' In Paystack: Settings → API Keys & Webhooks, paste it into Webhook URL, and save.'}
+                    It’s how {PROVIDER_NAMES[payout.method]} tells us a payment went through, so the order is marked paid on its own.
+                    {WHERE_WEBHOOK[payout.method] || ''}
                   </p>
                 </div>
               )}
@@ -136,32 +170,40 @@ export default function Payouts({ dealership }) {
         </div>
         <div className="sec-bd">
           <div className="provider-picks">
-            <button type="button" className={`provider-pick${choosing === 'bank' ? ' on' : ''}`}
-              onClick={() => setChoosing('bank')} disabled={!bankOk} aria-pressed={choosing === 'bank'}>
-              <span className="provider-mark">🏦</span>
-              <span>
-                <strong>Straight into my bank</strong>
-                <span className="hint">
-                  {bankOk
-                    ? 'Easiest. Add your bank and account number — Paystack pays each payment in, usually the next working day.'
-                    : `For naira storefronts. On ${dealership.currency}, use your own Paystack or Stripe instead.`}
+            {bankOffered && (
+              <button type="button" className={`provider-pick${choosing === 'bank' ? ' on' : ''}`}
+                onClick={() => setChoosing('bank')} disabled={!bankOk} aria-pressed={choosing === 'bank'}>
+                <span className="provider-mark">🏦</span>
+                <span>
+                  <strong>Straight into my bank</strong>
+                  <span className="hint">
+                    {bankOk
+                      ? 'Easiest. Add your bank and account number — Paystack pays each payment in, usually the next working day.'
+                      : `For naira storefronts. On ${dealership.currency}, use your own ${listNames(keyProviders)} instead.`}
+                  </span>
                 </span>
-              </span>
-              {payout?.method === 'bank' && <ICheck />}
-            </button>
-            <button type="button" className={`provider-pick${choosing === 'keys' ? ' on' : ''}`}
-              onClick={() => setChoosing('keys')} aria-pressed={choosing === 'keys'}>
-              <span className="provider-mark">🔑</span>
-              <span>
-                <strong>My own Paystack or Stripe</strong>
-                <span className="hint">If your business already has one. Payments land in your own account and show in its dashboard.</span>
-              </span>
-              {own && <ICheck />}
-            </button>
+                {payout?.method === 'bank' && <ICheck />}
+              </button>
+            )}
+            {keyProviders.length > 0 && (
+              <button type="button" className={`provider-pick${choosing === 'keys' ? ' on' : ''}`}
+                onClick={() => setChoosing('keys')} aria-pressed={choosing === 'keys'}>
+                <span className="provider-mark">🔑</span>
+                <span>
+                  <strong>My own {listNames(keyProviders)}</strong>
+                  <span className="hint">If your business already has one. Payments land in your own account and show in its dashboard.</span>
+                </span>
+                {own && <ICheck />}
+              </button>
+            )}
           </div>
 
-          {choosing === 'bank' && <BankForm dealership={dealership} commission={mode.commission} onSaved={(p) => saved(p, 'Done — payments now go straight to your bank')} />}
-          {choosing === 'keys' && <KeysForm dealership={dealership} current={own ? payout.method : null} onSaved={(p) => saved(p, 'Connected — payments now go to your own account')} />}
+          {choosing === 'bank' && bankOk && <BankForm dealership={dealership} commission={mode.commission} onSaved={(p) => saved(p, 'Done — payments now go straight to your bank')} />}
+          {choosing === 'keys' && keyProviders.length > 0 && (
+            <KeysForm dealership={dealership} providers={keyProviders}
+              current={own && keyProviders.includes(payout.method) ? payout.method : null}
+              onSaved={(p) => saved(p, 'Connected — payments now go to your own account')} />
+          )}
         </div>
       </div>
 
@@ -257,8 +299,8 @@ function BankForm({ dealership, commission, onSaved }) {
   );
 }
 
-function KeysForm({ dealership, current, onSaved }) {
-  const [provider, setProvider] = useState(current || 'paystack');
+function KeysForm({ dealership, providers, current, onSaved }) {
+  const [provider, setProvider] = useState(current || providers[0]);
   const [secretKey, setSecretKey] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
   const [busy, setBusy] = useState(false);
@@ -279,47 +321,57 @@ function KeysForm({ dealership, current, onSaved }) {
 
   return (
     <form onSubmit={save} style={{ marginTop: 18, display: 'grid', gap: 14 }} autoComplete="off">
-      <div className="stepper" style={{ width: 'fit-content' }} role="group" aria-label="Payment provider">
-        {['paystack', 'stripe'].map((p) => (
-          <button key={p} type="button" className={provider === p ? 'on' : ''} onClick={() => setProvider(p)} disabled={busy}
-            style={{ padding: '7px 16px', fontWeight: 600, fontSize: 13, background: provider === p ? 'var(--surface)' : 'transparent' }}>
-            {p === 'paystack' ? 'Paystack' : 'Stripe'}
-          </button>
-        ))}
-      </div>
-
-      <div className="field">
-        <label className="label" htmlFor="po-key">Secret key</label>
-        <input id="po-key" className="input mono" type="password" autoComplete="new-password" spellCheck={false}
-          placeholder="sk_live_…" value={secretKey} onChange={(e) => setSecretKey(e.target.value)} disabled={busy} />
-        <span className="hint">In your {WHERE_KEYS[provider]} Use the secret key (sk_…), not the public one (pk_…).</span>
-      </div>
-
-      {provider === 'stripe' && (
-        <div className="field">
-          <label className="label" htmlFor="po-whsec">Webhook signing secret</label>
-          <input id="po-whsec" className="input mono" type="password" autoComplete="new-password" spellCheck={false}
-            placeholder="whsec_…" value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} disabled={busy} />
-          <span className="hint">Stripe → Developers → Webhooks → Add endpoint with the address below, then reveal its signing secret.</span>
+      {providers.length > 1 && (
+        <div className="stepper" style={{ width: 'fit-content' }} role="group" aria-label="Payment provider">
+          {providers.map((p) => (
+            <button key={p} type="button" className={provider === p ? 'on' : ''} onClick={() => setProvider(p)} disabled={busy}
+              style={{ padding: '7px 16px', fontWeight: 600, fontSize: 13, background: provider === p ? 'var(--surface)' : 'transparent' }}>
+              {PROVIDER_NAMES[p]}
+            </button>
+          ))}
         </div>
       )}
 
       <div className="field">
-        <span className="label">Webhook address {provider === 'paystack' ? '(paste into Paystack → Settings → API Keys & Webhooks)' : '(for the Stripe endpoint)'}</span>
+        <label className="label" htmlFor="po-key">Secret key</label>
+        <input id="po-key" className="input mono" type="password" autoComplete="new-password" spellCheck={false}
+          placeholder={provider === 'flutterwave' ? 'FLWSECK-…' : 'sk_live_…'}
+          value={secretKey} onChange={(e) => setSecretKey(e.target.value)} disabled={busy} />
+        <span className="hint">
+          In your {WHERE_KEYS[provider]}{' '}
+          {provider === 'flutterwave'
+            ? 'Use the secret key (FLWSECK-…), not the public one (FLWPUBK-…).'
+            : 'Use the secret key (sk_…), not the public one (pk_…).'}
+        </span>
+      </div>
+
+      {needsWebhookSecret(provider) && (
+        <div className="field">
+          <label className="label" htmlFor="po-whsec">{WHERE_HOOK[provider].label}</label>
+          <input id="po-whsec" className="input mono" type="password" autoComplete="new-password" spellCheck={false}
+            placeholder={WHERE_HOOK[provider].placeholder} value={webhookSecret}
+            onChange={(e) => setWebhookSecret(e.target.value)} disabled={busy} />
+          <span className="hint">{WHERE_HOOK[provider].hint}</span>
+        </div>
+      )}
+
+      <div className="field">
+        <span className="label">Webhook address</span>
         <CopyBox value={payoutWebhookUrl(dealership.id)} />
+        <span className="hint">{(WHERE_WEBHOOK[provider] || '').trim()}</span>
       </div>
 
       <p className="hint" style={{ display: 'flex', gap: 7, alignItems: 'flex-start' }}>
         <IShield />
         <span>
-          We check the key with {provider === 'stripe' ? 'Stripe' : 'Paystack'} before keeping it, then lock it away where no
+          We check the key with {PROVIDER_NAMES[provider]} before keeping it, then lock it away where no
           browser can read it — it’s never shown again, not even to you. Only its last four characters stay in view.
         </span>
       </p>
 
       <div>
         <button type="submit" className="btn btn-primary" disabled={busy || !secretKey.trim()}>
-          {busy ? <Spinner size={14} /> : `Connect ${provider === 'stripe' ? 'Stripe' : 'Paystack'}`}
+          {busy ? <Spinner size={14} /> : `Connect ${PROVIDER_NAMES[provider]}`}
         </button>
       </div>
     </form>

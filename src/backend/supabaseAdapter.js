@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { dealerWebhookUrl } from '../lib/payouts';
+import { dealerWebhookUrl, ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 
 /**
  * Supabase adapter — the same surface as demo.js, backed by Postgres.
@@ -590,12 +590,23 @@ const toPayment = (r) => r && ({
 export async function paymentsMode() {
   const { data, error } = await supabase
     .from('platform_settings').select('*').eq('id', 1).maybeSingle();
-  if (error || !data) return { provider: 'simulated', planCurrency: 'USD', commission: 0 };
+  if (error || !data) return { provider: 'simulated', planCurrency: 'USD', commission: 0, options: ALL_PAYMENT_OPTIONS };
   return {
     provider: data.payments_provider || 'simulated',
     planCurrency: data.plan_currency || 'USD',
     commission: Number(data.commission_pct) || 0,
+    // A database that has not had the latest schema.sql run yet has no such
+    // column; offering everything is the same as before it existed.
+    options: Array.isArray(data.payment_options) && data.payment_options.length
+      ? data.payment_options
+      : ALL_PAYMENT_OPTIONS,
   };
+}
+
+export async function setPaymentOptions(options) {
+  const { data, error } = await supabase.rpc('set_payment_options', { p_options: options });
+  if (error) fail('setPaymentOptions')(error);
+  return data;
 }
 
 export async function setPaymentsProvider(provider) {

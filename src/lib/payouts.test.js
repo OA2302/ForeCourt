@@ -34,6 +34,30 @@ describe('keyProblem', () => {
     expect(keyProblem('stripe', sk)).toMatch(/whsec_/);
     expect(keyProblem('stripe', sk, 'not-a-secret')).toMatch(/whsec_/);
   });
+
+  describe('Flutterwave, whose keys look nothing like the others', () => {
+    const flw = `FLWSECK-${'a1b2c3d4'.repeat(4)}-X`;
+
+    it('accepts a live and a test key', () => {
+      expect(keyProblem('flutterwave', flw, 'my-secret-hash')).toBeNull();
+      expect(keyProblem('flutterwave', `FLWSECK_TEST-${'9f'.repeat(16)}-X`, 'hash')).toBeNull();
+    });
+
+    it('catches the public key', () => {
+      expect(keyProblem('flutterwave', `FLWPUBK-${'a'.repeat(30)}-X`, 'hash')).toMatch(/public key/);
+    });
+
+    it('will not take a Stripe key by mistake', () => {
+      expect(keyProblem('flutterwave', sk, 'hash')).toMatch(/FLWSECK-/);
+    });
+
+    // It signs nothing, so the hash is the only thing between a real
+    // notification and anyone who can guess the address.
+    it('insists on the secret hash', () => {
+      expect(keyProblem('flutterwave', flw)).toMatch(/secret hash/);
+      expect(keyProblem('flutterwave', flw, '   ')).toMatch(/secret hash/);
+    });
+  });
 });
 
 describe('payoutSummary', () => {
@@ -44,6 +68,7 @@ describe('payoutSummary', () => {
   it('shows only the end of a key, and says when it is a test key', () => {
     expect(payoutSummary({ method: 'paystack', keyHint: 'a1b2', live: true })).toBe('Your own Paystack · key ····a1b2');
     expect(payoutSummary({ method: 'stripe', keyHint: 'zz99', live: false })).toBe('Your own Stripe · key ····zz99 · test mode');
+    expect(payoutSummary({ method: 'flutterwave', keyHint: 'ff10', live: true })).toBe('Your own Flutterwave · key ····ff10');
   });
   it('is nothing when nothing is set up', () => {
     expect(payoutSummary(null)).toBeNull();

@@ -3,7 +3,7 @@ import {
   listDealerships, listVehicles, listOrders, listBookings,
   updateDealership, deleteDealership, signOut, PLANS,
   listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
-  paymentsMode, setPaymentsProvider, setCommission, listPayments, listAuditLog,
+  paymentsMode, setPaymentsProvider, setCommission, setPaymentOptions, listPayments, listAuditLog,
   assistantEnabled, setAssistantEnabled,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
@@ -17,11 +17,21 @@ import { money, compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { setAdminTenant } from './adminTenant';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
+import { ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 
+/** Who collects for Forecourt itself: plan subscriptions, and any dealership that hasn't set its own up. */
 const PROVIDERS = [
-  { id: 'simulated', name: 'Test mode', mark: '🧪', note: 'Full flow, no card, no keys. Where you are now.' },
-  { id: 'paystack', name: 'Paystack', mark: '💳', note: 'Cards, transfer and USSD. Naira-first.' },
-  { id: 'stripe', name: 'Stripe', mark: '🌍', note: 'Global cards and subscriptions.' },
+  { id: 'paystack', name: 'Paystack', mark: '💳', note: 'Cards, transfer and USSD. Naira-first.', env: 'PAYSTACK_SECRET_KEY' },
+  { id: 'flutterwave', name: 'Flutterwave', mark: '🌊', note: 'Cards, transfer and USSD across Africa.', env: 'FLUTTERWAVE_SECRET_KEY' },
+  { id: 'stripe', name: 'Stripe', mark: '🌍', note: 'Global cards and subscriptions.', env: 'STRIPE_SECRET_KEY' },
+];
+
+/** What a dealership may pick from on its own "Getting paid" page. */
+const OPTIONS = [
+  { id: 'bank', mark: '🏦', name: 'Straight into their bank', note: 'Forecourt’s Paystack pays each payment in. Naira storefronts only.' },
+  { id: 'paystack', mark: '💳', name: 'Their own Paystack', note: 'Their keys, their account, their dashboard.' },
+  { id: 'flutterwave', mark: '🌊', name: 'Their own Flutterwave', note: 'The other Nigerian option, and much of Africa.' },
+  { id: 'stripe', mark: '🌍', name: 'Their own Stripe', note: 'For dealerships outside Paystack and Flutterwave’s reach.' },
 ];
 
 const Stat = ({ label, value, note, icon }) => (
@@ -45,6 +55,12 @@ export default function Platform({ session, onSignOut }) {
   const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState(null);
   const [provider, setProvider] = useState('simulated');
+  // Which provider to come back to when Live is switched on again, so the
+  // choice is not lost every trip through test mode.
+  const [lastProvider, setLastProvider] = useState('paystack');
+  const [confirmLive, setConfirmLive] = useState(null);
+  const [options, setOptions] = useState(ALL_PAYMENT_OPTIONS);
+  const [optionDraft, setOptionDraft] = useState(ALL_PAYMENT_OPTIONS);
   const [commission, setCommissionState] = useState(0);
   const [commissionDraft, setCommissionDraft] = useState('0');
   const [assistantOn, setAssistantOn] = useState(false);
@@ -78,6 +94,10 @@ export default function Platform({ session, onSignOut }) {
     try {
       const [mode, rows] = await Promise.all([paymentsMode(), listPayments()]);
       setProvider(mode.provider);
+      if (mode.provider !== 'simulated') setLastProvider(mode.provider);
+      const opts = mode.options?.length ? mode.options : ALL_PAYMENT_OPTIONS;
+      setOptions(opts);
+      setOptionDraft(opts);
       setCommissionState(Number(mode.commission) || 0);
       setCommissionDraft(String(Number(mode.commission) || 0));
       setPayments(rows);
@@ -196,6 +216,27 @@ export default function Platform({ session, onSignOut }) {
     } catch (err) { toast(err.message, 'error'); }
     setBusy(null);
   };
+
+  // Going live starts charging real cards; going back to test stops every
+  // payment mid-flight from ever settling. Both deserve a sentence first.
+  const goLive = () => setConfirmLive({
+    live: true,
+    provider: lastProvider,
+  });
+
+  const saveOptions = async () => {
+    setBusy('options');
+    try {
+      await setPaymentOptions(optionDraft);
+      await load();
+      toast('Saved — dealerships see these on their Getting paid page', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+    setBusy(null);
+  };
+
+  const toggleOption = (id) => setOptionDraft((cur) => (
+    cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+  ));
 
   const leave = async () => { await signOut(); onSignOut(); navigate('/'); };
 
@@ -339,34 +380,27 @@ export default function Platform({ session, onSignOut }) {
               <div>
                 <div className="sec-h">Payments</div>
                 <div className="sec-s">
-                  One switch for the whole platform. Everything downstream — plan upgrades, deposits,
-                  customers paying in full — follows it without a code change.
+                  One switch for the whole platform. Each dealership then picks how its own money reaches it,
+                  from whatever you leave on below.
                 </div>
               </div>
               <span className={`pill ${provider === 'simulated' ? 'pill-amber' : 'pill-green'}`}>
-                <span className="pill-dot" />{provider === 'simulated' ? 'test mode' : provider}
+                <span className="pill-dot" />{provider === 'simulated' ? 'test mode' : 'live'}
               </span>
             </div>
 
             <div className="sec-bd">
-              <div className="provider-picks">
-                {PROVIDERS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`provider-pick${provider === p.id ? ' on' : ''}`}
-                    onClick={() => switchProvider(p.id)}
-                    disabled={busy === 'payments' || provider === p.id || !LIVE}
-                    aria-pressed={provider === p.id}
-                  >
-                    <span className="provider-mark">{p.mark}</span>
-                    <span>
-                      <strong>{p.name}</strong>
-                      <span className="hint">{p.note}</span>
-                    </span>
-                    {provider === p.id && <ICheck />}
-                  </button>
-                ))}
+              <div className="live-switch" role="group" aria-label="Payment mode">
+                <button type="button" className={provider === 'simulated' ? 'on' : ''}
+                  onClick={() => (provider === 'simulated' ? null : setConfirmLive({ live: false }))}
+                  disabled={busy === 'payments' || !LIVE} aria-pressed={provider === 'simulated'}>
+                  🧪 Test mode
+                </button>
+                <button type="button" className={provider !== 'simulated' ? 'on' : ''}
+                  onClick={() => (provider === 'simulated' ? goLive() : null)}
+                  disabled={busy === 'payments' || !LIVE} aria-pressed={provider !== 'simulated'}>
+                  💳 Live payments
+                </button>
               </div>
 
               <div className="notice quiet" style={{ marginTop: 14 }}>
@@ -374,20 +408,86 @@ export default function Platform({ session, onSignOut }) {
                   {provider === 'simulated' ? (
                     <>
                       <strong>Nothing is being charged.</strong> Checkout runs end to end and every payment is a
-                      real row with a real reference — the card step is simulated. To go live: deploy{' '}
-                      <span className="mono">supabase/functions/payments</span>, set{' '}
-                      <span className="mono">PAYSTACK_SECRET_KEY</span> or{' '}
-                      <span className="mono">STRIPE_SECRET_KEY</span> on it, point the provider’s webhook at it,
-                      then pick that provider above.
+                      real row with a real reference — the card step is simulated. Before going live, deploy{' '}
+                      <span className="mono">supabase/functions/payments</span> and set the secret key for
+                      whichever provider Forecourt will collect through.
                     </>
                   ) : (
                     <>
-                      <strong>Live.</strong> Customers are redirected to {provider} and only its webhook can mark a
-                      payment settled — the client cannot. Switch back to test mode any time.
+                      <strong>Live.</strong> Real cards are being charged, and only a provider’s own webhook can
+                      mark a payment settled — the browser cannot. Test mode is one click away.
                     </>
                   )}
                 </span>
               </div>
+
+              {provider !== 'simulated' && (
+                <>
+                  <div className="label" style={{ marginTop: 20, marginBottom: 8 }}>
+                    Forecourt collects through
+                  </div>
+                  <p className="hint" style={{ marginTop: -4, marginBottom: 10 }}>
+                    Plan subscriptions, and any dealership that hasn’t set up its own account yet.
+                  </p>
+                  <div className="provider-picks">
+                    {PROVIDERS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`provider-pick${provider === p.id ? ' on' : ''}`}
+                        onClick={() => switchProvider(p.id)}
+                        disabled={busy === 'payments' || provider === p.id || !LIVE}
+                        aria-pressed={provider === p.id}
+                      >
+                        <span className="provider-mark">{p.mark}</span>
+                        <span>
+                          <strong>{p.name}</strong>
+                          <span className="hint">{p.note} Needs <span className="mono">{p.env}</span>.</span>
+                        </span>
+                        {provider === p.id && <ICheck />}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {/* The menu every dealership sees on its own Getting paid page.
+                  Turning one off here does not disturb a dealership already on
+                  it — it only stops anyone else choosing it. */}
+              <div className="label" style={{ marginTop: 22, marginBottom: 8 }}>
+                What dealerships can choose from
+              </div>
+              <div className="provider-picks">
+                {OPTIONS.map((o) => {
+                  const on = optionDraft.includes(o.id);
+                  return (
+                    <button key={o.id} type="button" className={`provider-pick${on ? ' on' : ''}`}
+                      onClick={() => toggleOption(o.id)} disabled={busy === 'options' || !LIVE} aria-pressed={on}>
+                      <span className="provider-mark">{o.mark}</span>
+                      <span>
+                        <strong>{o.name}</strong>
+                        <span className="hint">{o.note}</span>
+                      </span>
+                      {on && <ICheck />}
+                    </button>
+                  );
+                })}
+              </div>
+              {optionDraft.join() !== options.join() && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={saveOptions}
+                    disabled={busy === 'options' || optionDraft.length === 0}>
+                    {busy === 'options' ? <Spinner size={13} /> : 'Save what they can choose'}
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOptionDraft(options)}
+                    disabled={busy === 'options'}>Undo</button>
+                  {optionDraft.length === 0 && (
+                    <span className="hint" style={{ color: 'var(--red)' }}>
+                      Leave at least one, or no dealership can be paid at all.
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Forecourt's cut of a dealer's online payment. Only possible where the
                   money passes through Forecourt's Paystack on its way to the dealer's
@@ -397,7 +497,7 @@ export default function Platform({ session, onSignOut }) {
                   <div style={{ fontWeight: 650, fontSize: 13.5 }}>Commission on dealer payments</div>
                   <div className="hint">
                     {commission > 0 ? `Forecourt keeps ${commission}% of each payment to a dealer paid into their bank.` : 'Off — dealers keep every payment. Plans are the business.'}
-                    {' '}Dealers on their own Paystack or Stripe keys are never charged one.
+                    {' '}A dealership on its own keys is paid by its provider directly, so it is never charged one.
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -637,6 +737,28 @@ export default function Platform({ session, onSignOut }) {
           confirmLabel={`Yes, move to ${confirmPlan.plan.name}`}
           onConfirm={() => applyPlan(confirmPlan.dealership, confirmPlan.plan)}
           onCancel={() => setConfirmPlan(null)}
+        />
+      )}
+
+      {confirmLive && (
+        <Confirm
+          title={confirmLive.live ? 'Start charging real cards?' : 'Go back to test mode?'}
+          message={confirmLive.live ? (
+            <>
+              From the moment you do this, every checkout on every storefront takes real money, through{' '}
+              <strong>{PROVIDERS.find((p) => p.id === confirmLive.provider)?.name}</strong> unless the dealership
+              has set up its own account. Make sure that provider’s secret key and webhook are already on the
+              payments function, or checkout will fail for everyone.
+            </>
+          ) : (
+            <>
+              Checkout keeps working, but nothing will be charged. Any payment a customer is part-way through
+              right now will never settle, and their order will sit unpaid until someone sorts it out by hand.
+            </>
+          )}
+          confirmLabel={confirmLive.live ? 'Yes, go live' : 'Back to test mode'}
+          onConfirm={() => { switchProvider(confirmLive.live ? confirmLive.provider : 'simulated'); setConfirmLive(null); }}
+          onCancel={() => setConfirmLive(null)}
         />
       )}
     </div>

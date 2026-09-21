@@ -520,3 +520,22 @@
 @media(max-width:640px){
   .note-when{margin-left:0;width:100%}
 }
+
+/* Test mode / Live. Two states, one of them consequential, so it reads as a
+   switch rather than as two more options in a list of providers. */
+.live-switch{
+  display:inline-flex;gap:3px;padding:3px;
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-2);
+}
+.live-switch button{
+  padding:8px 18px;font-size:13.5px;font-weight:620;color:var(--muted);
+  border-radius:calc(var(--r-sm) - 3px);transition:background .15s,color .15s,box-shadow .15s;
+}
+.live-switch button:hover:not(:disabled):not(.on){color:var(--ink)}
+.live-switch button.on{color:var(--ink);background:var(--surface);box-shadow:var(--sh-sm)}
+.live-switch button:disabled{cursor:not-allowed}
+.live-switch button:disabled:not(.on){opacity:.5}
+@media(max-width:420px){
+  .live-switch{width:100%}
+  .live-switch button{flex:1;padding:8px 6px}
+}

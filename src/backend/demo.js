@@ -1,6 +1,9 @@
 import { DEALERSHIPS, VEHICLES, ORDERS, BOOKINGS, PLANS } from './seed';
 import { prepareDemoPhoto } from '../lib/image';
 import { addDays, today } from '../lib/format';
+// Safe to import: lib/payouts.js pulls in nothing, so this closes no loop
+// back through the backend facade.
+import { keyProblem } from '../lib/payouts';
 
 /**
  * Demo backend — localStorage-backed, same async surface as the Supabase
@@ -580,7 +583,23 @@ export async function removePhoto() { /* nothing to clean up in demo mode */ }
 // Demo mode is permanently simulated: the same rows and statuses the Supabase
 // adapter writes, so the screens cannot tell the difference.
 export async function paymentsMode() {
-  return { provider: 'simulated', planCurrency: 'USD', commission: Number(db().settings.commissionPct) || 0 };
+  const set = db().settings;
+  return {
+    provider: 'simulated',
+    planCurrency: 'USD',
+    commission: Number(set.commissionPct) || 0,
+    options: Array.isArray(set.paymentOptions) && set.paymentOptions.length
+      ? set.paymentOptions
+      : ['bank', 'paystack', 'stripe', 'flutterwave'],
+  };
+}
+
+export async function setPaymentOptions(options) {
+  const clean = options.filter((o) => ['bank', 'paystack', 'stripe', 'flutterwave'].includes(o));
+  if (clean.length === 0) throw new Error('Leave at least one way for a dealership to get paid');
+  db().settings.paymentOptions = clean;
+  save();
+  return clean;
 }
 
 export async function setPaymentsProvider() {
@@ -634,15 +653,16 @@ export async function payIntoBank({ dealershipId, bankCode, accountNumber }) {
 export async function saveOwnPaymentKeys({ dealershipId, provider, secretKey, webhookSecret }) {
   await delay(400);
   const key = String(secretKey || '').trim();
-  if (/^pk_/.test(key)) throw new Error("That's your public key — paste the secret key, the one starting sk_.");
-  if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(key)) throw new Error('A secret key starts with sk_live_ or sk_test_.');
-  if (provider === 'stripe' && !/^whsec_[A-Za-z0-9]+$/.test(String(webhookSecret || '').trim())) {
-    throw new Error('Stripe also needs the webhook signing secret — it starts with whsec_.');
-  }
+  // The same checks the browser already ran, so demo mode refuses what live
+  // would refuse rather than accepting anything and looking wrong later.
+  const problem = keyProblem(provider, key, webhookSecret);
+  if (problem) throw new Error(problem);
   // Only the last four characters are kept, even here — never the key.
   payouts()[dealershipId] = {
     method: provider, bankCode: '', bankName: '', accountLast4: '', accountName: '',
-    keyHint: key.slice(-4), live: key.includes('_live_'), updatedAt: new Date().toISOString(),
+    keyHint: key.slice(-4),
+    live: provider === 'flutterwave' ? !/^FLWSECK_TEST/i.test(key) : key.includes('_live_'),
+    updatedAt: new Date().toISOString(),
   };
   save();
   return payouts()[dealershipId];

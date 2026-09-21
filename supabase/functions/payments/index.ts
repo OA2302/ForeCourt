@@ -52,6 +52,11 @@ const STRIPE_KEY = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
 // Stripe signs webhooks with a *second*, separate secret handed out when you
 // register the endpoint in the Stripe dashboard — not the API key above.
 const STRIPE_WEBHOOK_SECRET = Deno.env.get('STRIPE_WEBHOOK_SECRET') ?? '';
+const FLUTTERWAVE_KEY = Deno.env.get('FLUTTERWAVE_SECRET_KEY') ?? '';
+// Flutterwave does not sign its webhooks. It sends back, verbatim, whatever
+// string you typed into its dashboard, in a verif-hash header — so this is a
+// shared password compared in constant time, not a signature.
+const FLUTTERWAVE_HASH = Deno.env.get('FLUTTERWAVE_WEBHOOK_HASH') ?? '';
 const VAULT_SECRET = Deno.env.get('PAYMENT_KEYS_SECRET') || SERVICE_KEY;
 // Paying out into a bank uses Forecourt's own Paystack, which settles in one
 // country's currency — Nigeria's, unless Forecourt's Paystack is elsewhere.
@@ -106,6 +111,19 @@ async function unseal(stored: string) {
 }
 
 // ── Signatures ───────────────────────────────────────────────────────────────
+/**
+ * Flutterwave sends a shared secret rather than a signature, so this is the
+ * comparison. Length is not secret; the contents are, hence the fixed-time
+ * loop instead of ===. An empty configured hash never matches, so a webhook
+ * is ignored until someone has actually set one.
+ */
+function sameSecret(sent: string | null, expected: string) {
+  if (!sent || !expected || sent.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sent.length; i += 1) diff |= sent.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
 /**
  * Paystack signs the raw request body with the account's secret key
  * (HMAC-SHA512) and sends the result as x-paystack-signature. No separate
@@ -168,24 +186,29 @@ async function dealerKeys(dealershipId: string) {
 }
 
 // ── Where a payment goes ─────────────────────────────────────────────────────
+type Provider = 'paystack' | 'stripe' | 'flutterwave';
 type Route = {
-  provider: 'paystack' | 'stripe';
+  provider: Provider;
   key: string;
   collectedBy: 'platform' | 'dealer';
   subaccount?: string;
 };
 
+const PROVIDER_NAME: Record<string, string> = { paystack: 'Paystack', stripe: 'Stripe', flutterwave: 'Flutterwave' };
+const PLATFORM_KEYS: Record<string, string> = { paystack: PAYSTACK_KEY, stripe: STRIPE_KEY, flutterwave: FLUTTERWAVE_KEY };
+const KEYED_PROVIDERS: Provider[] = ['paystack', 'stripe', 'flutterwave'];
+
 function platformRoute(provider: string): Route {
-  if (provider === 'paystack' && PAYSTACK_KEY) return { provider, key: PAYSTACK_KEY, collectedBy: 'platform' };
-  if (provider === 'stripe' && STRIPE_KEY) return { provider, key: STRIPE_KEY, collectedBy: 'platform' };
-  throw new Error(`Forecourt's ${provider} key isn't set up yet.`);
+  const key = PLATFORM_KEYS[provider];
+  if (key) return { provider: provider as Provider, key, collectedBy: 'platform' };
+  throw new Error(`Forecourt's ${PROVIDER_NAME[provider] ?? provider} key isn't set up yet.`);
 }
 
 /** Decided fresh for every checkout, from what the dealership has set up — never from the browser. */
 async function routeFor(payment: Record<string, any>, platformProvider: string): Promise<Route> {
   if (payment.kind === 'plan' || !payment.dealership_id) return platformRoute(platformProvider);
   const { data: payout } = await db.from('dealer_payouts').select('*').eq('dealership_id', payment.dealership_id).maybeSingle();
-  if (payout?.method === 'paystack' || payout?.method === 'stripe') {
+  if (KEYED_PROVIDERS.includes(payout?.method)) {
     const keys = await dealerKeys(payment.dealership_id);
     if (keys) return { provider: payout.method, key: keys.secret, collectedBy: 'dealer' };
   }
@@ -232,10 +255,12 @@ type Confirmed = { id: string; amount: number; currency: string } | null;
 const matches = (payment: Record<string, any>, c: Confirmed) =>
   Boolean(c && c.amount === minor(payment.amount) && c.currency.toUpperCase() === String(payment.currency).toUpperCase());
 
+const VERIFY: Record<Provider, (reference: string, key: string) => Promise<Confirmed>> = {
+  paystack: paystackVerify, stripe: stripeVerify, flutterwave: flutterwaveVerify,
+};
+
 async function confirm(payment: Record<string, any>, route: Route) {
-  const c = route.provider === 'paystack'
-    ? await paystackVerify(payment.reference, route.key)
-    : await stripeVerify(payment.reference, route.key);
+  const c = await VERIFY[route.provider](payment.reference, route.key);
   if (c && !matches(payment, c)) {
     console.error('payments: amount or currency did not match — not settled', { reference: payment.reference, confirmed: c });
     return null;
@@ -245,6 +270,7 @@ async function confirm(payment: Record<string, any>, route: Route) {
 
 async function refund(payment: Record<string, any>, route: Route) {
   if (route.provider === 'paystack') await paystackRefund(payment.reference, route.key);
+  else if (route.provider === 'flutterwave') await flutterwaveRefund(payment.reference, route.key);
   else await stripeRefund(payment.reference, route.key);
 
   const { error } = await db
@@ -364,6 +390,60 @@ async function stripeRefund(reference: string, key: string) {
   if (body.error) throw new Error(body.error.message);
 }
 
+// ── Flutterwave ────────────────────────────────────────────────────────────
+// Unlike the other two, Flutterwave talks in whole currency units — naira,
+// not kobo. Everything here converts at the boundary so the rest of the file
+// keeps working in minor units and `matches` stays one comparison.
+async function flutterwave(key: string, path: string, init: RequestInit = {}) {
+  const res = await fetch(`https://api.flutterwave.com/v3${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (body.status !== 'success') throw new Error(body.message || `Flutterwave refused (${res.status})`);
+  return body.data;
+}
+
+async function flutterwaveCheckout(payment: Record<string, any>, returnUrl: string, key: string) {
+  const data = await flutterwave(key, '/payments', {
+    method: 'POST',
+    body: JSON.stringify({
+      tx_ref: payment.reference,
+      amount: Number(payment.amount),
+      currency: String(payment.currency).toUpperCase(),
+      redirect_url: returnUrl,
+      customer: { email: payment.email || 'customer@forecourt.app' },
+      meta: { kind: payment.kind, dealership_id: payment.dealership_id },
+      customizations: {
+        title: payment.kind === 'plan' ? 'Forecourt subscription' : (payment.detail?.vehicle ?? 'Forecourt payment'),
+      },
+    }),
+  });
+  return String(data.link);
+}
+
+/** By our own reference, so a replayed or guessed transaction id proves nothing. */
+async function flutterwaveTransaction(reference: string, key: string) {
+  const res = await fetch(
+    `https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=${encodeURIComponent(reference)}`,
+    { headers: { Authorization: `Bearer ${key}` } },
+  );
+  const body = await res.json().catch(() => ({}));
+  return body?.status === 'success' ? body.data : null;
+}
+
+async function flutterwaveVerify(reference: string, key: string): Promise<Confirmed> {
+  const d = await flutterwaveTransaction(reference, key);
+  if (d?.status !== 'successful') return null;
+  return { id: String(d.id ?? reference), amount: minor(Number(d.amount)), currency: String(d.currency) };
+}
+
+async function flutterwaveRefund(reference: string, key: string) {
+  const d = await flutterwaveTransaction(reference, key);
+  if (!d?.id) throw new Error('Could not find the original Flutterwave payment to refund');
+  await flutterwave(key, `/transactions/${d.id}/refund`, { method: 'POST', body: JSON.stringify({ amount: Number(d.amount) }) });
+}
+
 // ── Setting up how a dealer is paid ─────────────────────────────────────────
 function needPlatformPaystack() {
   if (!PAYSTACK_KEY) throw new Error("Forecourt's Paystack isn't connected yet, so paying into a bank account isn't available. Your own Paystack or Stripe keys work now.");
@@ -390,7 +470,8 @@ async function resolveAccount(bankCode: string, accountNumber: string) {
 async function payIntoBank(dealershipId: string, bankCode: string, accountNumber: string) {
   needPlatformPaystack();
   const { data: d } = await db.from('dealerships').select('name, email, currency').eq('id', dealershipId).single();
-  if (String(d?.currency || '').toUpperCase() !== PAYOUT_CURRENCY) {
+  if (!d) throw new Error('That dealership no longer exists.');
+  if (String(d.currency || '').toUpperCase() !== PAYOUT_CURRENCY) {
     throw new Error(`Paying into a bank works for ${PAYOUT_CURRENCY} storefronts — use your own Paystack or Stripe keys instead.`);
   }
   const accountName = await resolveAccount(bankCode, accountNumber);
@@ -423,18 +504,31 @@ async function payIntoBank(dealershipId: string, bankCode: string, accountNumber
 async function useOwnKeys(dealershipId: string, provider: string, secretKey: string, webhookSecret: string) {
   const key = String(secretKey || '').trim();
   const whsec = String(webhookSecret || '').trim();
-  if (!['paystack', 'stripe'].includes(provider)) throw new Error('Choose Paystack or Stripe.');
+  if (!KEYED_PROVIDERS.includes(provider as Provider)) throw new Error('Choose Paystack, Stripe or Flutterwave.');
   if (/^pk_/.test(key)) throw new Error("That's your public key — paste the secret key, the one starting sk_.");
-  if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(key)) throw new Error('That doesn\'t look like a secret key — it starts with sk_live_ or sk_test_.');
-  if (provider === 'stripe' && !/^whsec_[A-Za-z0-9]+$/.test(whsec)) {
-    throw new Error("Stripe also needs the webhook signing secret (it starts with whsec_) — it's how we know a payment really went through.");
+  if (/^FLWPUBK/i.test(key)) throw new Error("That's your public key — paste the secret key, the one starting FLWSECK.");
+
+  if (provider === 'flutterwave') {
+    if (!/^FLWSECK(_TEST)?-[A-Za-z0-9-]+$/i.test(key)) {
+      throw new Error("That doesn't look like a Flutterwave secret key — it starts with FLWSECK-.");
+    }
+    if (!whsec) {
+      throw new Error('Flutterwave also needs the secret hash you set in its dashboard — it is how we know a payment really went through.');
+    }
+  } else {
+    if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(key)) throw new Error('That doesn\'t look like a secret key — it starts with sk_live_ or sk_test_.');
+    if (provider === 'stripe' && !/^whsec_[A-Za-z0-9]+$/.test(whsec)) {
+      throw new Error("Stripe also needs the webhook signing secret (it starts with whsec_) — it's how we know a payment really went through.");
+    }
   }
 
   // One harmless read with the key proves it's real and live for this provider.
   const ok = provider === 'paystack'
     ? await fetch('https://api.paystack.co/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json()).then((b) => Boolean(b?.status)).catch(() => false)
-    : await fetch('https://api.stripe.com/v1/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.ok).catch(() => false);
-  if (!ok) throw new Error(`${provider === 'paystack' ? 'Paystack' : 'Stripe'} didn't accept that key — copy it again from your dashboard.`);
+    : provider === 'flutterwave'
+      ? await fetch('https://api.flutterwave.com/v3/subaccounts?page=1', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json()).then((b) => b?.status === 'success').catch(() => false)
+      : await fetch('https://api.stripe.com/v1/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.ok).catch(() => false);
+  if (!ok) throw new Error(`${PROVIDER_NAME[provider]} didn't accept that key — copy it again from your dashboard.`);
 
   const { error: secretErr } = await db.from('dealer_payment_secrets').upsert({
     dealership_id: dealershipId, secret_key: await seal(key), webhook_secret: whsec ? await seal(whsec) : null,
@@ -443,7 +537,8 @@ async function useOwnKeys(dealershipId: string, provider: string, secretKey: str
   if (secretErr) throw new Error(secretErr.message);
   const row = {
     dealership_id: dealershipId, method: provider, subaccount_code: null, bank_code: null, bank_name: null,
-    account_last4: null, account_name: null, key_hint: key.slice(-4), live: key.includes('_live_'),
+    account_last4: null, account_name: null, key_hint: key.slice(-4),
+    live: provider === 'flutterwave' ? !/^FLWSECK_TEST/i.test(key) : key.includes('_live_'),
     updated_at: new Date().toISOString(),
   };
   const { error } = await db.from('dealer_payouts').upsert(row);
@@ -475,7 +570,8 @@ Deno.serve(async (req) => {
       const dealerId = new URL(req.url).searchParams.get('dealer');
       const paystackSig = req.headers.get('x-paystack-signature');
       const stripeSig = req.headers.get('stripe-signature');
-      const provider = paystackSig ? 'paystack' : stripeSig ? 'stripe' : null;
+      const flwHash = req.headers.get('verif-hash');
+      const provider: Provider | null = paystackSig ? 'paystack' : stripeSig ? 'stripe' : flwHash ? 'flutterwave' : null;
       if (!provider) return json({ error: 'Signature check failed' }, 401);
 
       let key = '';
@@ -486,24 +582,32 @@ Deno.serve(async (req) => {
           key = keys.secret;
           verified = provider === 'paystack'
             ? await verifyPaystackSignature(rawBody, paystackSig, keys.secret)
-            : await verifyStripeSignature(rawBody, stripeSig, keys.webhook);
+            : provider === 'flutterwave'
+              ? sameSecret(flwHash, keys.webhook)
+              : await verifyStripeSignature(rawBody, stripeSig, keys.webhook);
         }
       } else {
-        key = provider === 'paystack' ? PAYSTACK_KEY : STRIPE_KEY;
+        key = PLATFORM_KEYS[provider];
         verified = provider === 'paystack'
           ? await verifyPaystackSignature(rawBody, paystackSig, PAYSTACK_KEY)
-          : await verifyStripeSignature(rawBody, stripeSig, STRIPE_WEBHOOK_SECRET);
+          : provider === 'flutterwave'
+            ? sameSecret(flwHash, FLUTTERWAVE_HASH)
+            : await verifyStripeSignature(rawBody, stripeSig, STRIPE_WEBHOOK_SECRET);
       }
       if (!verified) return json({ error: 'Signature check failed' }, 401);
 
       const reference =
         payload?.data?.reference                                  // Paystack
+        ?? payload?.data?.tx_ref                                  // Flutterwave
         ?? payload?.data?.object?.client_reference_id             // Stripe
         ?? payload?.data?.object?.metadata?.reference;
       const succeeded =
         payload?.event === 'charge.success'
         || payload?.type === 'checkout.session.completed'
-        || payload?.type === 'payment_intent.succeeded';
+        || payload?.type === 'payment_intent.succeeded'
+        // Flutterwave's own wording. The status here is never acted on
+        // directly — confirm() asks Flutterwave itself before anything settles.
+        || (payload?.event === 'charge.completed' && payload?.data?.status === 'successful');
 
       if (reference && succeeded) {
         const payment = await loadPayment(reference).catch(() => null);
@@ -564,7 +668,9 @@ Deno.serve(async (req) => {
       const back = returnUrl ?? `${req.headers.get('origin') ?? ''}/pay/return?reference=${reference}`;
       const url = route.provider === 'paystack'
         ? await paystackCheckout(payment, back, route, settings.commission)
-        : await stripeCheckout(payment, back, route.key);
+        : route.provider === 'flutterwave'
+          ? await flutterwaveCheckout(payment, back, route.key)
+          : await stripeCheckout(payment, back, route.key);
 
       await db.from('payments').update({ provider: route.provider, collected_by: route.collectedBy }).eq('id', payment.id);
       return json({ url, provider: route.provider });
