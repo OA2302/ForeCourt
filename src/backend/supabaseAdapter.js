@@ -707,6 +707,53 @@ export async function markFeedback(id, status) {
   if (error) fail('markFeedback')(error);
 }
 
+// ── What the assistant has been told ────────────────────────────────────────
+
+const toNote = (r) => r && ({
+  id: r.id, dealershipId: r.dealership_id, topic: r.topic, body: r.body,
+  enabled: r.enabled !== false, updatedAt: r.updated_at, createdAt: r.created_at,
+});
+
+export async function listKnowledge(dealershipId) {
+  const { data, error } = await supabase.from('dealer_knowledge').select('*')
+    .eq('dealership_id', dealershipId).order('updated_at', { ascending: false }).limit(200);
+  if (error) fail('listKnowledge')(error);
+  return (data || []).map(toNote);
+}
+
+export async function saveKnowledge({ id, dealershipId, topic, body, enabled = true }) {
+  const row = { topic: topic.trim(), body: body.trim(), enabled, updated_at: new Date().toISOString() };
+  const q = id
+    ? supabase.from('dealer_knowledge').update(row).eq('id', id)
+    : supabase.from('dealer_knowledge').insert({ ...row, dealership_id: dealershipId });
+  const { data, error } = await q.select().single();
+  if (error) fail('saveKnowledge')(error);
+  return toNote(data);
+}
+
+export async function deleteKnowledge(id) {
+  const { error } = await supabase.from('dealer_knowledge').delete().eq('id', id);
+  if (error) fail('deleteKnowledge')(error);
+}
+
+const toGap = (r) => r && ({
+  id: r.id, dealershipId: r.dealership_id, question: r.question,
+  asks: r.asks, handled: Boolean(r.handled), lastAt: r.last_at,
+});
+
+export async function listAssistantGaps(dealershipId) {
+  const { data, error } = await supabase.from('assistant_gaps').select('*')
+    .eq('dealership_id', dealershipId).eq('handled', false)
+    .order('asks', { ascending: false }).order('last_at', { ascending: false }).limit(50);
+  if (error) fail('listAssistantGaps')(error);
+  return (data || []).map(toGap);
+}
+
+export async function dismissGap(id) {
+  const { error } = await supabase.from('assistant_gaps').update({ handled: true }).eq('id', id);
+  if (error) fail('dismissGap')(error);
+}
+
 export async function startPayment({ kind, dealershipId, subjectId, amount, currency, email, detail }) {
   const { data, error } = await supabase.rpc('start_payment', {
     p_kind: kind,

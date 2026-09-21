@@ -487,3 +487,36 @@
 }
 .danger-zone strong{color:var(--red);font-size:13.5px}
 .danger-zone .hint{margin-top:3px;max-width:52ch}
+
+/* ── What the assistant has been told ────────────────────────── */
+.gap-row{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:12px 20px;border-top:1px solid var(--border);
+}
+.gap-row:first-child{border-top:none}
+.gap-q{font-size:14px;font-weight:600;flex:1;min-width:180px}
+.gap-when{white-space:nowrap}
+@media(max-width:640px){
+  .gap-row{padding:12px 16px}
+  .gap-when{display:none}
+}
+
+.note-list{display:grid;gap:12px}
+.note-form{
+  display:grid;gap:14px;margin-bottom:18px;padding:16px;
+  border:1px solid var(--accent-line, var(--border-strong));border-radius:var(--r);background:var(--surface-2);
+}
+.note{
+  padding:14px 16px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);
+}
+/* A note that is switched off still shows -- it has to be findable to be
+   turned back on -- but it should not read as if it were live. */
+.note.off{opacity:.55}
+.note-hd{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:5px;font-size:14px}
+.note-when{margin-left:auto;white-space:nowrap}
+.note-body{font-size:13.5px;line-height:1.6;color:var(--muted);margin:0 0 11px;white-space:pre-wrap}
+.note-acts{display:flex;gap:7px;flex-wrap:wrap}
+.note-acts svg{width:14px;height:14px}
+@media(max-width:640px){
+  .note-when{margin-left:0;width:100%}
+}

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { getDealership, listVehicles, listOrders, listBookings, listFeedback, signOut } from '../backend';
 import { navigate, Link } from '../lib/router';
 import { Loading, Empty, toast } from '../components/Ui';
-import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers, IChat, IBank } from '../components/Icons';
+import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers, IChat, IBank, IBook } from '../components/Icons';
 import Mark from '../components/Mark';
 import useBrand from '../storefront/useBrand';
 import AccountSettings from '../components/AccountSettings';
@@ -13,13 +13,14 @@ import StoreSettings from './StoreSettings';
 import Billing from './Billing';
 import Feedback from './Feedback';
 import Payouts from './Payouts';
+import AssistantNotes from './AssistantNotes';
 import PlanNotice from './PlanNotice';
 import { planFor } from '../lib/plans';
 
 const TITLES = {
   overview: 'Overview', inventory: 'Inventory', orders: 'Sales orders',
   rentals: 'Rental bookings', storefront: 'Storefront', payouts: 'Getting paid', billing: 'Plan & billing', account: 'Account',
-  feedback: 'Feedback',
+  feedback: 'Feedback', assistant: 'The assistant',
 };
 
 export default function Dashboard({ session, tab, openId, onSignOut }) {
@@ -87,6 +88,8 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
     // Shown on Scale, and still shown afterwards if feedback came in while they were.
     (planFor(dealership).assistant || feedback.length > 0)
       && { id: 'feedback', label: 'Feedback', icon: <IChat />, count: feedback.filter((x) => x.status === 'new').length || null },
+    // Teaching it things only makes sense while it is actually answering people.
+    planFor(dealership).assistant && { id: 'assistant', label: 'The assistant', icon: <IBook /> },
   ].filter(Boolean);
 
   const settingsNav = [
@@ -106,6 +109,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
     billing: <Billing dealership={dealership} vehicles={vehicles} reload={load} />,
     account: <AccountSettings session={session} />,
     feedback: <Feedback rows={feedback} reload={load} />,
+    assistant: <AssistantNotes dealership={dealership} />,
   }[tab] || <Empty icon="🧭" title="Nothing here" message="Pick a section from the sidebar." />;
 
   const Item = ({ item }) => (

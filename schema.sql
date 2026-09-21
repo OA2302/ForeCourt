@@ -1222,6 +1222,56 @@ create table if not exists public.dealer_feedback (
 );
 create index if not exists feedback_by_dealership on public.dealer_feedback (dealership_id, created_at desc);
 
+-- ── What the dealership has told its assistant ───────────────────────────
+-- Things the assistant could not know from the inventory or the storefront
+-- settings: which banks they deal with, whether they take part-exchange on
+-- bikes, where to park. The dealer writes them in their own words and the
+-- assistant answers from them.
+--
+-- Deliberately not a "prompt" the dealer edits: they write facts, we decide
+-- how the assistant uses them. A free-text system prompt in a tenant's hands
+-- is an invitation to talk the assistant out of its own rules.
+create table if not exists public.dealer_knowledge (
+  id            uuid primary key default gen_random_uuid(),
+  dealership_id uuid not null references public.dealerships(id) on delete cascade,
+  topic         text not null check (char_length(topic) between 1 and 80),
+  body          text not null check (char_length(body) between 1 and 600),
+  enabled       boolean not null default true,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index if not exists knowledge_by_dealership on public.dealer_knowledge (dealership_id, updated_at desc);
+
+-- Questions the assistant had to turn away. Every one is something a real
+-- visitor wanted to know and nobody had told it — which is the only honest
+-- list of what to write a note about next.
+create table if not exists public.assistant_gaps (
+  id            uuid primary key default gen_random_uuid(),
+  dealership_id uuid not null references public.dealerships(id) on delete cascade,
+  question      text not null check (char_length(question) between 1 and 200),
+  asks          int  not null default 1,
+  handled       boolean not null default false,
+  created_at    timestamptz not null default now(),
+  last_at       timestamptz not null default now()
+);
+-- The same question twice is one row with a bigger number, not two rows.
+create unique index if not exists gaps_unique on public.assistant_gaps (dealership_id, lower(question));
+create index if not exists gaps_by_dealership on public.assistant_gaps (dealership_id, last_at desc);
+
+-- Called by the assistant function with the service key. An expression index
+-- cannot be named in PostgREST's upsert, so the conflict is resolved here.
+create or replace function public.record_assistant_gap(p_dealership uuid, p_question text)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  insert into public.assistant_gaps (dealership_id, question)
+  values (p_dealership, left(trim(p_question), 200))
+  on conflict (dealership_id, lower(question))
+  do update set asks = public.assistant_gaps.asks + 1, last_at = now(), handled = false;
+$$;
+
 -- Suspending a tenant or moving its plan happens as a plain table update from
 -- the console (updateDealership()), not through a dedicated RPC — a trigger
 -- catches it regardless of which code path made the change, rather than
@@ -1314,6 +1364,9 @@ revoke all on function public.log_action(text, text, jsonb)    from public;
 revoke all on function public.list_audit_log(int)               from public;
 revoke all on function public.set_assistant_enabled(boolean)     from public;
 revoke all on function public.assistant_hit(uuid, text, int, int, int, int) from public;
+-- No grant follows: only the assistant function, as the service role, records
+-- a gap. A browser has nothing to say about what the assistant couldn't answer.
+revoke all on function public.record_assistant_gap(uuid, text)   from public;
 
 grant execute on function public.decrement_stock(uuid)        to anon, authenticated;
 -- Availability is public information; the rows behind it are not.
@@ -1357,6 +1410,8 @@ alter table public.vehicle_blocks          enable row level security;
 alter table public.audit_log               enable row level security;
 alter table public.assistant_usage         enable row level security;
 alter table public.dealer_feedback         enable row level security;
+alter table public.dealer_knowledge        enable row level security;
+alter table public.assistant_gaps          enable row level security;
 
 -- Staff can read what staff did. No insert/update/delete policy exists at
 -- all — log_action() is the only way a row gets written, and it runs as its
@@ -1375,6 +1430,31 @@ drop policy if exists feedback_update on public.dealer_feedback;
 create policy feedback_update on public.dealer_feedback
   for update using (dealership_id = public.my_dealership() or public.is_platform_staff())
   with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+-- What a dealership has told its assistant is theirs to write, edit and
+-- delete. The assistant function reads it with the service key, so nothing
+-- public needs to see this table.
+drop policy if exists knowledge_manage on public.dealer_knowledge;
+create policy knowledge_manage on public.dealer_knowledge
+  for all
+  using (dealership_id = public.my_dealership() or public.is_platform_staff())
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+-- Gaps are written only by record_assistant_gap(), which runs as its owner.
+-- A dealer reads their own and marks one handled; there is no insert policy
+-- because nothing should be able to plant a question from a browser.
+drop policy if exists gaps_read on public.assistant_gaps;
+create policy gaps_read on public.assistant_gaps
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+drop policy if exists gaps_update on public.assistant_gaps;
+create policy gaps_update on public.assistant_gaps
+  for update using (dealership_id = public.my_dealership() or public.is_platform_staff())
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+drop policy if exists gaps_delete on public.assistant_gaps;
+create policy gaps_delete on public.assistant_gaps
+  for delete using (dealership_id = public.my_dealership() or public.is_platform_staff());
 
 drop policy if exists audit_log_read on public.audit_log;
 create policy audit_log_read on public.audit_log

@@ -755,6 +755,53 @@ export async function markFeedback(id, status) {
   if (f) { f.status = status; save(); }
 }
 
+// ── What the assistant has been told ────────────────────────────────────────
+
+const notes = () => { const d = db(); if (!Array.isArray(d.knowledge)) d.knowledge = []; return d.knowledge; };
+const gaps = () => { const d = db(); if (!Array.isArray(d.gaps)) d.gaps = []; return d.gaps; };
+
+export async function listKnowledge(dealershipId) {
+  await delay(80);
+  return clone(notes().filter((n) => n.dealershipId === dealershipId)
+    .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)));
+}
+
+export async function saveKnowledge({ id, dealershipId, topic, body, enabled = true }) {
+  await delay(160);
+  const now = new Date().toISOString();
+  const list = notes();
+  if (id) {
+    const n = list.find((x) => x.id === id);
+    if (!n) throw new Error('That note is gone');
+    Object.assign(n, { topic: topic.trim(), body: body.trim(), enabled, updatedAt: now });
+    save();
+    return clone(n);
+  }
+  const n = { id: uid('kn'), dealershipId, topic: topic.trim(), body: body.trim(), enabled, createdAt: now, updatedAt: now };
+  list.unshift(n);
+  save();
+  return clone(n);
+}
+
+export async function deleteKnowledge(id) {
+  await delay(140);
+  const d = db();
+  d.knowledge = notes().filter((n) => n.id !== id);
+  save();
+}
+
+export async function listAssistantGaps(dealershipId) {
+  await delay(80);
+  return clone(gaps().filter((g) => g.dealershipId === dealershipId && !g.handled)
+    .sort((a, b) => b.asks - a.asks || new Date(b.lastAt) - new Date(a.lastAt)));
+}
+
+export async function dismissGap(id) {
+  await delay(120);
+  const g = gaps().find((x) => x.id === id);
+  if (g) { g.handled = true; save(); }
+}
+
 export async function startPayment({ kind, dealershipId, subjectId, amount, currency, email, detail }) {
   await delay(200);
   if (!(Number(amount) > 0)) throw new Error('A payment needs an amount');
