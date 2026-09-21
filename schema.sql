@@ -565,6 +565,25 @@ as $$
   select case p_plan when 'starter' then 1 when 'growth' then 2 when 'scale' then 3 else 0 end;
 $$;
 
+-- A subscription runs 31 days, then gets one day's grace, then the storefront
+-- stops being public. Derived from the renewal date rather than flipped by a
+-- scheduled job: there is no cron here, and a date cannot drift out of step
+-- with itself the way a status column can.
+--
+-- A free plan never lapses, and neither does a paid one with no renewal date
+-- (seeded or staff-granted) — silence means "not billed", not "overdue".
+-- plan_status = 'lapsed' is the manual override for staff.
+create or replace function public.plan_lapsed(p_plan text, p_renews_at timestamptz, p_plan_status text)
+returns boolean
+language sql
+stable
+as $$
+  select p_plan_status = 'lapsed'
+      or (public.plan_price(p_plan) > 0
+          and p_renews_at is not null
+          and now() > p_renews_at + interval '1 day');
+$$;
+
 create or replace function public.start_payment(
   p_kind text, p_dealership uuid, p_subject uuid,
   p_amount numeric, p_currency text, p_email text, p_detail jsonb default '{}'::jsonb
@@ -783,10 +802,12 @@ begin
     if upper(p.currency) <> 'USD' or p.amount < public.plan_price(p.detail->>'plan') then
       return;
     end if;
+    -- Renewing early adds to what is left rather than throwing it away; a
+    -- lapsed or first-time subscription starts its 31 days from today.
     update public.dealerships
        set plan           = coalesce(p.detail->>'plan', plan),
            plan_status    = 'active',
-           plan_renews_at = now() + interval '30 days',
+           plan_renews_at = greatest(now(), coalesce(plan_renews_at, now())) + interval '31 days',
            plan_reference = p.reference
      where id = p.dealership_id;
   end if;
@@ -852,7 +873,11 @@ as $$
 declare
   created public.dealerships;
 begin
-  insert into public.dealerships (slug, name, tagline, city, email, phone, logo, accent, sells, rents, plan)
+  -- Signing up picks a plan without paying for it, which used to mean Scale
+  -- was free to anyone who asked. Starting the 31-day clock here turns that
+  -- into a first month on the house: real from day one, and it runs out.
+  -- Free stays free, so it gets no renewal date at all.
+  insert into public.dealerships (slug, name, tagline, city, email, phone, logo, accent, sells, rents, plan, plan_renews_at)
   values (
     public.unique_slug(coalesce(nullif(d->>'slug', ''), d->>'name')),
     coalesce(nullif(trim(d->>'name'), ''), 'New dealership'),
@@ -864,7 +889,9 @@ begin
     coalesce(nullif(d->>'accent', ''), '#2451d6'),
     coalesce((d->>'sells')::boolean, true),
     coalesce((d->>'rents')::boolean, false),
-    coalesce(nullif(d->>'plan', ''), 'starter')
+    coalesce(nullif(d->>'plan', ''), 'starter'),
+    case when public.plan_price(coalesce(nullif(d->>'plan', ''), 'starter')) > 0
+         then now() + interval '31 days' end
   )
   returning * into created;
 
@@ -1459,7 +1486,12 @@ create policy invites_read on public.platform_admin_invites
 drop policy if exists vehicles_read on public.vehicles;
 create policy vehicles_read on public.vehicles
   for select using (
-    exists (select 1 from public.dealerships d where d.id = dealership_id and d.status = 'active')
+    exists (
+      select 1 from public.dealerships d
+       where d.id = dealership_id
+         and d.status = 'active'
+         and not public.plan_lapsed(d.plan, d.plan_renews_at, d.plan_status)
+    )
     or dealership_id = public.my_dealership()
     or public.is_platform_staff()
   );
@@ -1478,7 +1510,12 @@ create policy vehicles_write on public.vehicles
 drop policy if exists orders_insert on public.orders;
 create policy orders_insert on public.orders
   for insert with check (
-    exists (select 1 from public.dealerships d where d.id = dealership_id and d.status = 'active')
+    exists (
+      select 1 from public.dealerships d
+       where d.id = dealership_id
+         and d.status = 'active'
+         and not public.plan_lapsed(d.plan, d.plan_renews_at, d.plan_status)
+    )
     and (
       customer_id = auth.uid()                                  -- a shopper, signed in
       or dealership_id = public.my_dealership()                 -- or the dealer, entering one themselves
@@ -1502,7 +1539,12 @@ create policy orders_update on public.orders
 drop policy if exists bookings_insert on public.bookings;
 create policy bookings_insert on public.bookings
   for insert with check (
-    exists (select 1 from public.dealerships d where d.id = dealership_id and d.status = 'active')
+    exists (
+      select 1 from public.dealerships d
+       where d.id = dealership_id
+         and d.status = 'active'
+         and not public.plan_lapsed(d.plan, d.plan_renews_at, d.plan_status)
+    )
     and (
       customer_id = auth.uid()
       or dealership_id = public.my_dealership()

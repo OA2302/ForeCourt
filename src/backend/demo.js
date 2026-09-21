@@ -1,4 +1,4 @@
-import { DEALERSHIPS, VEHICLES, ORDERS, BOOKINGS } from './seed';
+import { DEALERSHIPS, VEHICLES, ORDERS, BOOKINGS, PLANS } from './seed';
 import { prepareDemoPhoto } from '../lib/image';
 import { addDays, today } from '../lib/format';
 
@@ -92,6 +92,9 @@ export async function createDealership(data) {
     createdAt: new Date().toISOString(),
     ...data,
   };
+  // Mirrors new_dealership_for(): a paid plan picked at signup starts its
+  // 31-day clock now, so the first month is on the house rather than forever.
+  if (PLANS[d.plan]?.price > 0) d.planRenewsAt = new Date(Date.now() + 31 * 86_400_000).toISOString();
   db().dealerships.push(d);
   save();
   return clone(d);
@@ -790,7 +793,12 @@ export async function settlePayment(reference) {
     if (dealer && p.detail?.plan) {
       dealer.plan = p.detail.plan;
       dealer.planStatus = 'active';
-      dealer.planRenewsAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
+      // Matches apply_payment() in schema.sql: renewing early adds to what is
+      // left rather than throwing it away. 31 days is CYCLE_DAYS in
+      // src/lib/subscription.js, written out here because importing it would
+      // close a loop back through the backend facade.
+      const from = Math.max(Date.now(), Date.parse(dealer.planRenewsAt) || 0);
+      dealer.planRenewsAt = new Date(from + 31 * 86_400_000).toISOString();
       dealer.planReference = p.reference;
     }
   }

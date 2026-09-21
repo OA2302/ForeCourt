@@ -11,6 +11,7 @@ import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
 import { visibleIds, planFor } from '../lib/plans';
+import { isLapsed } from '../lib/subscription';
 import { rememberDealer } from '../lib/lastDealer';
 import { contactLinks } from '../lib/social';
 import CustomerAuth from '../customer/CustomerAuth';
@@ -252,6 +253,34 @@ export default function Storefront({ slug, session, onSession }) {
           title="No dealership at that address"
           message={`Nothing is published at /d/${slug}. It may have been renamed or closed.`}
           action={<Link to="/" className="btn btn-primary">Back to Forecourt</Link>}
+        />
+      </div>
+    );
+  }
+
+  // A lapsed subscription takes the storefront down quietly. The database has
+  // already hidden the listings; this is so a visitor gets a sentence instead
+  // of an empty shop, and it says nothing about money — that is between the
+  // dealership and Forecourt. The owner and platform staff see the same page
+  // as everyone else, plus one line explaining why, because a dealer checking
+  // their own storefront should see exactly what their customers see.
+  if (isLapsed(dealership)) {
+    const theirs = session?.admin || (Boolean(session?.dealershipId) && session.dealershipId === dealership.id);
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+        <Empty
+          icon="🌙"
+          title={`${dealership.name} isn’t open right now`}
+          message={
+            theirs
+              ? 'Your plan has run out, so customers see this page instead of your cars. Renew in your dashboard and your storefront is back straight away — nothing has been deleted.'
+              : 'This showroom isn’t taking enquiries at the moment. Do check back soon.'
+          }
+          action={
+            theirs
+              ? <Link to="/dashboard/billing" className="btn btn-primary">Renew your plan</Link>
+              : <Link to="/" className="btn btn-primary">Browse other dealerships</Link>
+          }
         />
       </div>
     );

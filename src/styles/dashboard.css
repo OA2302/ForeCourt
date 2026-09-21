@@ -192,6 +192,24 @@
   .admin-bar .btn{margin-left:0}
 }
 
+/* Subscription bar. Same shape as .admin-bar so a dealer reads the top strip
+   as one thing, but it earns amber a week out and red once the date passes —
+   a colour they should be able to read across the room. */
+.plan-bar{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:9px 18px;font-size:13px;line-height:1.5;
+}
+.plan-bar svg{width:15px;height:15px;flex-shrink:0}
+.plan-bar .btn{margin-left:auto;color:#fff;white-space:nowrap}
+.plan-bar.warn{color:var(--amber);background:var(--amber-soft);border-bottom:1px solid var(--amber-line)}
+.plan-bar.warn .btn{background:var(--amber);border-color:var(--amber)}
+.plan-bar.late{color:var(--red);background:var(--red-soft);border-bottom:1px solid var(--red-line)}
+.plan-bar.late .btn{background:var(--red);border-color:var(--red)}
+@media(max-width:900px){
+  .plan-bar{padding:9px 16px}
+  .plan-bar .btn{margin-left:0}
+}
+
 /* ── Form sections ───────────────────────────────────────────── */
 /* A vehicle form is long. Grouping it into labelled bands keeps a dealer
    oriented, and lets the sale and hire panels appear and vanish as units. */

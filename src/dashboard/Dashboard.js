@@ -13,6 +13,7 @@ import StoreSettings from './StoreSettings';
 import Billing from './Billing';
 import Feedback from './Feedback';
 import Payouts from './Payouts';
+import PlanNotice from './PlanNotice';
 import { planFor } from '../lib/plans';
 
 const TITLES = {
@@ -154,6 +155,8 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
             <button className="btn btn-sm" onClick={leave}>Back to console</button>
           </div>
         )}
+
+        <PlanNotice dealership={dealership} onRenew={() => go('billing')} />
 
         <header className="dash-top">
           <button className="mini side-toggle" onClick={() => setMenuOpen((v) => !v)} aria-label="Toggle menu">
