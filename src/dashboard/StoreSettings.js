@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { brand } from '../lib/brand';
 import { updateDealership, slugAvailable, uploadLogo, removeLogo, paymentsMode } from '../backend';
 import { Spinner, toast } from '../components/Ui';
 import { IExternal, IUpload, ITrash } from '../components/Icons';
@@ -650,7 +651,7 @@ export default function StoreSettings({ dealership, reload }) {
               <div className="notice quiet">
                 <span>
                   {provider === 'simulated'
-                    ? 'Forecourt is in test mode: checkout runs end to end but no card is charged. Once the platform connects Paystack or Stripe, these same buttons take real money.'
+                    ? `${brand()} is in test mode: checkout runs end to end but no card is charged. Once the platform connects Paystack or Stripe, these same buttons take real money.`
                     : `Payments are live through ${provider}.`}
                 </span>
               </div>

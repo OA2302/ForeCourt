@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { brand } from '../lib/brand';
 import {
   getDealership, listVehicles, listSavedVehicles, saveVehicle, unsaveVehicle, dealershipAvailability,
   myBookings, assistantEnabled,
@@ -257,7 +258,7 @@ export default function Storefront({ slug, session, onSession }) {
           icon="🔍"
           title="No dealership at that address"
           message={`Nothing is published at /d/${slug}. It may have been renamed or closed.`}
-          action={<Link to="/" className="btn btn-primary">Back to Forecourt</Link>}
+          action={<Link to="/" className="btn btn-primary">Back to {brand()}</Link>}
         />
       </div>
     );
@@ -533,7 +534,7 @@ export default function Storefront({ slug, session, onSession }) {
             <nav className="store-foot-legal" aria-label="Legal">
               <Link to="/terms" className="link-quiet">Terms</Link>
               <Link to="/privacy" className="link-quiet">Privacy</Link>
-              <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
+              <Link to="/" className="powered"><IStore width={13} height={13} />Powered by {brand()}</Link>
             </nav>
           </div>
         </div>

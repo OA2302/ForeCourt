@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { brand } from '../lib/brand';
 import {
   LIVE, getPayout, listPayoutBanks, resolvePayoutAccount, payIntoBank, saveOwnPaymentKeys, clearPayout,
   payoutWebhookUrl, paymentsMode,
@@ -109,7 +110,7 @@ export default function Payouts({ dealership }) {
         <div className="sec-hd">
           <div>
             <div className="sec-h">How you get paid</div>
-            <div className="sec-s">Where your customers’ deposits, hire payments and purchases go. The money is yours — Forecourt never holds it.</div>
+            <div className="sec-s">Where your customers’ deposits, hire payments and purchases go. The money is yours — {brand()} never holds it.</div>
           </div>
           <span className={`pill ${payout ? 'pill-green' : 'pill-amber'}`}>
             <span className="pill-dot" />{payout ? 'set up' : 'not set up'}
@@ -148,14 +149,14 @@ export default function Payouts({ dealership }) {
           ) : (
             <div className="notice" style={{ margin: 0 }}>
               <span>
-                <strong>Not set up yet.</strong> Until you choose below, online payments from your customers are collected by Forecourt and paid out to you by hand.
+                <strong>Not set up yet.</strong> Until you choose below, online payments from your customers are collected by {brand()} and paid out to you by hand.
               </span>
             </div>
           )}
 
           {mode.provider === 'simulated' && (
             <div className="notice quiet" style={{ marginTop: 14 }}>
-              <span>Forecourt is in test mode, so no real money moves yet. Set this up now and it takes over the moment payments go live.</span>
+              <span>{brand()} is in test mode, so no real money moves yet. Set this up now and it takes over the moment payments go live.</span>
             </div>
           )}
         </div>
@@ -210,7 +211,7 @@ export default function Payouts({ dealership }) {
       {confirmStop && (
         <Confirm
           title="Stop paying into this account?"
-          message="New online payments will be collected by Forecourt and paid out to you by hand, until you set this up again. Nothing already paid is affected."
+          message={`New online payments will be collected by ${brand()} and paid out to you by hand, until you set this up again. Nothing already paid is affected.`}
           confirmLabel="Stop"
           onConfirm={stop}
           onCancel={() => setConfirmStop(false)}
@@ -292,7 +293,7 @@ function BankForm({ dealership, commission, onSaved }) {
       )}
 
       <p className="hint">
-        Paystack’s own fee comes out of each payment{commission > 0 ? `, and Forecourt keeps ${commission}%` : ''}.
+        Paystack’s own fee comes out of each payment{commission > 0 ? `, and ${brand()} keeps ${commission}%` : ''}.
         You don’t need a Paystack account of your own. {LIVE ? '' : 'Demo mode: no real bank is checked.'}
       </p>
     </div>

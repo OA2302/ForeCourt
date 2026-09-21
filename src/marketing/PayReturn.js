@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { brand } from '../lib/brand';
 import { getPayment, verifyPayment, paymentsMode } from '../backend';
 import { Loading } from '../components/Ui';
 import { IStore, ICheck, IClose } from '../components/Icons';
@@ -16,7 +17,7 @@ export default function PayReturn() {
   const [state, setState] = useState('checking');    // checking | paid | pending | missing
 
   useEffect(() => {
-    document.title = 'Payment · Forecourt';
+    document.title = `Payment · ${brand()}`;
     let done = false;
 
     (async () => {
@@ -41,7 +42,7 @@ export default function PayReturn() {
   return (
     <div className="auth-page">
       <Link to="/" className="mk-logo" style={{ marginBottom: 26 }}>
-        <span className="mk-logo-mark"><IStore /></span>Forecourt
+        <span className="mk-logo-mark"><IStore /></span>{brand()}
       </Link>
 
       <div className="auth-card" style={{ textAlign: 'center' }}>
@@ -81,7 +82,7 @@ export default function PayReturn() {
               Nothing has been charged for reference {reference || 'this link'}. If money did leave your account,
               send the dealership this page and they can look it up.
             </p>
-            <button className="btn btn-primary btn-block" onClick={() => navigate('/')}>Back to Forecourt</button>
+            <button className="btn btn-primary btn-block" onClick={() => navigate('/')}>Back to {brand()}</button>
           </>
         )}
       </div>

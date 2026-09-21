@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { brand } from '../lib/brand';
 import {
   updateOrderStatus, updateBookingStatus, refundPayment, setDealerNote,
   markRefundedOffline, paymentsMode, notify,
@@ -158,8 +159,8 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
         <Confirm
           title="Mark this as refunded?"
           message={PAID_STATES.includes(offline.paymentStatus)
-            ? `This records that you have already given ${money(offline.amountPaid, { currency: offline.currency })} back to ${offline.customerName} some other way — a transfer, cash, or your own provider. Forecourt does not move any money here, it only updates the record.`
-            : `Nothing was taken through Forecourt for this one, so this just marks it refunded on the record for ${offline.customerName}.`}
+            ? `This records that you have already given ${money(offline.amountPaid, { currency: offline.currency })} back to ${offline.customerName} some other way — a transfer, cash, or your own provider. ${brand()} does not move any money here, it only updates the record.`
+            : `Nothing was taken through ${brand()} for this one, so this just marks it refunded on the record for ${offline.customerName}.`}
           confirmLabel="Yes, it is refunded"
           onConfirm={doOfflineRefund}
           onCancel={() => setOffline(null)}

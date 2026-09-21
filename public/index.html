@@ -4,6 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f8f8f6" />
+    <!-- Renaming the platform in the console changes every page the app draws,
+         but not these three lines: they are in the static shell, served before
+         any JavaScript runs, so a search engine and a link preview read them
+         as they are. The <title> is replaced the moment React mounts; the
+         description and the noscript line below are not. Edit them by hand if
+         the platform is renamed. -->
     <meta name="description" content="Forecourt — hosted storefronts for car dealerships. Sell and rent vehicles from a site that is yours." />
     <title>Forecourt — storefronts for car dealerships</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

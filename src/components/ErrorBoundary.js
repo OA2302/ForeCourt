@@ -1,4 +1,5 @@
 import { Component } from 'react';
+import { brand } from '../lib/brand';
 
 /**
  * A JavaScript error anywhere in the tree unmounts React and leaves a white
@@ -18,7 +19,7 @@ export default class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     // Whatever is collecting console output in production gets the real trace.
-    console.error('Forecourt crashed:', error, info?.componentStack);
+    console.error(`${brand()} crashed:`, error, info?.componentStack);
   }
 
   render() {

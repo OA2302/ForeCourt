@@ -603,6 +603,27 @@ export async function paymentsMode() {
   };
 }
 
+export async function platformBrand() {
+  const { data } = await supabase.from('platform_settings')
+    .select('brand_name, legal_privacy, legal_terms').eq('id', 1).maybeSingle();
+  return {
+    name: data?.brand_name || '',
+    privacy: data?.legal_privacy || '',
+    terms: data?.legal_terms || '',
+  };
+}
+
+export async function setBrandName(name) {
+  const { data, error } = await supabase.rpc('set_brand_name', { p_name: name });
+  if (error) fail('setBrandName')(error);
+  return data;
+}
+
+export async function setLegal({ privacy, terms }) {
+  const { error } = await supabase.rpc('set_legal', { p_privacy: privacy || null, p_terms: terms || null });
+  if (error) fail('setLegal')(error);
+}
+
 export async function setPaymentOptions(options) {
   const { data, error } = await supabase.rpc('set_payment_options', { p_options: options });
   if (error) fail('setPaymentOptions')(error);

@@ -1,4 +1,5 @@
 import { DEALERSHIPS, VEHICLES, ORDERS, BOOKINGS, PLANS } from './seed';
+import { brand } from '../lib/brand';
 import { prepareDemoPhoto } from '../lib/image';
 import { addDays, today } from '../lib/format';
 // Safe to import: lib/payouts.js pulls in nothing, so this closes no loop
@@ -313,7 +314,7 @@ export async function signInAsDealer(dealershipId, name) {
 
 export async function signInAsPlatform() {
   await delay(200);
-  return setSession({ role: 'platform', name: 'Forecourt staff' });
+  return setSession({ role: 'platform', name: `${brand()} staff` });
 }
 
 /**
@@ -592,6 +593,26 @@ export async function paymentsMode() {
       ? set.paymentOptions
       : ['bank', 'paystack', 'stripe', 'flutterwave'],
   };
+}
+
+export async function platformBrand() {
+  const set = db().settings;
+  return { name: set.brandName || '', privacy: set.legalPrivacy || '', terms: set.legalTerms || '' };
+}
+
+export async function setBrandName(name) {
+  const clean = String(name || '').trim();
+  if (clean.length < 2 || clean.length > 40) throw new Error('A name is between 2 and 40 characters');
+  db().settings.brandName = clean;
+  save();
+  return clean;
+}
+
+export async function setLegal({ privacy, terms }) {
+  const set = db().settings;
+  set.legalPrivacy = String(privacy || '').trim();
+  set.legalTerms = String(terms || '').trim();
+  save();
 }
 
 export async function setPaymentOptions(options) {

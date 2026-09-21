@@ -68,6 +68,11 @@ export const setPaymentsProvider = (...a) => api.setPaymentsProvider(...a);
 export const setCommission       = (...a) => api.setCommission(...a);
 export const setPaymentOptions   = (...a) => api.setPaymentOptions(...a);
 
+/** The platform's own name and legal pages — staff-written, read by everyone. */
+export const platformBrand       = (...a) => api.platformBrand(...a);
+export const setBrandName        = (...a) => api.setBrandName(...a);
+export const setLegal            = (...a) => api.setLegal(...a);
+
 /**
  * How a dealership gets paid: into its bank through Forecourt's Paystack, or
  * through its own Paystack/Stripe keys. Live, the payments function checks the

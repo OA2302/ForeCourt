@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { brand } from '../lib/brand';
 import {
   listDealerships, listVehicles, listOrders, listBookings,
   updateDealership, deleteDealership, signOut, PLANS,
@@ -16,6 +17,7 @@ import { date, tint } from '../lib/format';
 import { money, compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { setAdminTenant } from './adminTenant';
+import Identity from './Identity';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
 import { ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 
@@ -28,7 +30,7 @@ const PROVIDERS = [
 
 /** What a dealership may pick from on its own "Getting paid" page. */
 const OPTIONS = [
-  { id: 'bank', mark: '🏦', name: 'Straight into their bank', note: 'Forecourt’s Paystack pays each payment in. Naira storefronts only.' },
+  { id: 'bank', mark: '🏦', name: 'Straight into their bank', note: `${brand()}’s Paystack pays each payment in. Naira storefronts only.` },
   { id: 'paystack', mark: '💳', name: 'Their own Paystack', note: 'Their keys, their account, their dashboard.' },
   { id: 'flutterwave', mark: '🌊', name: 'Their own Flutterwave', note: 'The other Nigerian option, and much of Africa.' },
   { id: 'stripe', mark: '🌍', name: 'Their own Stripe', note: 'For dealerships outside Paystack and Flutterwave’s reach.' },
@@ -112,7 +114,7 @@ export default function Platform({ session, onSignOut }) {
     setLoading(false);
   }, []);
 
-  useEffect(() => { load(); document.title = 'Platform console · Forecourt'; }, [load]);
+  useEffect(() => { load(); document.title = `Platform console · ${brand()}`; }, [load]);
 
   const toggleStatus = async (d) => {
     setBusy(d.id);
@@ -152,7 +154,7 @@ export default function Platform({ session, onSignOut }) {
       const saved = await setCommission(pct);
       setCommissionState(saved);
       setCommissionDraft(String(saved));
-      toast(saved > 0 ? `Forecourt now keeps ${saved}% of each bank-paid dealer payment` : 'No commission — dealers keep every payment', 'success');
+      toast(saved > 0 ? `${brand()} now keeps ${saved}% of each bank-paid dealer payment` : 'No commission — dealers keep every payment', 'success');
     } catch (err) { toast(err.message, 'error'); }
     setBusy(null);
   };
@@ -264,7 +266,7 @@ export default function Platform({ session, onSignOut }) {
       <div className="dash-main">
         <header className="dash-top">
           <Link to="/" className="mk-logo" style={{ fontSize: 15 }}>
-            <span className="mk-logo-mark" style={{ width: 25, height: 25 }}><IStore /></span>Forecourt
+            <span className="mk-logo-mark" style={{ width: 25, height: 25 }}><IStore /></span>{brand()}
           </Link>
           <span className="pill pill-violet">Staff console</span>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -410,7 +412,7 @@ export default function Platform({ session, onSignOut }) {
                       <strong>Nothing is being charged.</strong> Checkout runs end to end and every payment is a
                       real row with a real reference — the card step is simulated. Before going live, deploy{' '}
                       <span className="mono">supabase/functions/payments</span> and set the secret key for
-                      whichever provider Forecourt will collect through.
+                      whichever provider {brand()} will collect through.
                     </>
                   ) : (
                     <>
@@ -424,7 +426,7 @@ export default function Platform({ session, onSignOut }) {
               {provider !== 'simulated' && (
                 <>
                   <div className="label" style={{ marginTop: 20, marginBottom: 8 }}>
-                    Forecourt collects through
+                    {brand()} collects through
                   </div>
                   <p className="hint" style={{ marginTop: -4, marginBottom: 10 }}>
                     Plan subscriptions, and any dealership that hasn’t set up its own account yet.
@@ -496,7 +498,7 @@ export default function Platform({ session, onSignOut }) {
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontWeight: 650, fontSize: 13.5 }}>Commission on dealer payments</div>
                   <div className="hint">
-                    {commission > 0 ? `Forecourt keeps ${commission}% of each payment to a dealer paid into their bank.` : 'Off — dealers keep every payment. Plans are the business.'}
+                    {commission > 0 ? `${brand()} keeps ${commission}% of each payment to a dealer paid into their bank.` : 'Off — dealers keep every payment. Plans are the business.'}
                     {' '}A dealership on its own keys is paid by its provider directly, so it is never charged one.
                   </div>
                 </div>
@@ -549,13 +551,15 @@ export default function Platform({ session, onSignOut }) {
             </div>
           </div>
 
+          <Identity />
+
           {/* ── Storefront assistant ───────────────────────────── */}
           <div className="sec">
             <div className="sec-hd">
               <div>
                 <div className="sec-h">Storefront assistant</div>
                 <div className="sec-s">
-                  The chat assistant on Scale storefronts. Every message is a call to Groq on Forecourt&rsquo;s key,
+                  The chat assistant on Scale storefronts. Every message is a call to Groq on {brand()}’s key,
                   so it has its own switch, capped per visitor, per dealership and platform-wide.
                 </div>
               </div>

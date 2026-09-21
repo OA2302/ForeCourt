@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { brand } from '../lib/brand';
 import { completeAuthCallback, updatePassword, resendConfirmation } from '../backend';
 import { Loading, Spinner, toast } from '../components/Ui';
 import { IStore, ICheck, IArrow } from '../components/Icons';
@@ -41,7 +42,7 @@ export default function AuthCallback() {
   }, []);
 
   useEffect(() => {
-    document.title = 'Signing you in · Forecourt';
+    document.title = `Signing you in · ${brand()}`;
     let done = false;
     (async () => {
       try {
@@ -91,7 +92,7 @@ export default function AuthCallback() {
   return (
     <div className="auth-page">
       <Link to="/" className="mk-logo" style={{ marginBottom: 26 }}>
-        <span className="mk-logo-mark"><IStore /></span>Forecourt
+        <span className="mk-logo-mark"><IStore /></span>{brand()}
       </Link>
 
       <div className="auth-card">
@@ -153,7 +154,7 @@ export default function AuthCallback() {
       </div>
 
       <p className="auth-foot">
-        Landed here by mistake? <Link to="/">Back to Forecourt</Link>
+        Landed here by mistake? <Link to="/">Back to {brand()}</Link>
       </p>
     </div>
   );

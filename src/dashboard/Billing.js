@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { brand } from '../lib/brand';
 import { updateDealership, startPayment, listPayments, paymentsMode, PLANS } from '../backend';
 import { ICheck, ICard, IShield } from '../components/Icons';
 import { toast, Spinner, Empty, Confirm } from '../components/Ui';
@@ -144,7 +145,7 @@ export default function Billing({ dealership, vehicles, reload }) {
             <div className="sec-h">Change plan</div>
             <div className="sec-s">
               {provider === 'simulated'
-                ? 'Forecourt is in test mode — checkout runs for real, the card does not.'
+                ? `${brand()} is in test mode — checkout runs for real, the card does not.`
                 : `Paid by card through ${provider}. Cancel or change whenever you like.`}
             </div>
           </div>
@@ -193,7 +194,7 @@ export default function Billing({ dealership, vehicles, reload }) {
         <div className="sec-hd">
           <div>
             <div className="sec-h">Payments</div>
-            <div className="sec-s">Everything charged through Forecourt — your plan, and money customers paid you.</div>
+            <div className="sec-s">Everything charged through {brand()} — your plan, and money customers paid you.</div>
           </div>
         </div>
         <div className="sec-bd flush">
@@ -234,12 +235,12 @@ export default function Billing({ dealership, vehicles, reload }) {
             <span>
               {provider === 'simulated'
                 ? 'No card details are stored anywhere — test mode never sends anything to a bank.'
-                : 'Card details never touch Forecourt; they go straight to the provider.'}
+                : `Card details never touch ${brand()}; they go straight to the provider.`}
             </span>
           </p>
           <p className="hint" style={{ display: 'flex', gap: 7, alignItems: 'flex-start', marginTop: 8 }}>
             <IShield />
-            <span>Every payment here is stored securely — only your dealership and Forecourt staff can see it.</span>
+            <span>Every payment here is stored securely — only your dealership and {brand()} staff can see it.</span>
           </p>
         </div>
       </div>

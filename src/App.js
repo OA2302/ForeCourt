@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
+import { brand, applyBrand } from './lib/brand';
 import { useRoute, navigate, Link } from './lib/router';
-import { loadSession, signOut } from './backend';
+import { loadSession, signOut, platformBrand } from './backend';
 import { ToastHost, Loading, Empty } from './components/Ui';
 import ErrorBoundary from './components/ErrorBoundary';
 import Landing from './marketing/Landing';
@@ -25,9 +26,20 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [opening, setOpening] = useState(false);
 
+  const [, bumpBrand] = useState(0);
+
   const refresh = useCallback(async () => {
     setSession(await loadSession());
     setReady(true);
+  }, []);
+
+  // The platform's name is rendered from a copy kept in this browser, so the
+  // first paint never flickers. This fetches the real one and re-renders only
+  // if it has actually changed — which, for almost every visit, it has not.
+  useEffect(() => {
+    platformBrand()
+      .then(({ name }) => { if (applyBrand(name)) bumpBrand((n) => n + 1); })
+      .catch(() => { /* the name we already have is good enough */ });
   }, []);
 
   // A number input scrolled over while focused silently changes its value —
@@ -52,7 +64,7 @@ export default function App() {
   }, [refresh]);
 
   if (!ready) {
-    return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Starting Forecourt…" /></div>;
+    return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label={`Starting ${brand()}…`} /></div>;
   }
 
   const dashboard = () => {
@@ -150,7 +162,7 @@ export default function App() {
               icon="🧭"
               title="Nothing at this address"
               message={`We could not find ${route.path}.`}
-              action={<Link to="/" className="btn btn-primary">Back to Forecourt</Link>}
+              action={<Link to="/" className="btn btn-primary">Back to {brand()}</Link>}
             />
           </Centered>
         );

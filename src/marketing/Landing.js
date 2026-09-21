@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { brand } from '../lib/brand';
 import { listDealerships, listVehicles, PLANS, LIVE, resetDemo } from '../backend';
 import { Link, navigate } from '../lib/router';
 import {
@@ -11,7 +12,7 @@ import SignupModal from './SignupModal';
 import SignIn from './SignIn';
 
 const FEATURES = [
-  { icon: <IStore />, h: 'A storefront of your own', p: 'Give your dealership its own address, colours and logo. Customers see your dealership — not Forecourt.' },
+  { icon: <IStore />, h: 'A storefront of your own', p: `Give your dealership its own address, colours and logo. Customers see your dealership — not ${brand()}.` },
   { icon: <ICar />, h: 'Sell, rent, or both', p: 'List vehicles for sale, for rent, or both. Set a sale price, a daily rental rate, or different options for different vehicles.' },
   { icon: <ICog />, h: 'Keep your stock private', p: 'Customers see whether a vehicle is available. Only your team sees your actual stock levels.' },
   { icon: <IChart />, h: 'Orders in one place', p: 'Sales and rental bookings land in one dashboard, with statuses you control.' },
@@ -32,7 +33,7 @@ export default function Landing({ anchor, session }) {
   const [signIn, setSignIn] = useState(false);
 
   useEffect(() => {
-    document.title = 'Forecourt — storefronts for car dealerships';
+    document.title = `${brand()} — storefronts for car dealerships`;
     listDealerships().then(async (list) => {
       const open = list.filter((d) => d.status === 'active');
       setStores(open);
@@ -64,7 +65,7 @@ export default function Landing({ anchor, session }) {
       <header className="mk-nav">
         <div className="wrap mk-nav-in">
           <Link to="/" className="mk-logo">
-            <span className="mk-logo-mark"><IStore /></span>Forecourt
+            <span className="mk-logo-mark"><IStore /></span>{brand()}
           </Link>
           <nav className="mk-nav-links">
             <a className="mk-nav-a" href="#features">Features</a>
@@ -94,11 +95,11 @@ export default function Landing({ anchor, session }) {
       <section className="mk-hero">
         <div className="wrap">
           <span className="mk-badge"><span className="pill-dot" style={{ background: 'var(--green)' }} />
-            {stores.length} dealership{stores.length !== 1 ? 's' : ''} trading on Forecourt
+            {stores.length} dealership{stores.length !== 1 ? 's' : ''} trading on {brand()}
           </span>
           <h1>Every dealership deserves a <em>proper storefront</em></h1>
           <p className="mk-hero-sub">
-            Forecourt gives independent dealers a branded website to sell and rent vehicles online —
+            {brand()} gives independent dealers a branded website to sell and rent vehicles online —
             while inventory, orders and bookings stay organised in one dashboard.
           </p>
           <div className="mk-hero-cta">
@@ -152,9 +153,9 @@ export default function Landing({ anchor, session }) {
       <section className="mk-sec alt" id="dealers">
         <div className="wrap">
           <div className="mk-sec-hd">
-            <div className="eyebrow">Live on Forecourt</div>
+            <div className="eyebrow">Live on {brand()}</div>
             <h2 className="sec-title" style={{ marginTop: 8 }}>Real storefronts, running right now</h2>
-            <p className="sec-sub">Every one is powered by Forecourt, but branded for the dealership behind it. Open any of them.</p>
+            <p className="sec-sub">Every one is powered by {brand()}, but branded for the dealership behind it. Open any of them.</p>
           </div>
 
           <div className="store-cards">
@@ -252,7 +253,7 @@ export default function Landing({ anchor, session }) {
       <footer className="mk-foot">
         <div className="wrap mk-foot-in">
           <div className="mk-logo" style={{ fontSize: 14 }}>
-            <span className="mk-logo-mark" style={{ width: 24, height: 24 }}><IStore /></span>Forecourt
+            <span className="mk-logo-mark" style={{ width: 24, height: 24 }}><IStore /></span>{brand()}
           </div>
           <div>The platform behind every storefront on this page · {LIVE ? 'Supabase' : 'Demo mode'}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { brand } from '../lib/brand';
 import { signIn, signUp, resetPassword } from '../backend';
 import { Spinner, toast } from '../components/Ui';
 import { IArrow, IInbox } from '../components/Icons';
@@ -138,8 +139,8 @@ export default function CustomerAuth({ dealership, defaultEmail = '', onDone, on
       ) : (
         <p className="identify-why">
           {dealership
-            ? `One account works everywhere on Forecourt, including ${dealership.name}.`
-            : 'One account, the same password everywhere on Forecourt.'}
+            ? `One account works everywhere on ${brand()}, including ${dealership.name}.`
+            : `One account, the same password everywhere on ${brand()}.`}
         </p>
       )}
 

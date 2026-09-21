@@ -505,6 +505,54 @@ alter table public.platform_settings
   add column if not exists payment_options text[] not null
   default array['bank', 'paystack', 'stripe', 'flutterwave'];
 
+-- The platform's own name, and its legal pages. Read by everyone (the
+-- settings row is world-readable), written only by staff. Null legal text
+-- means "use the wording that ships with the app" rather than "no policy" —
+-- a blank privacy policy would be worse than the default one.
+alter table public.platform_settings
+  add column if not exists brand_name    text not null default 'Forecourt',
+  add column if not exists legal_privacy text,
+  add column if not exists legal_terms   text;
+
+create or replace function public.set_brand_name(p_name text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  clean text := btrim(coalesce(p_name, ''));
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can rename the platform' using errcode = '42501';
+  end if;
+  if char_length(clean) < 2 or char_length(clean) > 40 then
+    raise exception 'A name is between 2 and 40 characters';
+  end if;
+  update public.platform_settings set brand_name = clean, updated_at = now() where id = 1;
+  perform public.log_action('platform.rename', clean, jsonb_build_object('to', clean));
+  return clean;
+end;
+$$;
+
+create or replace function public.set_legal(p_privacy text, p_terms text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can change the legal pages' using errcode = '42501';
+  end if;
+  update public.platform_settings
+     set legal_privacy = nullif(btrim(coalesce(p_privacy, '')), ''),
+         legal_terms   = nullif(btrim(coalesce(p_terms, '')), ''),
+         updated_at    = now()
+   where id = 1;
+end;
+$$;
+
 create or replace function public.set_payment_options(p_options text[])
 returns text[]
 language plpgsql
@@ -1388,6 +1436,8 @@ revoke all on function public.refund_payment(text, uuid)       from public;
 revoke all on function public.cancel_mine(text, uuid)          from public;
 revoke all on function public.set_payments_provider(text)      from public;
 revoke all on function public.set_payment_options(text[])       from public;
+revoke all on function public.set_brand_name(text)             from public;
+revoke all on function public.set_legal(text, text)             from public;
 revoke all on function public.set_commission(numeric)            from public;
 revoke all on function public.create_dealership(jsonb)         from public;
 revoke all on function public.claim_membership()               from public;
@@ -1416,6 +1466,8 @@ grant execute on function public.list_platform_admins()       to authenticated;
 grant execute on function public.list_audit_log(int)          to authenticated;
 grant execute on function public.set_payments_provider(text)  to authenticated;
 grant execute on function public.set_payment_options(text[])   to authenticated;
+grant execute on function public.set_brand_name(text)          to authenticated;
+grant execute on function public.set_legal(text, text)         to authenticated;
 grant execute on function public.set_assistant_enabled(boolean) to authenticated;
 grant execute on function public.set_commission(numeric)      to authenticated;
 -- Shoppers are anonymous when they pay, so these two are open to anon. Neither

@@ -54,7 +54,12 @@ export function Modal({ title, subtitle, onClose, children, footer, wide }) {
 }
 
 /* ── Confirm ─────────────────────────────────────────────────────────────── */
-export function Confirm({ title, message, confirmLabel = 'Delete', onConfirm, onCancel }) {
+/**
+ * `confirmDisabled` is for the changes big enough to ask someone to prove
+ * they meant it — typing the name of the thing they are about to rename or
+ * delete — by keeping the button dead until they have.
+ */
+export function Confirm({ title, message, confirmLabel = 'Delete', confirmDisabled = false, onConfirm, onCancel }) {
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
@@ -67,13 +72,13 @@ export function Confirm({ title, message, confirmLabel = 'Delete', onConfirm, on
       footer={
         <>
           <button className="btn btn-ghost grow" onClick={onCancel} disabled={busy}>Cancel</button>
-          <button className="btn btn-danger grow" onClick={run} disabled={busy}>
+          <button className="btn btn-danger grow" onClick={run} disabled={busy || confirmDisabled}>
             {busy ? <span className="spinner" style={{ width: 14, height: 14 }} /> : confirmLabel}
           </button>
         </>
       }
     >
-      <p style={{ fontSize: 14, color: 'var(--ink-2)' }}>{message}</p>
+      <div style={{ fontSize: 14, color: 'var(--ink-2)' }}>{message}</div>
     </Modal>
   );
 }

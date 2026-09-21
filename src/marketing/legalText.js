@@ -1,0 +1,168 @@
+/**
+ * The Terms and Privacy Policy that ship with the platform.
+ *
+ * Plain text rather than JSX, because the platform console can load these
+ * into an editor, and whatever comes back out is what the page renders.
+ * A light formatting subset is understood: `## ` starts a heading, `- `
+ * starts a list item, `**bold**` is bold, and a blank line ends a paragraph.
+ *
+ * Written Nigeria-first — the NDPA is the backbone and the GDPR wording is
+ * there for dealerships trading in the UK and EU — but in the same plain
+ * voice as the rest of the product, not in the voice of a template.
+ *
+ * Every [bracketed] placeholder has to be filled in before this can be
+ * relied on, and it should be read by someone qualified to say whether it
+ * holds up where you operate. It is a serious first draft, not advice.
+ */
+
+export const LEGAL_PLACEHOLDERS = [
+  '[date]', '[company name and address]', '[support email]', '[jurisdiction]',
+];
+
+/** True when the text still carries a placeholder nobody has filled in. */
+export const missingPlaceholders = (text) =>
+  LEGAL_PLACEHOLDERS.filter((p) => String(text || '').includes(p));
+
+export const defaultTerms = (name) => `# Terms of Service
+
+Last updated **[date]** · Effective for accounts on ${name} and every storefront it hosts.
+
+${name} is a platform that lets independent vehicle dealerships run their own branded storefront — listing cars for sale, for hire, or both — and lets shoppers browse, enquire, reserve and pay across any of them from one account. These terms cover three different people who use it: a **dealership** running a storefront, a **customer** buying or hiring from one, and ${name}'s own **platform staff**. Which parts apply to you depends on which of those you are — most of this page tells you.
+
+## 1. What ${name} is, and is not
+
+${name} provides the software: storefronts, inventory, checkout, payments infrastructure and the dashboard a dealership manages it all from. **${name} is not the seller or the renter of any vehicle listed on it.** Every sale and every hire is a contract between the dealership and the customer directly.
+
+A dealership is responsible for the accuracy of its own listings, for the condition and legal roadworthiness of its own vehicles, and for holding whatever licences or insurance its jurisdiction requires it to hold to sell or rent vehicles. ${name} does not inspect, warrant or take title to any vehicle passing through it.
+
+## 2. Dealership accounts
+
+Opening a storefront means creating an account and, with it, a tenant on the platform — your own address, branding, inventory and order book, kept separate from every other dealership by the database itself, not just by the interface. You are responsible for what you list, the prices and terms you set (deposits, finance, hire terms, cancellation windows), and for keeping your own login secure.
+
+${name} may suspend a storefront that lists something illegal, misrepresents a vehicle, or is used to defraud a customer; where reasonably possible we will tell you why before or promptly after doing so.
+
+## 3. Plans, billing and what happens if you stop paying
+
+Plans and pricing are shown at sign-up and in your dashboard's Plan & billing section. A subscription runs for 31 days at a time. Changing plan takes effect immediately; we do not pro-rate a downgrade mid-cycle unless the law where you operate requires it.
+
+If a subscription is not renewed, your dashboard warns you a week before it runs out and again on the day. You then have one day's grace, after which your storefront stops being public: customers see a short notice instead of your cars, and no new orders or bookings can be placed. **Nothing is deleted.** Your inventory, your orders and your settings stay exactly as they were, your dashboard stays open, and renewing puts the storefront back straight away. Only ${name} staff can delete a dealership, by hand, and only after contacting you.
+
+## 4. Customer accounts
+
+One account works across every dealership on ${name} — you do not need a separate login for each storefront you buy or hire from. That account is yours: a dealership you have never dealt with cannot see it exists, and one you have ordered from sees only the order itself, not your activity anywhere else on the platform.
+
+You can delete your account at any time from Account settings. Doing so removes your profile and saved vehicles permanently. Orders and bookings you already placed are **not** deleted — the dealership keeps its own record of the sale, as any business is entitled to for its accounts and tax obligations — but the record is disconnected from your account and cannot be traced back to you through ${name} afterwards.
+
+## 5. Enquiries, reservations and orders
+
+A storefront may let you enquire about a vehicle (no payment, no obligation on either side), put a deposit down to hold it, or pay in full, depending on what that dealership has switched on. An enquiry does not take a vehicle off the market. A confirmed order or a paid deposit does — until the dealership cancels it or the sale completes. Where a deposit is described as refundable, that description is set by the dealership and shown to you before you pay.
+
+## 6. Payments and refunds
+
+Card and transfer payments are processed by a licensed payment provider — Paystack, Flutterwave or Stripe, depending on the dealership's own setup. **${name} does not store your card details and never holds your money.** Payment goes to the dealership's own account, or into their bank through the provider, without passing through an account ${name} controls.
+
+A refund, when one is due, is issued back through the same provider to the same card or account, and is started by the dealership from their dashboard. ${name} keeps a record of every payment and refund attempt for reconciliation and dispute purposes, whether or not it succeeds.
+
+Where the platform is still running in test mode, no real card is charged and no real money moves — the checkout looks and behaves the same, but nothing you enter reaches a bank.
+
+## 7. What you agree not to do
+
+- List or attempt to buy a vehicle you know to be stolen, unroadworthy and undeclared, or otherwise unlawful to sell where the listing appears.
+- Use another person's account, payment method, or identity without their permission.
+- Attempt to circumvent a storefront's pricing, availability or payment controls — including scripting orders, or exploiting a fault in the platform rather than reporting it.
+- Scrape, resell, or republish another dealership's listings, photos or pricing without their consent.
+
+## 8. Liability
+
+${name} is provided as infrastructure. To the extent permitted by law, ${name} is not liable for the condition of a vehicle, the accuracy of a dealership's listing, a dealership's failure to honour a sale, or a customer's failure to complete one — those disputes are between the dealership and the customer.
+
+${name}'s liability for a fault in the platform itself is limited to the fees you have paid ${name} in the twelve months before the claim arose, except where a limitation like this is not permitted by law. Nothing here removes a consumer's rights under the Federal Competition and Consumer Protection Act, or the equivalent law where you are.
+
+## 9. Changes to these terms
+
+We may update these terms as the platform changes. Material changes will be reflected here with an updated date; continuing to use ${name} after a change takes effect means you accept it.
+
+## 10. Contact and governing law
+
+Questions about these terms: **[support email]**. Registered address: **[company name and address]**. These terms are governed by the laws of **[jurisdiction]**, and disputes are subject to its courts.`;
+
+export const defaultPrivacy = (name) => `# Privacy Policy
+
+Last updated **[date]** · Effective for accounts on ${name} and every storefront it hosts.
+
+This describes what ${name} collects, why, and who it is shared with — for a dealership running a storefront, a customer using one, and anyone just browsing. It is written to match what the platform actually stores, not a general template.
+
+It is written to meet the Nigeria Data Protection Act 2023 and the NDPR, and to be honest under the UK and EU GDPR for dealerships trading there.
+
+## 1. Who is responsible for your data
+
+Two different people are, for different things.
+
+**${name}** is the data controller for your account itself: your login, your profile, your saved vehicles, and the records of what you paid.
+
+**The dealership you deal with** is the data controller for the order or booking you placed with them, and for anything they do with it afterwards — calling you, arranging a viewing, keeping their own sales records. ${name} is their data processor for that, and only handles it on their instructions.
+
+If you want something corrected or deleted and it concerns one specific order, the dealership is who to ask. For your account, ask us.
+
+## 2. What we collect
+
+**If you sign up as a customer:** your email, and whatever you choose to add to your profile — name and phone number — which is filled in for you at checkout so you only type it once. If you enquire, reserve or pay without those saved, we collect the name, email and phone number you enter for that specific order.
+
+**If you open a dealership storefront:** your business's name, contact details, address, and whatever branding, vehicle listings and descriptions you add. If you connect your own payment account, we keep the last four characters of the key and nothing else — the key itself is encrypted and can only be read by the payment function at the moment a payment needs it. Bank details for payouts are held by the payment provider, not by us; we keep the bank's name and the last four digits so you can recognise the account.
+
+**Just browsing:** almost nothing. Saving a vehicle, ordering, booking and enquiring all need an account; until you sign in, a storefront only remembers which dealership you last visited, in your own browser, so your account page can look like theirs.
+
+**If you use a dealership's chat assistant:** the messages you type, sent to generate a reply. We do not keep a copy on our servers — the conversation is kept in your browser for up to 24 hours, so you can pick it back up if you return, and you can clear it yourself at any time with the assistant's "New conversation" button. We keep only a count of how many messages were sent, so the service can't be abused; if you are signed out that count is tied to a scrambled form of your connection, never your actual IP address. If the assistant offers to pass feedback on and you press Send, that message, and any contact details you add, are kept for the dealership.
+
+## 3. Why we are allowed to hold it
+
+- **To do what you asked** — running the order, booking or enquiry you placed, and signing you in. This is performance of a contract with you.
+- **Because we have to** — keeping records of payments for accounting, tax and dispute purposes. This is a legal obligation.
+- **Because it is reasonably necessary** — fraud prevention, keeping the platform working, and reviewing an unusual pattern of orders or payment attempts. This is our legitimate interest, and yours.
+- **Because you said so** — anything optional, which you can withdraw at any time without losing access to the rest.
+
+We do not sell your data, and we do not use it for advertising anywhere off this platform.
+
+## 4. Who it is shared with
+
+A dealership sees only the orders and bookings placed with *them* — never your history with any other dealership on ${name}.
+
+Payment providers (Paystack, Flutterwave, Stripe) receive what they need to process a transaction, under their own privacy policies. Our database and hosting run on Supabase, secured by row-level rules enforced by the database itself, not only by the app on top of it. Messages you send to a dealership's chat assistant are processed by Groq, which runs the AI model that writes the reply, along with that dealership's public listings and, if you are signed in, your own orders with them — under Groq's own terms and privacy policy.
+
+We do not share data with anyone else.
+
+## 5. Where your data is kept
+
+Supabase and Groq run their services outside Nigeria, mostly in the United States and the European Union, so your data is transferred and stored there. Both are bound by their own contractual data-protection commitments, and we rely on those safeguards for the transfer. If you would rather your data never left Nigeria, we cannot offer that today, and you should not use the platform.
+
+## 6. How long we keep it
+
+A customer profile and saved vehicles are kept until you delete your account, at which point they are removed permanently.
+
+A dealership's record of a completed order is kept as their own business record even after the buyer's account is deleted — the sale itself is the dealership's, not just data about you — but it is no longer linked back to any account once that account is gone. A dealership's own account and listing data are kept while their storefront is active, and for a reasonable period after closure for accounting purposes.
+
+Chat assistant conversations are not kept at all; message counts are deleted within three days; feedback you chose to send stays with that dealership until they delete it, or until your account is deleted, when it is no longer linked to you.
+
+## 7. Your rights
+
+You can see and correct your own name, phone and saved vehicles at any time from your account. You can delete your account entirely, yourself, from **Account settings → Delete account** — no support ticket required.
+
+You also have the right to ask for a copy of what we hold on you, to have it corrected, to object to how we use it, and to ask us to stop. Write to **[support email]** and we will answer within 30 days.
+
+If you are in Nigeria and you are not satisfied with how we have handled a request, you can complain to the Nigeria Data Protection Commission. If you are in the UK or the EU, complain to your own supervisory authority.
+
+## 8. Cookies and local storage
+
+${name} uses your browser's local storage to keep you signed in and to remember small preferences — which vehicles you saved before creating an account, which dealership you last visited, an unsent chat message. We do not use third-party advertising or tracking cookies.
+
+## 9. Children
+
+${name} is not directed at children, and accounts should only be created by someone old enough to enter into a purchase or hire agreement in their own jurisdiction.
+
+## 10. Changes to this policy
+
+If how we handle data changes meaningfully, this page will be updated with a new date, and where the change is significant we will make it more prominent than just this footnote.
+
+## 11. Contact
+
+Questions, corrections, or a request to see or delete your data: **[support email]**. Registered address: **[company name and address]**.`;

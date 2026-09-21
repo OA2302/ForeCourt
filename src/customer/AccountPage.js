@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { brand } from '../lib/brand';
 import {
   myOrders, myBookings, listSavedVehicles, listVehicles, listDealerships, getDealership,
   getCustomerProfile, saveCustomerProfile, unsaveVehicle, signOut,
@@ -173,7 +174,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           </Link>
         ) : (
           <div className="mk-logo" style={{ marginBottom: 26 }}>
-            <span className="mk-logo-mark"><IStore /></span>Forecourt
+            <span className="mk-logo-mark"><IStore /></span>{brand()}
           </div>
         )}
         <div className="auth-card">
@@ -214,7 +215,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           ) : (
             <div className="mk-logo" style={{ fontSize: 15, minWidth: 0 }}>
               <span className="mk-logo-mark" style={{ width: 25, height: 25, flexShrink: 0 }}><IStore /></span>
-              <span>Forecourt</span>
+              <span>{brand()}</span>
             </div>
           )}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
@@ -454,7 +455,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           <p style={{ display: 'flex', gap: 14, justifyContent: 'center', marginTop: 20 }}>
             <Link to="/terms" className="link-quiet" style={{ fontSize: 12 }}>Terms</Link>
             <Link to="/privacy" className="link-quiet" style={{ fontSize: 12 }}>Privacy</Link>
-            <Link to="/" className="powered"><IStore width={13} height={13} />Powered by Forecourt</Link>
+            <Link to="/" className="powered"><IStore width={13} height={13} />Powered by {brand()}</Link>
           </p>
         </div>
       </div>

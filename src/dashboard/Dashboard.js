@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { brand } from '../lib/brand';
 import { getDealership, listVehicles, listOrders, listBookings, listFeedback, signOut } from '../backend';
 import { navigate, Link } from '../lib/router';
 import { Loading, Empty, toast } from '../components/Ui';
@@ -50,7 +51,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    document.title = dealership ? `${TITLES[tab] || 'Dashboard'} · ${dealership.name}` : 'Forecourt';
+    document.title = dealership ? `${TITLES[tab] || 'Dashboard'} · ${dealership.name}` : `${brand()}`;
   }, [tab, dealership]);
 
   const go = (t) => { navigate(`/dashboard/${t}`); setMenuOpen(false); };
@@ -72,7 +73,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
         <Empty icon="🏚️" title="That dealership is gone"
           message="The account you were signed into no longer exists."
-          action={<button className="btn btn-primary" onClick={leave}>Back to Forecourt</button>} />
+          action={<button className="btn btn-primary" onClick={leave}>Back to {brand()}</button>} />
       </div>
     );
   }
@@ -155,7 +156,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
         {session.admin && (
           <div className="admin-bar">
             <IShield />
-            <span>You are in <strong>{dealership.name}</strong> as Forecourt staff. Changes you make are theirs.</span>
+            <span>You are in <strong>{dealership.name}</strong> as {brand()} staff. Changes you make are theirs.</span>
             <button className="btn btn-sm" onClick={leave}>Back to console</button>
           </div>
         )}

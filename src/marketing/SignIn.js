@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { brand } from '../lib/brand';
 import { signIn, signInAsDealer, signInAsPlatform, resetPassword, LIVE } from '../backend';
 import { Modal, Spinner, toast } from '../components/Ui';
 import { IKey, IArrow } from '../components/Icons';
@@ -66,7 +67,7 @@ export default function SignIn({ stores, onClose }) {
 
   if (LIVE) {
     return (
-      <Modal title="Sign in" subtitle="Use the email and password for your Forecourt account." onClose={onClose}>
+      <Modal title="Sign in" subtitle={`Use the email and password for your ${brand()} account.`} onClose={onClose}>
         <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="field">
             <label className="label">Email</label>
@@ -124,7 +125,7 @@ export default function SignIn({ stores, onClose }) {
 
         <div style={{ borderTop: '1px solid var(--border)', marginTop: 6, paddingTop: 12 }}>
           <button className="btn btn-ghost btn-block" onClick={() => enter('platform')} disabled={busy}>
-            {busy === 'platform' ? <Spinner size={14} /> : <IKey />}Forecourt staff console
+            {busy === 'platform' ? <Spinner size={14} /> : <IKey />}{brand()} staff console
           </button>
         </div>
       </div>

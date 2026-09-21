@@ -539,3 +539,10 @@
   .live-switch{width:100%}
   .live-switch button{flex:1;padding:8px 6px}
 }
+
+/* The legal editor: long prose, so it gets a readable measure and a font
+   that makes a stray bracket or asterisk obvious. */
+.legal-edit{
+  font-family:var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size:12.5px;line-height:1.65;resize:vertical;min-height:200px;white-space:pre-wrap;
+}
