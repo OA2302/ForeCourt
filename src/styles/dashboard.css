@@ -45,7 +45,10 @@
   .dash-top{padding:0 14px;gap:8px}
   .dash-top-email{display:none}
 }
-.dash-body{padding:26px;flex:1;max-width:1180px;width:100%}
+/* Centred, not left-aligned. The dealer dashboard has a sidebar holding it
+   in place; the platform console has nothing, so on a wide screen it sat
+   against the left edge with a stripe of empty page down the right. */
+.dash-body{padding:26px;flex:1;max-width:1260px;width:100%;margin-inline:auto}
 
 /* ── Stat cards ──────────────────────────────────────────────── */
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(184px,1fr));gap:14px;margin-bottom:26px}

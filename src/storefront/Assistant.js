@@ -180,6 +180,9 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
   const [sendingFeedback, setSendingFeedback] = useState(false);
   const input = useRef(null);
   const end = useRef(null);
+  // True mid-word in a Chinese, Japanese or Korean keyboard, where Enter
+  // picks a candidate rather than finishing a sentence.
+  const composing = useRef(false);
 
   const money = useMemo(() => moneyIn(dealership.currency), [dealership.currency]);
   const byId = useMemo(() => new Map(vehicles.map((v) => [v.id, v])), [vehicles]);
@@ -225,9 +228,17 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
     setMsgs((m) => [...m, { role: 'user', text: message }]);
     setSending(true);
     try {
-      const res = await askAssistant({ slug, message, history });
+      // What the visitor can already see, so the same checkout button is not
+      // repeated under every answer to every follow-up question.
+      const lastOffer = [...msgs].reverse().find((m) => m.offer)?.offer || null;
+      const res = await askAssistant({ slug, message, history, lastOffer });
+      const reply = String(res.reply || '').trim();
       setMsgs((m) => [...m, {
-        role: 'model', text: res.reply, sig: res.sig,
+        role: 'model',
+        // Belt and braces with the function's own guard: a bubble with
+        // nothing in it is worse than an apology.
+        text: reply || 'Sorry, I lost my thread there. Ask me again?',
+        sig: reply ? res.sig : undefined,
         offer: res.offer || null, cars: Array.isArray(res.cars) ? res.cars : [], carsFor: res.carsFor || null,
       }]);
       if (res.feedbackDraft) setFeedback({ ...res.feedbackDraft, contact: '' });
@@ -236,6 +247,40 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
     }
     setSending(false);
   }, [draft, sending, msgs, slug]);
+
+  /**
+   * Enter sends where there is a real keyboard, and starts a new line where
+   * there isn't. On a phone the return key is the only way to break a line,
+   * and stealing it to submit means every half-finished thought gets sent —
+   * so touch keyboards keep it, and the send button is how you send. Shift
+   * and Enter is always a new line, wherever you are.
+   */
+  const typesOnAKeyboard = () => {
+    try { return window.matchMedia('(hover: hover) and (pointer: fine)').matches; }
+    catch { return true; }
+  };
+
+  const onDraftKey = (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || composing.current || e.nativeEvent?.isComposing) return;
+    if (!typesOnAKeyboard()) return;
+    e.preventDefault();
+    send();
+  };
+
+  // Grow with what's typed, up to three lines, then scroll inside itself —
+  // the same shape every other chat box has. Keyed on `open` as well as the
+  // draft: the box does not exist until the panel does, and opening it is not
+  // a change to the draft, so the first sizing never ran.
+  useEffect(() => {
+    const el = input.current;
+    if (!el || el.tagName !== 'TEXTAREA') return;
+    const style = getComputedStyle(el);
+    const line = parseFloat(style.lineHeight) || 20;
+    const chrome = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+      + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, line * 3 + chrome)}px`;
+  }, [draft, open]);
 
   // "New conversation" starts a clean slate — an unsent feedback draft from
   // the conversation being cleared would be an orphan without it.
@@ -352,8 +397,20 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
       </div>
 
       <form className="asst-in" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <input ref={input} className="input" value={draft} onChange={(e) => setDraft(e.target.value)}
-          placeholder="Ask about a car…" maxLength={800} disabled={sending} aria-label="Your message" />
+        <textarea
+          ref={input}
+          className="input asst-draft"
+          rows={1}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={onDraftKey}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
+          placeholder="Ask about a car…"
+          maxLength={800}
+          disabled={sending}
+          aria-label="Your message"
+        />
         <button type="submit" className="asst-send" disabled={sending || !draft.trim()} aria-label="Send message">
           <ISend width={17} height={17} />
         </button>

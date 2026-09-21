@@ -716,8 +716,8 @@ async function invokeAssistant(body) {
   throw err;
 }
 
-export const askAssistant = ({ slug, message, history }) =>
-  invokeAssistant({ action: 'ask', slug, message, history });
+export const askAssistant = ({ slug, message, history, lastOffer }) =>
+  invokeAssistant({ action: 'ask', slug, message, history, lastOffer });
 
 export const sendFeedback = ({ slug, category, body, contact }) =>
   invokeAssistant({ action: 'feedback', slug, category, body, contact });
