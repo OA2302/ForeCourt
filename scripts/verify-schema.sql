@@ -100,11 +100,25 @@ results as (
   union all
   select 'decrement_stock is gone', to_regprocedure('public.decrement_stock(uuid)') is null,
          'Anyone with the anon key can zero every vehicle stock. Re-run schema.sql.'
+  -- Reads the function's source for the guard, because calling it for real
+  -- would write a payment row and this file promises to change nothing.
+  -- It looks for the message the guard raises rather than a variable name:
+  -- the first version of this checked for `owed_deposit`, which was renamed
+  -- while fixing something else, and it cried wolf on a schema that was
+  -- perfectly correct. A message is what the guard is *for*; a local variable
+  -- is an implementation detail that may be renamed any day.
   union all
   select 'order payments are priced by the server',
-         coalesce(position('owed_deposit' in pg_get_functiondef(
-           to_regprocedure('public.start_payment(text, uuid, uuid, numeric, text, text, jsonb)')::oid)) > 0, false),
+         coalesce(pg_get_functiondef(
+           to_regprocedure('public.start_payment(text, uuid, uuid, numeric, text, text, jsonb)')::oid)
+           like '%is less than is owed%', false),
          'A shopper can pay 1 for any car and have the order confirmed. Re-run schema.sql.'
+  union all
+  select 'a payment cannot be filed against the wrong dealership',
+         coalesce(pg_get_functiondef(
+           to_regprocedure('public.start_payment(text, uuid, uuid, numeric, text, text, jsonb)')::oid)
+           like '%does not belong to that dealership%', false),
+         'Money could land in the wrong dashboard. Re-run schema.sql.'
   union all
   select 'nobody can write their own membership row',
          not exists (select 1 from pg_policies
