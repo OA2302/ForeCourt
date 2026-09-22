@@ -807,9 +807,7 @@ as $$
 declare
   pay public.payments;
   subject_dealer uuid;
-  subject_intent text;
-  owed_full      numeric;
-  owed_deposit   numeric;
+  owed           numeric;
 begin
   if p_kind not in ('plan', 'order', 'booking') then
     raise exception 'Unknown payment kind: %', p_kind;
@@ -845,23 +843,27 @@ begin
       raise exception 'A payment for an % needs one to settle', p_kind;
     end if;
 
+    -- What is owed, worked out in SQL rather than in an IF. PL/pgSQL parses
+    -- an IF condition up to the first THEN it meets, and a CASE expression is
+    -- full of THENs -- so `if x < case when ... then ... end then` is a
+    -- syntax error, which is exactly how this arrived the first time.
     if p_kind = 'order' then
-      select o.dealership_id, o.amount, o.intent,
-             case when coalesce(d.deposit_flat, 0) > 0
-                  then least(d.deposit_flat, o.amount)
+      select o.dealership_id,
+             case when o.intent = 'full' then o.amount
+                  when coalesce(d.deposit_flat, 0) > 0 then least(d.deposit_flat, o.amount)
                   else round(o.amount * coalesce(d.deposit_pct, 10) / 100.0) end
-        into subject_dealer, owed_full, subject_intent, owed_deposit
+        into subject_dealer, owed
         from public.orders o
         join public.dealerships d on d.id = o.dealership_id
        where o.id = p_subject;
     else
       -- bookings.total is the hire subtotal; paying "in full" also collects
       -- the security deposit on top, so the subtotal is the floor either way.
-      select b.dealership_id, b.total, b.intent,
-             case when coalesce(d.deposit_flat, 0) > 0
-                  then least(d.deposit_flat, b.total)
+      select b.dealership_id,
+             case when b.intent = 'full' then b.total
+                  when coalesce(d.deposit_flat, 0) > 0 then least(d.deposit_flat, b.total)
                   else round(b.total * coalesce(d.deposit_pct, 10) / 100.0) end
-        into subject_dealer, owed_full, subject_intent, owed_deposit
+        into subject_dealer, owed
         from public.bookings b
         join public.dealerships d on d.id = b.dealership_id
        where b.id = p_subject;
@@ -877,7 +879,7 @@ begin
     end if;
 
     -- Half a unit of slack, the same rounding allowance apply_payment uses.
-    if p_amount + 0.5 < case when subject_intent = 'full' then owed_full else owed_deposit end then
+    if p_amount + 0.5 < coalesce(owed, 0) then
       raise exception 'That is less than is owed on this %', p_kind using errcode = '22023';
     end if;
   end if;
