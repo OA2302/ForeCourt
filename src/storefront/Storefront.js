@@ -12,7 +12,7 @@ import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
 import { visibleIds, planFor } from '../lib/plans';
-import { isLapsed } from '../lib/subscription';
+import { isLapsed, planState } from '../lib/subscription';
 import { rememberDealer } from '../lib/lastDealer';
 import { contactLinks } from '../lib/social';
 import CustomerAuth from '../customer/CustomerAuth';
@@ -278,13 +278,17 @@ export default function Storefront({ slug, session, onSession }) {
           icon="🌙"
           title={`${dealership.name} isn’t open right now`}
           message={
-            theirs
-              ? 'Your plan has run out, so customers see this page instead of your cars. Renew in your dashboard and your storefront is back straight away — nothing has been deleted.'
-              : 'This showroom isn’t taking enquiries at the moment. Do check back soon.'
+            !theirs
+              ? 'This showroom isn’t taking enquiries at the moment. Do check back soon.'
+              : planState(dealership).state === 'cancelled'
+                ? 'You cancelled your subscription, so customers see this page instead of your cars. Switch it back on in your dashboard and the storefront returns straight away — nothing has been deleted.'
+                : 'Your plan has run out, so customers see this page instead of your cars. Renew in your dashboard and your storefront is back straight away — nothing has been deleted.'
           }
           action={
             theirs
-              ? <Link to="/dashboard/billing" className="btn btn-primary">Renew your plan</Link>
+              ? <Link to="/dashboard/billing" className="btn btn-primary">
+                  {planState(dealership).state === 'cancelled' ? 'Turn it back on' : 'Renew your plan'}
+                </Link>
               : <Link to="/" className="btn btn-primary">Browse other dealerships</Link>
           }
         />

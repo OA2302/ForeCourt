@@ -409,6 +409,42 @@ right after the thing they describe actually happens, fire-and-forget:
 | A payment settles | A receipt | "Payment received" |
 | A refund is issued | "Refund issued" | — |
 
+### The dealership's own emails, and the nightly sweep
+
+A second set, about the dealership's account rather than one customer's order:
+a **welcome** when they first reach their dashboard, a **receipt** when they pay
+for a plan, a note when they **cancel**, and the three that matter most —
+**renews in a week**, **ran out today**, **storefront is offline**.
+
+Those last three cannot come from the app. The dealership drifting toward a
+lapse is exactly the one that has stopped opening its dashboard, so on day 24
+there is no browser running and nothing fires. The database wakes up instead:
+
+```bash
+supabase functions deploy notify --no-verify-jwt
+supabase secrets set NOTIFY_SWEEP_SECRET=$(openssl rand -hex 16)
+```
+
+Then, once, in the SQL editor — and this is the only place the secret lives,
+which is why it is not in `schema.sql`:
+
+```sql
+alter database postgres
+  set app.notify_url = 'https://<project-ref>.functions.supabase.co/notify?sweep=<that secret>';
+```
+
+Turn on **pg_cron** and **pg_net** in Database → Extensions, open a fresh SQL
+tab (database settings only apply to new sessions) and re-run `schema.sql`. It
+schedules a daily 08:00 UTC poke and says so; if either extension is off or the
+setting is missing it raises a notice and skips, so the file stays safe to
+re-run either way.
+
+`plan_emails_due()` is the whole of the job's thinking — it returns who has
+crossed into a stage nobody has emailed them about. `sent_emails` is what makes
+"nobody has" true: one row per dealership per kind per renewal date, so the
+same reminder cannot go out three nights running, and moving a renewal date
+legitimately earns a fresh one.
+
 Every email is built from a fresh read of the order/dealership in the
 database, never from anything the request claims — the same caution as the
 payments function's webhook handling.
@@ -487,6 +523,37 @@ platform staff delete a dealership, by hand.
 Signing up on a paid plan starts the clock, which turns "Scale is free to
 anyone who picks it at signup" into a first month on the house. Free plans, and
 seeded or staff-granted ones with no renewal date, never lapse.
+
+**Cancelling** is the dealer's own version of the same thing: the storefront
+goes dark, the dashboard and everything behind it stays. Paying again brings it
+back; while the time already paid for is still running they can switch back on
+for nothing. It is limited to **once every 30 days**, because without that it
+is a free pause button — cancel on the 2nd, resume for the weekend a buyer
+turns up, cancel again on the 5th.
+
+`plan_lapsed()` counts `cancelled` the same as `lapsed`, and so does
+`planState()`. Those two saying different things is a real bug and was one
+here: the database hid the listings while the browser carried on drawing the
+storefront.
+
+### What the plans cost
+
+Prices are **not in the code**. They were in `seed.js` *and* in `plan_price()`,
+so changing one was a deploy and forgetting the other was a way to sell Scale
+for the price of Starter. They live in `platform_settings.plan_prices`, with
+the currency and the size of the yearly discount, editable in the console under
+Payments. `seed.js` keeps only what each plan *includes* — a product decision,
+not a number.
+
+A year costs `yearly_months` months rather than twelve — 11 by default, so one
+month free. `start_payment()` and `apply_payment()` both price the term
+themselves rather than trusting the browser, and a yearly payment adds 365 days
+instead of 31.
+
+**The amount set is the amount charged.** A plan at 20 takes 20, which is how
+you test with something small; note that providers enforce their own minimum
+per transaction. Changing the currency converts nothing — 49 dollars becomes 49
+naira — so the console says that in a confirmation before it saves, not after.
 
 ### Plans are enforced by the database, not just the UI
 

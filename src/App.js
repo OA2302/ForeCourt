@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { brand, applyBrand } from './lib/brand';
+import { applyPricing } from './lib/planPricing';
 import { useRoute, navigate, Link } from './lib/router';
 import { loadSession, signOut, platformBrand } from './backend';
 import { ToastHost, Loading, Empty } from './components/Ui';
@@ -38,8 +39,13 @@ export default function App() {
   // if it has actually changed — which, for almost every visit, it has not.
   useEffect(() => {
     platformBrand()
-      .then(({ name }) => { if (applyBrand(name)) bumpBrand((n) => n + 1); })
-      .catch(() => { /* the name we already have is good enough */ });
+      .then((s) => {
+        const moved = applyBrand(s.name);
+        // Prices ride on the same call; either changing is worth one re-render.
+        const priced = applyPricing({ prices: s.prices, currency: s.currency, yearlyMonths: s.yearlyMonths });
+        if (moved || priced) bumpBrand((n) => n + 1);
+      })
+      .catch(() => { /* what we already have is good enough */ });
   }, []);
 
   // A number input scrolled over while focused silently changes its value —

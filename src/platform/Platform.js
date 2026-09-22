@@ -20,8 +20,10 @@ import { setAdminTenant } from './adminTenant';
 import Identity from './Identity';
 import Activity from './Activity';
 import PlatformKeys from './PlatformKeys';
+import PlanPricing from './PlanPricing';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
 import { ALL_PAYMENT_OPTIONS } from '../lib/payouts';
+import { planPrice, planCurrency } from '../lib/planPricing';
 
 /** Who collects for Forecourt itself: plan subscriptions, and any dealership that hasn't set its own up. */
 const PROVIDERS = [
@@ -260,7 +262,7 @@ export default function Platform({ session, onSignOut }) {
   if (loading) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Loading the platform…" /></div>;
 
   const active = rows.filter((d) => d.status === 'active');
-  const mrr = active.reduce((s, d) => s + (PLANS[d.plan]?.price || 0), 0);
+  const mrr = active.reduce((s, d) => s + planPrice(d.plan), 0);
 
   // Tenants price in their own currencies, so a single total would be adding
   // naira to pounds. Report the largest pot and say how many are left out.
@@ -294,7 +296,7 @@ export default function Platform({ session, onSignOut }) {
           <div className="stats">
             <Stat label="Dealerships" value={rows.length} icon={<IStore />}
               note={`${active.length} active · ${rows.length - active.length} suspended`} />
-            <Stat label="Monthly recurring" value={money(mrr)} icon={<ICard />} note="From active subscriptions" />
+            <Stat label="Monthly recurring" value={money(mrr, { currency: planCurrency() })} icon={<ICard />} note="From active subscriptions" />
             <Stat label="Vehicles listed" value={rows.reduce((s, d) => s + d.listings, 0)} icon={<ICar />}
               note={`${rows.reduce((s, d) => s + d.live, 0)} available now`} />
             <Stat label="Volume transacted" value={compactMoney(topVolume, topCurrency)} icon={<IChart />}
@@ -471,6 +473,8 @@ export default function Platform({ session, onSignOut }) {
               )}
 
               <PlatformKeys provider={provider === 'simulated' ? null : provider} />
+
+              <PlanPricing onSaved={load} />
 
               {/* The menu every dealership sees on its own Getting paid page.
                   Turning one off here does not disturb a dealership already on

@@ -72,6 +72,11 @@ export const setPaymentOptions   = (...a) => api.setPaymentOptions(...a);
 export const platformBrand       = (...a) => api.platformBrand(...a);
 export const setBrandName        = (...a) => api.setBrandName(...a);
 export const setLegal            = (...a) => api.setLegal(...a);
+export const setPlanPricing      = (...a) => api.setPlanPricing(...a);
+
+/** A dealership pausing its own subscription, and coming back. */
+export const cancelPlan          = (...a) => api.cancelPlan(...a);
+export const resumePlan          = (...a) => api.resumePlan(...a);
 
 /**
  * How a dealership gets paid: into its bank through Forecourt's Paystack, or

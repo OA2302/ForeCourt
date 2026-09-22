@@ -1,6 +1,6 @@
 import { PLANS } from '../backend';
 import { ICard } from '../components/Icons';
-import { money } from '../lib/money';
+import { planMoney, planPrice } from '../lib/planPricing';
 import { date } from '../lib/format';
 import { planState } from '../lib/subscription';
 
@@ -22,7 +22,7 @@ export default function PlanNotice({ dealership, onRenew }) {
   if (state === 'none' || state === 'active') return null;
 
   const plan = PLANS[dealership.plan] || PLANS.free;
-  const cost = plan.price > 0 ? ` · ${money(plan.price)}` : '';
+  const cost = planPrice(dealership.plan) > 0 ? ` · ${planMoney(dealership.plan)}` : '';
 
   const copy = {
     due: <>Your <strong>{plan.name}</strong> plan renews in {plural(days, 'day')}, on {date(renewsAt)}{cost}.</>,
@@ -30,6 +30,12 @@ export default function PlanNotice({ dealership, onRenew }) {
       <>
         Your <strong>{plan.name}</strong> plan ran out on {date(renewsAt)}. Renew today — tomorrow your
         storefront stops showing to customers.
+      </>
+    ),
+    cancelled: (
+      <>
+        <strong>You cancelled this subscription.</strong> Your storefront is hidden from customers — everything
+        behind it is untouched, and switching back on takes a moment.
       </>
     ),
     lapsed: (
@@ -45,7 +51,7 @@ export default function PlanNotice({ dealership, onRenew }) {
       <ICard />
       <span>{copy}</span>
       <button type="button" className="btn btn-sm" onClick={onRenew}>
-        {state === 'due' ? 'Renew early' : 'Renew now'}
+        {state === 'due' ? 'Renew early' : state === 'cancelled' ? 'Turn it back on' : 'Renew now'}
       </button>
     </div>
   );

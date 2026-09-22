@@ -1,10 +1,11 @@
-import { DEALERSHIPS, VEHICLES, ORDERS, BOOKINGS, PLANS } from './seed';
+import { DEALERSHIPS, VEHICLES, ORDERS, BOOKINGS } from './seed';
 import { brand } from '../lib/brand';
 import { prepareDemoPhoto } from '../lib/image';
 import { addDays, today } from '../lib/format';
 // Safe to import: lib/payouts.js pulls in nothing, so this closes no loop
 // back through the backend facade.
 import { keyProblem } from '../lib/payouts';
+import { planPrice } from '../lib/planPricing';
 
 /**
  * Demo backend — localStorage-backed, same async surface as the Supabase
@@ -98,7 +99,7 @@ export async function createDealership(data) {
   };
   // Mirrors new_dealership_for(): a paid plan picked at signup starts its
   // 31-day clock now, so the first month is on the house rather than forever.
-  if (PLANS[d.plan]?.price > 0) d.planRenewsAt = new Date(Date.now() + 31 * 86_400_000).toISOString();
+  if (planPrice(d.plan) > 0) d.planRenewsAt = new Date(Date.now() + 31 * 86_400_000).toISOString();
   db().dealerships.push(d);
   save();
   return clone(d);
@@ -597,7 +598,63 @@ export async function paymentsMode() {
 
 export async function platformBrand() {
   const set = db().settings;
-  return { name: set.brandName || '', privacy: set.legalPrivacy || '', terms: set.legalTerms || '' };
+  return {
+    name: set.brandName || '', privacy: set.legalPrivacy || '', terms: set.legalTerms || '',
+    prices: set.planPrices || null,
+    currency: set.planCurrency || null,
+    yearlyMonths: set.yearlyMonths ?? null,
+  };
+}
+
+export async function setPlanPricing({ prices, currency, yearlyMonths }) {
+  await delay(220);
+  if (!(yearlyMonths >= 1 && yearlyMonths <= 12)) throw new Error('A year has to cost between 1 and 12 months');
+  if (!/^[A-Za-z]{3}$/.test(String(currency || '').trim())) throw new Error('A currency is three letters, like NGN or USD');
+  const clean = {};
+  for (const plan of ['starter', 'growth', 'scale']) {
+    const n = Number(prices?.[plan]);
+    if (!Number.isFinite(n) || n < 0 || n !== Math.round(n)) {
+      throw new Error(`The ${plan} price has to be a whole number, and not negative`);
+    }
+    clean[plan] = n;
+  }
+  const set = db().settings;
+  set.planPrices = clean;
+  set.planCurrency = String(currency).trim().toUpperCase();
+  set.yearlyMonths = yearlyMonths;
+  save();
+  return { prices: clean, currency: set.planCurrency, yearlyMonths };
+}
+
+export async function cancelPlan() {
+  await delay(300);
+  const me = getSession();
+  const d = db().dealerships.find((x) => x.id === me?.dealershipId);
+  if (!d) throw new Error('You do not run a dealership');
+  if (d.planStatus === 'cancelled') throw new Error('This subscription is already cancelled');
+  const last = Date.parse(d.planCancelledAt || '');
+  if (last && last > Date.now() - 30 * 86_400_000) {
+    throw new Error('Cancelling is once a month — the next time is '
+      + new Date(last + 30 * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
+  }
+  d.planStatus = 'cancelled';
+  d.planCancelledAt = new Date().toISOString();
+  save();
+  return clone(d);
+}
+
+export async function resumePlan() {
+  await delay(260);
+  const me = getSession();
+  const d = db().dealerships.find((x) => x.id === me?.dealershipId);
+  if (!d) throw new Error('You do not run a dealership');
+  if (d.planStatus !== 'cancelled') return clone(d);
+  if (d.planRenewsAt && Date.parse(d.planRenewsAt) < Date.now()) {
+    throw new Error('That subscription has run out — renewing it is a payment, not a switch');
+  }
+  d.planStatus = 'active';
+  save();
+  return clone(d);
 }
 
 export async function setBrandName(name) {
@@ -915,12 +972,13 @@ export async function settlePayment(reference) {
     if (dealer && p.detail?.plan) {
       dealer.plan = p.detail.plan;
       dealer.planStatus = 'active';
+      const term = p.detail.term === 'year' ? 365 : 31;
       // Matches apply_payment() in schema.sql: renewing early adds to what is
       // left rather than throwing it away. 31 days is CYCLE_DAYS in
       // src/lib/subscription.js, written out here because importing it would
       // close a loop back through the backend facade.
       const from = Math.max(Date.now(), Date.parse(dealer.planRenewsAt) || 0);
-      dealer.planRenewsAt = new Date(from + 31 * 86_400_000).toISOString();
+      dealer.planRenewsAt = new Date(from + term * 86_400_000).toISOString();
       dealer.planReference = p.reference;
     }
   }

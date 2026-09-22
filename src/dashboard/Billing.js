@@ -1,12 +1,19 @@
 import { useState, useEffect, useCallback } from 'react';
 import { brand } from '../lib/brand';
-import { updateDealership, startPayment, listPayments, paymentsMode, PLANS } from '../backend';
+import {
+  updateDealership, startPayment, listPayments, paymentsMode, notify, cancelPlan, resumePlan, PLANS,
+} from '../backend';
 import { ICheck, ICard, IShield } from '../components/Icons';
 import { toast, Spinner, Empty, Confirm } from '../components/Ui';
 import PaymentSheet from '../components/PaymentSheet';
 import { money } from '../lib/money';
 import { date } from '../lib/format';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
+import { planPrice, planMoney, planCurrency, yearlyMonths, yearlySaving } from '../lib/planPricing';
+
+
+const RANK = { free: 0, starter: 1, growth: 2, scale: 3 };
+const rank = (id) => RANK[id] ?? 0;
 
 /**
  * Plan changes go through the same payment path a customer uses. Free is free
@@ -21,6 +28,9 @@ export default function Billing({ dealership, vehicles, reload }) {
   const [confirmPlan, setConfirmPlan] = useState(null); // { plan, consequences } awaiting a yes/no
   const [provider, setProvider] = useState('simulated');
   const [history, setHistory] = useState([]);
+  const [term, setTerm] = useState('month');
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const current = PLANS[dealership.plan] || PLANS.free;
 
@@ -47,7 +57,7 @@ export default function Billing({ dealership, vehicles, reload }) {
     setConfirmPlan(null);
     setBusy(plan.id);
     try {
-      if (plan.price === 0) {
+      if (planPrice(plan.id) === 0) {
         await updateDealership(dealership.id, planChangePatch(dealership, plan));
         await reload();
         toast(`Switched to ${plan.name}`, 'success');
@@ -55,10 +65,10 @@ export default function Billing({ dealership, vehicles, reload }) {
         const opened = await startPayment({
           kind: 'plan',
           dealershipId: dealership.id,
-          amount: plan.price,
-          currency: 'USD',                       // Forecourt bills its own plans in one currency
+          amount: planPrice(plan.id, term),
+          currency: planCurrency(),   // the platform bills its own plans in one currency
           email: dealership.email,
-          detail: { plan: plan.id, dealership: dealership.name },
+          detail: { plan: plan.id, term, dealership: dealership.name },
         });
         setPendingPlan(plan);
         setPayment(opened);
@@ -69,6 +79,34 @@ export default function Billing({ dealership, vehicles, reload }) {
     setBusy(null);
   };
 
+  // Cancelling hides the storefront and keeps everything behind it. Coming
+  // back is free while the time already paid for is still running; past that
+  // it is a payment, which is what the plan cards are for.
+  const stopPlan = async () => {
+    setConfirmCancel(false);
+    setLeaving(true);
+    try {
+      await cancelPlan();
+      notify({ type: 'plan_cancelled', dealershipId: dealership.id });
+      await reload();
+      toast('Cancelled — your storefront is hidden, and everything is kept', 'info');
+    } catch (err) { toast(err.message, 'error'); }
+    setLeaving(false);
+  };
+
+  const comeBack = async () => {
+    setLeaving(true);
+    try {
+      await resumePlan();
+      await reload();
+      toast('Back on — your storefront is live again', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+    setLeaving(false);
+  };
+
+  const cancelled = dealership.planStatus === 'cancelled';
+  // Free to switch back on only while the time already paid for is running.
+  const canResume = cancelled && (!dealership.planRenewsAt || new Date(dealership.planRenewsAt) > new Date());
   const used = vehicles.length;
   const cap = current.listings;
   const pct = cap === Infinity ? 0 : Math.min(100, Math.round((used / cap) * 100));
@@ -84,6 +122,7 @@ export default function Billing({ dealership, vehicles, reload }) {
           // The payment settling is what moves plan/plan_status server-side;
           // this follow-up only turns off whatever the new plan doesn't include.
           await updateDealership(dealership.id, planChangePatch(dealership, pendingPlan));
+          notify({ type: 'plan_paid', dealershipId: dealership.id, reference: payment.reference });
           setPayment(null);
           setPendingPlan(null);
           await reload();
@@ -103,7 +142,7 @@ export default function Billing({ dealership, vehicles, reload }) {
             <div className="sec-h">Your plan</div>
             <div className="sec-s">
               Member since {date(dealership.createdAt)}.
-              {dealership.planRenewsAt && current.price > 0 && ` Renews ${date(dealership.planRenewsAt)}.`}
+              {dealership.planRenewsAt && planPrice(current.id) > 0 && ` Renews ${date(dealership.planRenewsAt)}.`}
             </div>
           </div>
           <span className="pill pill-accent">{current.name}</span>
@@ -122,7 +161,7 @@ export default function Billing({ dealership, vehicles, reload }) {
             <div style={{ textAlign: 'right' }}>
               <div className="stat-k">Billed monthly</div>
               <div style={{ fontSize: 20, fontWeight: 730, letterSpacing: '-0.03em', marginTop: 3 }} className="mono">
-                {current.price === 0 ? 'Free' : money(current.price)}
+                {planPrice(current.id) === 0 ? 'Free' : planMoney(current.id)}
               </div>
             </div>
           </div>
@@ -151,6 +190,22 @@ export default function Billing({ dealership, vehicles, reload }) {
           </div>
         </div>
         <div className="sec-bd">
+          <div className="term-row">
+            <div className="stepper" role="group" aria-label="How often you pay">
+              {[['month', 'Monthly'], ['year', 'Yearly']].map(([id, label]) => (
+                <button key={id} type="button" className={term === id ? 'on' : ''} onClick={() => setTerm(id)}
+                  aria-pressed={term === id}
+                  style={{ padding: '7px 16px', fontWeight: 600, fontSize: 13, background: term === id ? 'var(--surface)' : 'transparent' }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="hint">
+              A year costs {yearlyMonths()} months instead of 12
+              {yearlySaving(dealership.plan) > 0 && <> — {planMoney(dealership.plan)} back on your plan</>}.
+            </span>
+          </div>
+
           <div className="plans">
             {Object.values(PLANS).map((p) => {
               const on = p.id === dealership.plan;
@@ -162,8 +217,8 @@ export default function Billing({ dealership, vehicles, reload }) {
                     {on && <span className="pill pill-accent">Current</span>}
                   </div>
                   <div className="plan-price mono">
-                    {p.price === 0 ? 'Free' : money(p.price)}
-                    {p.price > 0 && <span> /mo</span>}
+                    {planPrice(p.id) === 0 ? 'Free' : planMoney(p.id, term)}
+                    {planPrice(p.id) > 0 && <span> {term === 'year' ? '/yr' : '/mo'}</span>}
                   </div>
                   <div className="plan-feats">
                     {p.features.map((f) => (
@@ -180,8 +235,8 @@ export default function Billing({ dealership, vehicles, reload }) {
                     {busy === p.id ? <Spinner size={14} />
                       : on ? 'Current plan'
                       : tooSmall ? 'Too small for your inventory'
-                      : p.price === 0 ? 'Move to Free'
-                      : `Upgrade · ${money(p.price)}/mo`}
+                      : planPrice(p.id) === 0 ? 'Move to Free'
+                      : `${rank(p.id) < rank(dealership.plan) ? 'Move to' : 'Upgrade ·'} ${planMoney(p.id, term)}`}
                   </button>
                 </div>
               );
@@ -244,6 +299,74 @@ export default function Billing({ dealership, vehicles, reload }) {
           </p>
         </div>
       </div>
+
+      {planPrice(dealership.plan) > 0 && (
+        <div className="sec">
+          <div className="sec-hd">
+            <div>
+              <div className="sec-h">{cancelled ? 'Your subscription is cancelled' : 'Cancelling'}</div>
+              <div className="sec-s">
+                {cancelled
+                  ? 'Your storefront is hidden from customers. Everything behind it is exactly as you left it.'
+                  : 'Stopping hides your storefront. It does not delete anything.'}
+              </div>
+            </div>
+          </div>
+          <div className="sec-bd">
+            {cancelled ? (
+              <>
+                <p className="hint" style={{ marginBottom: 14 }}>
+                  {!canResume
+                    ? 'The time you paid for has run out, so coming back means renewing — pick a plan above.'
+                    : dealership.planRenewsAt
+                      ? `You have already paid up to ${date(dealership.planRenewsAt)}, so you can switch back on now at no cost.`
+                      : 'You can switch back on now at no cost.'}
+                </p>
+                {canResume && (
+                  <button type="button" className="btn btn-primary" onClick={comeBack} disabled={leaving}>
+                    {leaving ? <Spinner size={14} /> : 'Put my storefront back'}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="hint" style={{ marginBottom: 14 }}>
+                  Your cars, your orders, your photos and your settings all stay. Your dashboard keeps working.
+                  Only the public storefront goes quiet, and subscribing again brings it straight back.
+                  {' '}Cancelling is limited to once a month.
+                </p>
+                <button type="button" className="btn btn-danger" onClick={() => setConfirmCancel(true)} disabled={leaving}>
+                  {leaving ? <Spinner size={14} /> : 'Cancel my subscription'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {confirmCancel && (
+        <Confirm
+          title="Cancel your subscription?"
+          message={
+            <>
+              <strong>/d/{dealership.slug} stops showing your cars.</strong> Customers will see a short notice
+              instead, and nobody can place an order or a booking until you come back.
+              <br /><br />
+              Nothing is deleted — your {used} listing{used !== 1 ? 's' : ''}, your orders and your settings are
+              all kept, and your dashboard carries on working.
+              {dealership.planRenewsAt && new Date(dealership.planRenewsAt) > new Date() && (
+                <> You have already paid up to <strong>{date(dealership.planRenewsAt)}</strong>; there is no refund
+                for the rest, but you can switch back on any time before then for nothing.</>
+              )}
+              <br /><br />
+              You can only cancel once a month, so the next time would be 30 days from today.
+            </>
+          }
+          confirmLabel="Yes, cancel it"
+          onConfirm={stopPlan}
+          onCancel={() => setConfirmCancel(false)}
+        />
+      )}
 
       {confirmPlan && (
         <Confirm

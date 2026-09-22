@@ -52,6 +52,7 @@ const toDealership = (r) => r && ({
   payoutAccount: r.payout_account || '',
 
   planStatus: r.plan_status || 'active', planRenewsAt: r.plan_renews_at, planReference: r.plan_reference,
+  planCancelledAt: r.plan_cancelled_at ?? null,
 
   reserveHoldHours: r.reserve_hold_hours ?? 48, reserveRefundable: r.reserve_refundable !== false,
   testDrives: r.test_drives !== false, partExchange: r.part_exchange !== false,
@@ -605,12 +606,38 @@ export async function paymentsMode() {
 
 export async function platformBrand() {
   const { data } = await supabase.from('platform_settings')
-    .select('brand_name, legal_privacy, legal_terms').eq('id', 1).maybeSingle();
+    .select('brand_name, legal_privacy, legal_terms, plan_prices, plan_currency, yearly_months')
+    .eq('id', 1).maybeSingle();
   return {
     name: data?.brand_name || '',
     privacy: data?.legal_privacy || '',
     terms: data?.legal_terms || '',
+    // Pricing rides along rather than earning its own round trip; both are
+    // read once at boot and neither changes often.
+    prices: data?.plan_prices || null,
+    currency: data?.plan_currency || null,
+    yearlyMonths: data?.yearly_months ?? null,
   };
+}
+
+export async function setPlanPricing({ prices, currency, yearlyMonths }) {
+  const { data, error } = await supabase.rpc('set_plan_pricing', {
+    p_prices: prices, p_currency: currency, p_yearly_months: yearlyMonths,
+  });
+  if (error) fail('setPlanPricing')(error);
+  return { prices: data?.plan_prices, currency: data?.plan_currency, yearlyMonths: data?.yearly_months };
+}
+
+export async function cancelPlan() {
+  const { data, error } = await supabase.rpc('cancel_plan');
+  if (error) fail('cancelPlan')(error);
+  return toDealership(data);
+}
+
+export async function resumePlan() {
+  const { data, error } = await supabase.rpc('resume_plan');
+  if (error) fail('resumePlan')(error);
+  return toDealership(data);
 }
 
 export async function setBrandName(name) {

@@ -1,4 +1,5 @@
 import { planFor } from './plans';
+import { planPrice } from './planPricing';
 
 /**
  * Where a dealership stands with its subscription.
@@ -35,15 +36,21 @@ const daysTo = (then, now) => Math.ceil((then - now) / DAY);
  *   'grace'  — the date has passed but the storefront is still up. `days`
  *              counts down to when it goes dark.
  *   'lapsed' — storefront is hidden until they renew.
+ *   'cancelled' — they stopped it themselves; hidden the same way, and they
+ *              can switch back on for nothing until the paid time runs out.
  */
 export function planState(dealership, now = Date.now()) {
   const plan = planFor(dealership);
+  const price = planPrice(plan.id);
   const renewsAt = dealership?.planRenewsAt ? new Date(dealership.planRenewsAt).getTime() : null;
 
-  if (dealership?.planStatus === 'lapsed') {
-    return { state: 'lapsed', days: 0, renewsAt, endsAt: renewsAt };
+  // 'cancelled' is dark for the same reason 'lapsed' is, and plan_lapsed() in
+  // schema.sql already said so — leaving it out here meant the database hid
+  // the listings while the browser carried on drawing the storefront.
+  if (dealership?.planStatus === 'lapsed' || dealership?.planStatus === 'cancelled') {
+    return { state: dealership.planStatus, days: 0, renewsAt, endsAt: renewsAt };
   }
-  if (plan.price === 0 || !renewsAt || Number.isNaN(renewsAt)) {
+  if (price === 0 || !renewsAt || Number.isNaN(renewsAt)) {
     return { state: 'none', days: null, renewsAt: null, endsAt: null };
   }
 
@@ -56,7 +63,8 @@ export function planState(dealership, now = Date.now()) {
 }
 
 /** True when the storefront should be dark — the one check the app reads. */
-export const isLapsed = (dealership, now = Date.now()) => planState(dealership, now).state === 'lapsed';
+export const isLapsed = (dealership, now = Date.now()) =>
+  ['lapsed', 'cancelled'].includes(planState(dealership, now).state);
 
 /** True when there is something worth putting in front of the dealer. */
-export const needsAttention = (state) => state === 'due' || state === 'grace' || state === 'lapsed';
+export const needsAttention = (state) => ['due', 'grace', 'lapsed', 'cancelled'].includes(state);

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { brand } from '../lib/brand';
+import { planMoney, planPrice } from '../lib/planPricing';
 import { listDealerships, listVehicles, PLANS, LIVE, resetDemo } from '../backend';
 import { Link, navigate } from '../lib/router';
 import {
@@ -214,8 +215,8 @@ export default function Landing({ anchor, session }) {
                 {p.id === 'growth' && <span className="price-flag">Most popular</span>}
                 <div className="price-n">{p.name}</div>
                 <div className="price-v mono">
-                  {p.price === 0 ? 'Free' : money(p.price)}
-                  {p.price > 0 && <span> /mo</span>}
+                  {p.price === 0 ? 'Free' : planMoney(p.id)}
+                  {planPrice(p.id) > 0 && <span> /mo</span>}
                 </div>
                 <div className="plan-feats">
                   {p.features.map((f) => <span className="plan-feat" key={f}><ICheck />{f}</span>)}

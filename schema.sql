@@ -78,6 +78,9 @@ alter table public.dealerships
   add column if not exists plan_status     text not null default 'active',
   add column if not exists plan_renews_at  timestamptz,
   add column if not exists plan_reference  text,
+  -- When they last cancelled, so cancelling cannot be used as a switch to
+  -- flick on and off. One a month; see cancel_plan().
+  add column if not exists plan_cancelled_at timestamptz,
   -- A reservation is a promise with a clock on it, so say how long and whether
   -- the money comes back. Both appear on the button and in the confirmation.
   add column if not exists reserve_hold_hours int     not null default 48,
@@ -627,15 +630,87 @@ $$;
 -- Opens a payment attempt. Shoppers are anonymous, so this is deliberately
 -- callable by anon — it only ever creates a pending row it just made up a
 -- reference for, and settling is a separate, guarded step.
--- What each plan costs and where it ranks. These mirror PLANS in
--- src/backend/seed.js and must be changed together with it: the database is
--- what actually decides whether a dealer has paid for what they are using.
-create or replace function public.plan_price(p_plan text)
+-- What each plan costs, and in what. Prices used to be written out here and
+-- again in src/backend/seed.js, which meant changing one was a migration and
+-- forgetting the other was a way to sell Scale for the price of Starter. They
+-- live in platform_settings now, editable from the console; seed.js keeps only
+-- what each plan *includes*, which is a product decision, not a number.
+--
+-- A year costs `yearly_months` months rather than twelve — one month on the
+-- house by default, and the size of that discount is settable too.
+alter table public.platform_settings
+  add column if not exists plan_prices   jsonb not null default '{"starter": 49, "growth": 149, "scale": 399}'::jsonb,
+  add column if not exists yearly_months int   not null default 11;
+
+-- Dropped rather than replaced: the old one took a single argument, and a
+-- defaulted second would leave two candidates for plan_price(text).
+drop function if exists public.plan_price(text);
+
+create or replace function public.plan_price(p_plan text, p_term text default 'month')
 returns numeric
 language sql
-immutable
+stable
 as $$
-  select case p_plan when 'starter' then 49 when 'growth' then 149 when 'scale' then 399 else 0 end::numeric;
+  select coalesce(
+    (select (s.plan_prices->>p_plan)::numeric
+       * case when p_term = 'year' then greatest(s.yearly_months, 1) else 1 end
+       from public.platform_settings s where s.id = 1),
+    0);
+$$;
+
+create or replace function public.plan_currency()
+returns text
+language sql
+stable
+as $$
+  select coalesce((select upper(plan_currency) from public.platform_settings where id = 1), 'USD');
+$$;
+
+-- Staff set both. A price is a whole number of whatever the currency is:
+-- naira has no meaningful kobo at this size, and neither does a dollar plan.
+create or replace function public.set_plan_pricing(p_prices jsonb, p_currency text, p_yearly_months int)
+returns public.platform_settings
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  row public.platform_settings;
+  plan text;
+  amount numeric;
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can change pricing' using errcode = '42501';
+  end if;
+  if p_yearly_months < 1 or p_yearly_months > 12 then
+    raise exception 'A year has to cost between 1 and 12 months';
+  end if;
+  if coalesce(trim(p_currency), '') !~ '^[A-Za-z]{3}$' then
+    raise exception 'A currency is three letters, like NGN or USD';
+  end if;
+  foreach plan in array array['starter', 'growth', 'scale'] loop
+    if not (p_prices ? plan) then
+      raise exception 'Missing a price for the % plan', plan;
+    end if;
+    amount := (p_prices->>plan)::numeric;
+    if amount < 0 or amount <> round(amount) then
+      raise exception 'The % price has to be a whole number, and not negative', plan;
+    end if;
+  end loop;
+
+  update public.platform_settings
+     set plan_prices   = jsonb_build_object(
+           'starter', (p_prices->>'starter')::numeric,
+           'growth',  (p_prices->>'growth')::numeric,
+           'scale',   (p_prices->>'scale')::numeric),
+         plan_currency = upper(trim(p_currency)),
+         yearly_months = p_yearly_months,
+         updated_at    = now()
+   where id = 1
+  returning * into row;
+  perform public.log_action('platform.pricing', upper(trim(p_currency)), p_prices);
+  return row;
+end;
 $$;
 
 create or replace function public.plan_rank(p_plan text)
@@ -659,10 +734,77 @@ returns boolean
 language sql
 stable
 as $$
-  select p_plan_status = 'lapsed'
+  select p_plan_status in ('lapsed', 'cancelled')
       or (public.plan_price(p_plan) > 0
           and p_renews_at is not null
           and now() > p_renews_at + interval '1 day');
+$$;
+
+-- ── Cancelling, and coming back ───────────────────────────────────────────
+-- Cancelling hides the storefront the same way lapsing does, and keeps
+-- everything: the cars, the orders, the settings, the dashboard. Paying again
+-- brings it straight back, which is what apply_payment already does.
+--
+-- Limited to once every 30 days, because without that it is a free pause
+-- button: cancel on the 2nd, resume for the weekend you have a buyer, cancel
+-- again on the 5th. A dealership that genuinely wants to stop can stop; one
+-- that wants to dip in and out pays for the month.
+create or replace function public.cancel_plan()
+returns public.dealerships
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d public.dealerships;
+begin
+  select * into d from public.dealerships where id = public.my_dealership();
+  if not found then
+    raise exception 'You do not run a dealership' using errcode = '42501';
+  end if;
+  if d.plan_status = 'cancelled' then
+    raise exception 'This subscription is already cancelled';
+  end if;
+  if d.plan_cancelled_at is not null and d.plan_cancelled_at > now() - interval '30 days' then
+    raise exception 'You cancelled on % — cancelling is once a month, so the next time is %',
+      to_char(d.plan_cancelled_at, 'DD Mon'), to_char(d.plan_cancelled_at + interval '30 days', 'DD Mon')
+      using errcode = '22023';
+  end if;
+
+  update public.dealerships
+     set plan_status = 'cancelled', plan_cancelled_at = now()
+   where id = d.id
+  returning * into d;
+  return d;
+end;
+$$;
+
+-- Coming back without paying: only possible while the time they already paid
+-- for has not run out. Past that, apply_payment is the way back.
+create or replace function public.resume_plan()
+returns public.dealerships
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d public.dealerships;
+begin
+  select * into d from public.dealerships where id = public.my_dealership();
+  if not found then
+    raise exception 'You do not run a dealership' using errcode = '42501';
+  end if;
+  if d.plan_status <> 'cancelled' then
+    return d;
+  end if;
+  if d.plan_renews_at is not null and d.plan_renews_at < now() then
+    raise exception 'That subscription has run out — renewing it is a payment, not a switch'
+      using errcode = '22023';
+  end if;
+
+  update public.dealerships set plan_status = 'active' where id = d.id returning * into d;
+  return d;
+end;
 $$;
 
 create or replace function public.start_payment(
@@ -684,15 +826,18 @@ begin
     raise exception 'A payment needs an amount';
   end if;
 
-  -- The amount and currency both come from the browser. Without this, paying
-  -- $1 — or 399 naira — with detail.plan = 'scale' bought Scale. A plan is
-  -- billed in USD at its full price or not at all.
+  -- The amount, the currency and the term all come from the browser. Without
+  -- this, paying 1 of anything with detail.plan = 'scale' bought Scale. A plan
+  -- is billed in the platform's own currency, at its full price, or not at all.
   if p_kind = 'plan' then
     if coalesce(p_detail->>'plan', '') not in ('starter', 'growth', 'scale') then
       raise exception 'Unknown plan: %', p_detail->>'plan';
     end if;
-    if upper(coalesce(nullif(p_currency, ''), 'USD')) <> 'USD'
-       or p_amount < public.plan_price(p_detail->>'plan') then
+    if coalesce(p_detail->>'term', 'month') not in ('month', 'year') then
+      raise exception 'A plan is billed by the month or by the year';
+    end if;
+    if upper(coalesce(nullif(p_currency, ''), public.plan_currency())) <> public.plan_currency()
+       or p_amount < public.plan_price(p_detail->>'plan', coalesce(p_detail->>'term', 'month')) then
       raise exception 'That is not the price of the % plan', p_detail->>'plan' using errcode = '22023';
     end if;
   end if;
@@ -880,15 +1025,19 @@ begin
     -- Second check, behind start_payment's: a payment row that somehow
     -- carries less than the plan's price (an older row, a provider webhook
     -- replaying something odd) records the money but buys nothing.
-    if upper(p.currency) <> 'USD' or p.amount < public.plan_price(p.detail->>'plan') then
+    if upper(p.currency) <> public.plan_currency()
+       or p.amount < public.plan_price(p.detail->>'plan', coalesce(p.detail->>'term', 'month')) then
       return;
     end if;
     -- Renewing early adds to what is left rather than throwing it away; a
-    -- lapsed or first-time subscription starts its 31 days from today.
+    -- lapsed, cancelled or first-time subscription starts from today. Paying
+    -- clears a cancellation, which is what resuming one means.
     update public.dealerships
        set plan           = coalesce(p.detail->>'plan', plan),
            plan_status    = 'active',
-           plan_renews_at = greatest(now(), coalesce(plan_renews_at, now())) + interval '31 days',
+           plan_renews_at = greatest(now(), coalesce(plan_renews_at, now()))
+                          + case when coalesce(p.detail->>'term', 'month') = 'year'
+                                 then interval '365 days' else interval '31 days' end,
            plan_reference = p.reference
      where id = p.dealership_id;
   end if;
@@ -1234,6 +1383,56 @@ create table if not exists public.dealer_payment_secrets (
 alter table public.dealer_payment_secrets enable row level security;
 revoke all on public.dealer_payment_secrets from anon, authenticated;
 
+-- ── Emails that were already sent ─────────────────────────────────────────
+-- The nightly sweep asks the same question every night, so "renews in 7 days"
+-- would go out on the 24th, the 25th and the 26th without this. The key is
+-- whatever makes one email one email: for a renewal notice it is the renewal
+-- date, so moving the date legitimately earns a fresh one.
+create table if not exists public.sent_emails (
+  dealership_id uuid not null references public.dealerships(id) on delete cascade,
+  kind          text not null,
+  key           text not null default '',
+  sent_at       timestamptz not null default now(),
+  primary key (dealership_id, kind, key)
+);
+-- Written only by the notify function with the service key; a dealer may see
+-- what was sent to them, which is the honest answer to "did you email me?".
+alter table public.sent_emails enable row level security;
+drop policy if exists sent_emails_read on public.sent_emails;
+create policy sent_emails_read on public.sent_emails
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+-- Who needs telling tonight. One row per dealership that has crossed into a
+-- stage it has not been emailed about, which is the whole of the nightly job's
+-- thinking — the function just sends what this returns.
+create or replace function public.plan_emails_due()
+returns table (dealership_id uuid, kind text, key text)
+language sql
+security definer
+set search_path = public
+as $$
+  select d.id, x.kind, to_char(d.plan_renews_at, 'YYYY-MM-DD')
+    from public.dealerships d
+    cross join lateral (
+      select case
+        when d.plan_status = 'cancelled'                                   then null
+        when now() > d.plan_renews_at + interval '1 day'                   then 'plan_offline'
+        when now() > d.plan_renews_at                                      then 'plan_expired'
+        when now() > d.plan_renews_at - interval '7 days'                  then 'plan_due'
+      end as kind
+    ) x
+   where d.status = 'active'
+     and d.plan_renews_at is not null
+     and public.plan_price(d.plan) > 0
+     and x.kind is not null
+     and not exists (
+       select 1 from public.sent_emails e
+        where e.dealership_id = d.id and e.kind = x.kind
+          and e.key = to_char(d.plan_renews_at, 'YYYY-MM-DD')
+     );
+$$;
+revoke all on function public.plan_emails_due() from public;
+
 -- ── The platform's own payment keys ───────────────────────────────────────
 -- The same split as a dealership's: what may be shown lives in one table,
 -- what must never be read back lives in another with no policies at all.
@@ -1439,7 +1638,8 @@ begin
     end if;
     if new.plan_status    is distinct from old.plan_status
        or new.plan_renews_at is distinct from old.plan_renews_at
-       or new.plan_reference is distinct from old.plan_reference then
+       or new.plan_reference is distinct from old.plan_reference
+       or new.plan_cancelled_at is distinct from old.plan_cancelled_at then
       raise exception 'Billing details only change through a payment' using errcode = '42501';
     end if;
     if public.plan_rank(new.plan) > public.plan_rank(old.plan) then
@@ -1468,6 +1668,9 @@ revoke all on function public.refund_payment(text, uuid)       from public;
 revoke all on function public.cancel_mine(text, uuid)          from public;
 revoke all on function public.set_payments_provider(text)      from public;
 revoke all on function public.set_payment_options(text[])       from public;
+revoke all on function public.set_plan_pricing(jsonb, text, int) from public;
+revoke all on function public.cancel_plan()                    from public;
+revoke all on function public.resume_plan()                    from public;
 revoke all on function public.set_brand_name(text)             from public;
 revoke all on function public.set_legal(text, text)             from public;
 revoke all on function public.set_commission(numeric)            from public;
@@ -1498,6 +1701,9 @@ grant execute on function public.list_platform_admins()       to authenticated;
 grant execute on function public.list_audit_log(int)          to authenticated;
 grant execute on function public.set_payments_provider(text)  to authenticated;
 grant execute on function public.set_payment_options(text[])   to authenticated;
+grant execute on function public.set_plan_pricing(jsonb, text, int) to authenticated;
+grant execute on function public.cancel_plan()                 to authenticated;
+grant execute on function public.resume_plan()                 to authenticated;
 grant execute on function public.set_brand_name(text)          to authenticated;
 grant execute on function public.set_legal(text, text)         to authenticated;
 grant execute on function public.set_assistant_enabled(boolean) to authenticated;
@@ -1867,3 +2073,48 @@ create policy videos_delete on storage.objects
     bucket_id = 'videos'
     and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
   );
+
+-- ── The nightly sweep ─────────────────────────────────────────────────────
+-- Subscription reminders cannot come from the app: the dealership drifting
+-- toward a lapse is exactly the one that has stopped opening its dashboard.
+-- So the database wakes up once a day and pokes the notify function, which
+-- asks plan_emails_due() who needs telling and sends only that.
+--
+-- Nothing here holds a secret. The address — including the sweep secret that
+-- protects it — lives in a database setting you set once, yourself:
+--
+--   alter database postgres
+--     set app.notify_url = 'https://<project-ref>.functions.supabase.co/notify?sweep=<your-secret>';
+--
+-- That takes effect in new sessions, so set it, open a new SQL editor tab,
+-- then re-run this file. The same secret goes on the notify function as
+-- NOTIFY_SWEEP_SECRET. Skipped entirely, with a notice, if pg_cron or pg_net
+-- is off or the setting is missing — so this file stays safe to re-run.
+do $$
+declare
+  url text := current_setting('app.notify_url', true);
+begin
+  if not exists (select 1 from pg_extension where extname = 'pg_cron') then
+    raise notice 'pg_cron is off, so subscription emails will not send. Turn it on in Database -> Extensions.';
+    return;
+  end if;
+  if not exists (select 1 from pg_extension where extname = 'pg_net') then
+    raise notice 'pg_net is off, so nothing can call the notify function. Turn it on in Database -> Extensions.';
+    return;
+  end if;
+  if coalesce(url, '') = '' then
+    raise notice 'app.notify_url is not set, so the nightly sweep was not scheduled. See the comment above this block.';
+    return;
+  end if;
+
+  if exists (select 1 from cron.job where jobname = 'forecourt-plan-emails') then
+    perform cron.unschedule('forecourt-plan-emails');
+  end if;
+
+  -- 08:00 UTC — morning in Lagos, and far from midnight, when a renewal
+  -- date rolling over could otherwise be a coin toss.
+  perform cron.schedule('forecourt-plan-emails', '0 8 * * *', format(
+    'select net.http_post(url := %L, headers := ''{"Content-Type": "application/json"}''::jsonb, body := ''{}''::jsonb)',
+    url));
+  raise notice 'Nightly subscription emails scheduled for 08:00 UTC.';
+end $$;

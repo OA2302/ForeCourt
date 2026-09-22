@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { brand } from '../lib/brand';
-import { getDealership, listVehicles, listOrders, listBookings, listFeedback, signOut } from '../backend';
+import { getDealership, listVehicles, listOrders, listBookings, listFeedback, signOut, notify } from '../backend';
 import { navigate, Link } from '../lib/router';
 import { Loading, Empty, toast } from '../components/Ui';
 import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers, IChat, IBank, IBook } from '../components/Icons';
@@ -46,6 +46,13 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
     ]);
     setDealership(d); setVehicles(v); setOrders(o); setBookings(b); setFeedback(f);
     setLoading(false);
+
+    // The welcome email, sent the first time they reach their own dashboard
+    // rather than at signup — a live signup only becomes a real dealership
+    // once the address is confirmed, so there is nobody to write to until
+    // here. Safe to call every load: the function records that it went and
+    // refuses to send a second one.
+    notify({ type: 'welcome', dealershipId: d.id });
   }, [session.dealershipId]);
 
   useEffect(() => { load(); }, [load]);
