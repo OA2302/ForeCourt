@@ -317,6 +317,12 @@ Deno.serve(async (req) => {
         if (!(await once(d.id, 'welcome'))) return json({ sent: false, why: 'already welcomed' });
         await welcome(d);
       } else if (type === 'plan_cancelled') {
+        // Only if they really have cancelled. This function is deployed
+        // without JWT verification and dealership ids are readable by anyone
+        // browsing a storefront, so without this check a stranger could post
+        // one id after another and send every dealership on the platform a
+        // "your subscription is cancelled" email from our own domain.
+        if (d.plan_status !== 'cancelled') return json({ sent: false, why: 'not cancelled' });
         await planCancelled(d);
       } else {
         const { data: payment } = await db.from('payments')

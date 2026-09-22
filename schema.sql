@@ -445,29 +445,17 @@ alter table public.payments
   -- and refunding a payment has to use the same account that took it.
   add column if not exists collected_by text not null default 'platform';
 
--- ── Stock decrement that cannot race ──────────────────────────────────────
--- Kept for a dealer who wants to move stock by hand, but no longer called when
--- an order is placed: availability is derived from what holds a vehicle (see
--- dealership_availability below), so an enquiry no longer sells a car and a
--- cancellation gives it straight back.
-create or replace function public.decrement_stock(p_vehicle_id uuid)
-returns void
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  affected int;
-begin
-  update public.vehicles
-     set stock = stock - 1
-   where id = p_vehicle_id and stock > 0;
-  get diagnostics affected = row_count;
-  if affected = 0 then
-    raise exception 'vehicle is out of stock';
-  end if;
-end;
-$$;
+-- ── Stock decrement: removed ──────────────────────────────────────────────
+-- decrement_stock() was security definer, granted to anon, and checked
+-- nothing about who was calling. Anyone holding the anon key -- which ships
+-- in the JavaScript bundle, as it is meant to -- could walk every vehicle id
+-- on the platform and drive its stock to zero, putting every car on every
+-- storefront out of stock. It had already stopped being called when orders
+-- moved to derived availability, so it was dead code with a loaded gun in it.
+--
+-- Nothing replaces it: stock is edited through the dashboard, which goes
+-- through the vehicles_write policy and is scoped to one dealership.
+drop function if exists public.decrement_stock(uuid);
 
 -- ── Payments ──────────────────────────────────────────────────────────────
 -- One switch decides whether money is real. Until a provider is connected the
@@ -818,6 +806,10 @@ set search_path = public
 as $$
 declare
   pay public.payments;
+  subject_dealer uuid;
+  subject_intent text;
+  owed_full      numeric;
+  owed_deposit   numeric;
 begin
   if p_kind not in ('plan', 'order', 'booking') then
     raise exception 'Unknown payment kind: %', p_kind;
@@ -839,6 +831,54 @@ begin
     if upper(coalesce(nullif(p_currency, ''), public.plan_currency())) <> public.plan_currency()
        or p_amount < public.plan_price(p_detail->>'plan', coalesce(p_detail->>'term', 'month')) then
       raise exception 'That is not the price of the % plan', p_detail->>'plan' using errcode = '22023';
+    end if;
+  end if;
+
+  -- An order or a hire is priced by the row it settles, never by the browser.
+  -- Only plans were checked here: everything else took whatever amount the
+  -- client sent, so a shopper could open a payment of 1 against a car worth
+  -- millions, pay it for real, and have apply_payment mark the order
+  -- confirmed -- which holds that vehicle on the storefront. Repeat it across
+  -- the platform and every car reads as reserved.
+  if p_kind in ('order', 'booking') then
+    if p_subject is null then
+      raise exception 'A payment for an % needs one to settle', p_kind;
+    end if;
+
+    if p_kind = 'order' then
+      select o.dealership_id, o.amount, o.intent,
+             case when coalesce(d.deposit_flat, 0) > 0
+                  then least(d.deposit_flat, o.amount)
+                  else round(o.amount * coalesce(d.deposit_pct, 10) / 100.0) end
+        into subject_dealer, owed_full, subject_intent, owed_deposit
+        from public.orders o
+        join public.dealerships d on d.id = o.dealership_id
+       where o.id = p_subject;
+    else
+      -- bookings.total is the hire subtotal; paying "in full" also collects
+      -- the security deposit on top, so the subtotal is the floor either way.
+      select b.dealership_id, b.total, b.intent,
+             case when coalesce(d.deposit_flat, 0) > 0
+                  then least(d.deposit_flat, b.total)
+                  else round(b.total * coalesce(d.deposit_pct, 10) / 100.0) end
+        into subject_dealer, owed_full, subject_intent, owed_deposit
+        from public.bookings b
+        join public.dealerships d on d.id = b.dealership_id
+       where b.id = p_subject;
+    end if;
+
+    if subject_dealer is null then
+      raise exception 'No such order or booking';
+    end if;
+    -- The dealership is named by the browser too, and a payment filed against
+    -- the wrong one lands in the wrong dashboard and the wrong account.
+    if p_dealership is distinct from subject_dealer then
+      raise exception 'That payment does not belong to that dealership' using errcode = '42501';
+    end if;
+
+    -- Half a unit of slack, the same rounding allowance apply_payment uses.
+    if p_amount + 0.5 < case when subject_intent = 'full' then owed_full else owed_deposit end then
+      raise exception 'That is less than is owed on this %', p_kind using errcode = '22023';
     end if;
   end if;
 
@@ -1687,7 +1727,6 @@ revoke all on function public.assistant_hit(uuid, text, int, int, int, int) from
 -- a gap. A browser has nothing to say about what the assistant couldn't answer.
 revoke all on function public.record_assistant_gap(uuid, text)   from public;
 
-grant execute on function public.decrement_stock(uuid)        to anon, authenticated;
 -- Availability is public information; the rows behind it are not.
 grant execute on function public.dealership_availability(uuid)          to anon, authenticated;
 grant execute on function public.rental_conflicts(uuid, date, date)     to anon, authenticated;

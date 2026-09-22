@@ -96,6 +96,21 @@ results as (
          not public.plan_lapsed('scale', null, 'active'),
          'Seeded showrooms would go dark.'
 
+  -- ── Security ───────────────────────────────────────────────────────────
+  union all
+  select 'decrement_stock is gone', to_regprocedure('public.decrement_stock(uuid)') is null,
+         'Anyone with the anon key can zero every vehicle stock. Re-run schema.sql.'
+  union all
+  select 'order payments are priced by the server',
+         coalesce(position('owed_deposit' in pg_get_functiondef(
+           to_regprocedure('public.start_payment(text, uuid, uuid, numeric, text, text, jsonb)')::oid)) > 0, false),
+         'A shopper can pay 1 for any car and have the order confirmed. Re-run schema.sql.'
+  union all
+  select 'nobody can write their own membership row',
+         not exists (select 1 from pg_policies
+                      where schemaname = 'public' and tablename = 'memberships' and cmd <> 'SELECT'),
+         'Someone could make themselves platform staff. This is serious.'
+
   -- ── The nightly sweep ──────────────────────────────────────────────────
   union all
   select 'extension: pg_cron', exists (select 1 from pg_extension where extname = 'pg_cron'),
