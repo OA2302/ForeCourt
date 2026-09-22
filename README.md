@@ -429,15 +429,25 @@ Then, once, in the SQL editor — and this is the only place the secret lives,
 which is why it is not in `schema.sql`:
 
 ```sql
-alter database postgres
-  set app.notify_url = 'https://<project-ref>.functions.supabase.co/notify?sweep=<that secret>';
+select vault.create_secret(
+  'https://<project-ref>.functions.supabase.co/notify?sweep=<that secret>',
+  'forecourt_notify_url',
+  'Where the nightly subscription-email sweep posts');
 ```
 
-Turn on **pg_cron** and **pg_net** in Database → Extensions, open a fresh SQL
-tab (database settings only apply to new sessions) and re-run `schema.sql`. It
-schedules a daily 08:00 UTC poke and says so; if either extension is off or the
-setting is missing it raises a notice and skips, so the file stays safe to
-re-run either way.
+Supabase's Vault, rather than `alter database … set app.notify_url`, which is
+the obvious answer and fails with a permission error: the SQL editor's role is
+not allowed to set a database parameter. That setting is still read as a
+fallback for anyone self-hosting with the rights to use it.
+
+Turn on **pg_cron** and **pg_net** in Database → Extensions and re-run
+`schema.sql`. It schedules a daily 08:00 UTC poke and says so; if either
+extension is off or no address is stored it raises a notice and skips, so the
+file stays safe to re-run either way.
+
+[`scripts/verify-schema.sql`](scripts/verify-schema.sql) checks all of this
+afterwards — every table, column and function, plus seven behavioural checks —
+and is read-only.
 
 `plan_emails_due()` is the whole of the job's thinking — it returns who has
 crossed into a stage nobody has emailed them about. `sent_emails` is what makes

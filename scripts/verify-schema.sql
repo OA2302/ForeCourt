@@ -35,20 +35,27 @@ c as (
     ('column: payments.collected_by',           'payments',          'collected_by',  'Refunds may go through the wrong account.')
   ) as v(thing, tbl, col, detail)
 ),
--- Does a function exist, with exactly these argument types?
+-- Does a function exist? By full signature, parsed by Postgres itself.
+-- The first version of this compared pg_get_function_identity_arguments()
+-- against a hand-written string, which reported every function that takes
+-- arguments as missing while the behaviour checks below proved them working.
+-- to_regprocedure() does the parsing properly and returns null rather than
+-- raising when there is no such function.
 f as (
   select * from (values
-    ('function: plan_price(text, text)',      'plan_price',           'text, text',              'Yearly pricing will not work.'),
-    ('function: plan_currency()',             'plan_currency',        '',                        'Plan payments will be refused as the wrong currency.'),
-    ('function: set_plan_pricing(...)',       'set_plan_pricing',     'jsonb, text, integer',    'Saving prices in the console will fail.'),
-    ('function: cancel_plan()',               'cancel_plan',          '',                        'Dealerships cannot cancel.'),
-    ('function: resume_plan()',               'resume_plan',          '',                        'A cancelled dealership cannot switch back on.'),
-    ('function: plan_emails_due()',           'plan_emails_due',      '',                        'The nightly sweep has nothing to ask.'),
-    ('function: plan_lapsed(...)',            'plan_lapsed',          'text, timestamp with time zone, text', 'Lapsed storefronts stay public.'),
-    ('function: set_brand_name(text)',        'set_brand_name',       'text',                    'Renaming the platform will fail.'),
-    ('function: set_legal(text, text)',       'set_legal',            'text, text',              'Editing the legal pages will fail.'),
-    ('function: record_assistant_gap(...)',   'record_assistant_gap', 'uuid, text',              'The assistant cannot record what it could not answer.')
-  ) as v(thing, fname, args, detail)
+    ('function: plan_price(text, text)',    'public.plan_price(text, text)',                    'Yearly pricing will not work.'),
+    ('function: plan_currency()',           'public.plan_currency()',                           'Plan payments will be refused as the wrong currency.'),
+    ('function: set_plan_pricing(...)',     'public.set_plan_pricing(jsonb, text, int)',        'Saving prices in the console will fail.'),
+    ('function: cancel_plan()',             'public.cancel_plan()',                             'Dealerships cannot cancel.'),
+    ('function: resume_plan()',             'public.resume_plan()',                             'A cancelled dealership cannot switch back on.'),
+    ('function: plan_emails_due()',         'public.plan_emails_due()',                         'The nightly sweep has nothing to ask.'),
+    ('function: plan_lapsed(...)',          'public.plan_lapsed(text, timestamptz, text)',      'Lapsed storefronts stay public.'),
+    ('function: set_brand_name(text)',      'public.set_brand_name(text)',                      'Renaming the platform will fail.'),
+    ('function: set_legal(text, text)',     'public.set_legal(text, text)',                     'Editing the legal pages will fail.'),
+    ('function: record_assistant_gap(...)', 'public.record_assistant_gap(uuid, text)',          'The assistant cannot record what it could not answer.'),
+    ('function: set_commission(numeric)',   'public.set_commission(numeric)',                   'The commission cannot be changed.'),
+    ('function: set_payment_options(...)',  'public.set_payment_options(text[])',               'Payment options cannot be narrowed.')
+  ) as v(thing, sig, detail)
 ),
 results as (
   select t.thing, to_regclass(t.ident) is not null as ok, t.detail from t
@@ -59,12 +66,7 @@ results as (
          c.detail
     from c
   union all
-  select f.thing,
-         exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                  where n.nspname = 'public' and p.proname = f.fname
-                    and pg_get_function_identity_arguments(p.oid) = f.args),
-         f.detail
-    from f
+  select f.thing, to_regprocedure(f.sig) is not null, f.detail from f
 
   -- ── Behaviour, not just shape ──────────────────────────────────────────
   union all
@@ -101,9 +103,6 @@ results as (
   union all
   select 'extension: pg_net', exists (select 1 from pg_extension where extname = 'pg_net'),
          'Turn it on in Database -> Extensions, then re-run schema.sql.'
-  union all
-  select 'setting: app.notify_url', coalesce(current_setting('app.notify_url', true), '') <> '',
-         'Run the alter database line, open a NEW SQL tab, re-run schema.sql.'
   -- Deliberately not "select from cron.job": naming a table that does not
   -- exist fails when the query is parsed, not when that branch runs, so it
   -- would take the whole report down for anyone who has not turned pg_cron
@@ -120,12 +119,23 @@ from results
 order by ok, thing;
 
 -- ── Is the nightly job actually there? ────────────────────────────────────
--- Run this separately, and only once pg_cron says OK above. It is a separate
--- statement for the reason in the comment beside that check.
+-- Run these separately, and only once pg_cron says OK above. They are
+-- separate statements for the reason in the comment beside that check:
+-- naming a table that does not exist fails when the query is parsed.
 --
 --   select jobname, schedule, active from cron.job where jobname = 'forecourt-plan-emails';
 --
--- One row, active = true, schedule = '0 8 * * *' is what you want.
+-- One row, active = true, schedule = '0 8 * * *' is what you want. That row
+-- existing is itself the proof that the sweep address was found, because
+-- schema.sql only schedules the job once it has one.
+--
+-- ── Is the sweep address stored? ──────────────────────────────────────────
+--
+--   select name, description, created_at from vault.secrets where name = 'forecourt_notify_url';
+--
+-- To see the address itself, including the secret in it:
+--
+--   select decrypted_secret from vault.decrypted_secrets where name = 'forecourt_notify_url';
 --
 -- ── Has anything been emailed yet? ────────────────────────────────────────
 --

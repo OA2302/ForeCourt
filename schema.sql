@@ -2081,18 +2081,33 @@ create policy videos_delete on storage.objects
 -- asks plan_emails_due() who needs telling and sends only that.
 --
 -- Nothing here holds a secret. The address — including the sweep secret that
--- protects it — lives in a database setting you set once, yourself:
+-- protects it — goes in Supabase's Vault, which is the only place the SQL
+-- editor's own role is allowed to put one. Run this once, with your project
+-- ref and a secret of your own:
 --
---   alter database postgres
---     set app.notify_url = 'https://<project-ref>.functions.supabase.co/notify?sweep=<your-secret>';
+--   select vault.create_secret(
+--     'https://<project-ref>.functions.supabase.co/notify?sweep=<your-secret>',
+--     'forecourt_notify_url',
+--     'Where the nightly subscription-email sweep posts');
 --
--- That takes effect in new sessions, so set it, open a new SQL editor tab,
--- then re-run this file. The same secret goes on the notify function as
--- NOTIFY_SWEEP_SECRET. Skipped entirely, with a notice, if pg_cron or pg_net
--- is off or the setting is missing — so this file stays safe to re-run.
+-- Then re-run this file. The same secret goes on the notify function as
+-- NOTIFY_SWEEP_SECRET.
+--
+-- To change it later, delete and make it again:
+--
+--   delete from vault.secrets where name = 'forecourt_notify_url';
+--
+-- (`alter database postgres set app.notify_url = …` would have been simpler
+-- and is what this used to say, but Supabase does not grant that role
+-- permission to set a database parameter — it fails with 42501. The setting
+-- is still read as a fallback for anyone self-hosting with the rights to set
+-- one.)
+--
+-- Skipped entirely, with a notice, if pg_cron or pg_net is off or no address
+-- has been stored — so this file stays safe to re-run either way.
 do $$
 declare
-  url text := current_setting('app.notify_url', true);
+  url text;
 begin
   if not exists (select 1 from pg_extension where extname = 'pg_cron') then
     raise notice 'pg_cron is off, so subscription emails will not send. Turn it on in Database -> Extensions.';
@@ -2102,8 +2117,23 @@ begin
     raise notice 'pg_net is off, so nothing can call the notify function. Turn it on in Database -> Extensions.';
     return;
   end if;
+
+  -- Read through dynamic SQL on purpose: naming vault.decrypted_secrets
+  -- directly would fail when the statement is planned on a database that has
+  -- no Vault, taking the whole file down for someone who never asked for any
+  -- of this.
+  if to_regclass('vault.decrypted_secrets') is not null then
+    begin
+      execute 'select decrypted_secret from vault.decrypted_secrets where name = $1'
+        into url using 'forecourt_notify_url';
+    exception when others then
+      url := null;   -- no permission to read it, which is not fatal here
+    end;
+  end if;
+  url := coalesce(nullif(url, ''), nullif(current_setting('app.notify_url', true), ''));
+
   if coalesce(url, '') = '' then
-    raise notice 'app.notify_url is not set, so the nightly sweep was not scheduled. See the comment above this block.';
+    raise notice 'No sweep address stored, so the nightly job was not scheduled. See the comment above this block.';
     return;
   end if;
 
