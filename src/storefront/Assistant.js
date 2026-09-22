@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { cardUrl } from '../lib/image';
 import { askAssistant, sendFeedback, LIVE } from '../backend';
 import { IChat, IClose, ISend, ICheck, ICar } from '../components/Icons';
 import { Spinner } from '../components/Ui';
@@ -118,7 +119,7 @@ function CarCards({ ids, byId, mode, side: asked, money, onOpen }) {
         const img = imagesFor(v, side)[0];
         return (
           <button key={v.id} type="button" className="asst-car" onClick={() => onOpen(v, side)}>
-            <span className="asst-car-img">{img ? <img src={img} alt="" loading="lazy" /> : <ICar />}</span>
+            <span className="asst-car-img">{img ? <img src={cardUrl(img) || img} alt="" loading="lazy" decoding="async" /> : <ICar />}</span>
             <span className="asst-car-name">{v.year} {v.name}</span>
             <span className="asst-car-price">
               {side === 'rent' ? (v.dailyRate ? `${money(v.dailyRate)}/day` : '') : (v.price ? money(v.price) : '')}
@@ -144,7 +145,7 @@ function OfferCard({ offer, byId, money, onGo }) {
   return (
     <div className="asst-offer">
       <div className="asst-offer-car">
-        <span className="asst-offer-img">{img ? <img src={img} alt="" /> : <ICar />}</span>
+        <span className="asst-offer-img">{img ? <img src={cardUrl(img) || img} alt="" decoding="async" /> : <ICar />}</span>
         <span style={{ minWidth: 0 }}>
           <span className="asst-offer-name">{v.year} {v.name}</span>
           <span className="asst-offer-sub">{ACTION_LABEL[offer.action]}{detail ? ` · ${detail}` : ''}</span>

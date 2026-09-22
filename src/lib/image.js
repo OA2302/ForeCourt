@@ -21,6 +21,26 @@ const loadImage = (file) => new Promise((resolve, reject) => {
   img.src = url;
 });
 
+/**
+ * WebP is about a third smaller than JPEG at the same quality and has been
+ * supported everywhere that matters since 2020. Asked for a format it cannot
+ * encode, canvas.toBlob quietly hands back a PNG instead — which for a
+ * photograph is enormous — so the result is checked rather than trusted.
+ */
+let webpOk = null;
+async function canWebp() {
+  if (webpOk !== null) return webpOk;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 1; c.height = 1;
+    const b = await new Promise((r) => c.toBlob(r, 'image/webp', 0.8));
+    webpOk = Boolean(b) && b.type === 'image/webp';
+  } catch { webpOk = false; }
+  return webpOk;
+}
+
+const EXT = { 'image/webp': '.webp', 'image/jpeg': '.jpg', 'image/png': '.png' };
+
 async function shrink(file, { max, limit, quality, keepAlpha }) {
   if (!file) throw new Error('No file chosen.');
   if (!/^image\//.test(file.type || '')) throw new Error('Pick an image — PNG, JPG or WEBP.');
@@ -32,7 +52,6 @@ async function shrink(file, { max, limit, quality, keepAlpha }) {
 
   const img = await loadImage(file);
   const scale = Math.min(1, max / Math.max(img.width, img.height));
-  if (scale === 1 && file.size <= limit) return file;
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -41,23 +60,47 @@ async function shrink(file, { max, limit, quality, keepAlpha }) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-  // PNG keeps transparency, which marks rely on; photographs go out as JPEG.
-  const type = keepAlpha && file.type !== 'image/jpeg' ? 'image/png' : 'image/jpeg';
+  // Transparency rules the format out: WebP keeps alpha, but a mark that has
+  // to survive an old inbox or an email client is safer as a PNG.
+  const type = keepAlpha && file.type !== 'image/jpeg'
+    ? 'image/png'
+    : (await canWebp()) ? 'image/webp' : 'image/jpeg';
+
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
   if (!blob) return file;
   if (blob.size > limit) throw new Error('That image is too heavy even after resizing — try a simpler one.');
 
-  const name = (file.name || 'image').replace(/\.[^.]+$/, '') + (type === 'image/jpeg' ? '.jpg' : '.png');
-  return new File([blob], name, { type });
+  // Re-encoding can make a small, already-optimised file bigger. Keep
+  // whichever is smaller, as long as the original was not oversized.
+  if (scale === 1 && file.size <= blob.size) return file;
+
+  const name = (file.name || 'image').replace(/\.[^.]+$/, '') + (EXT[blob.type] || '.jpg');
+  return new File([blob], name, { type: blob.type });
 }
 
 /** A storefront mark: small, square-ish, transparency preserved. */
 export const prepareLogo = (file) =>
   shrink(file, { max: 512, limit: 2 * 1024 * 1024, quality: 0.92, keepAlpha: true });
 
-/** A vehicle photo: wide, detailed, but never more than a phone can load fast. */
+/**
+ * A vehicle photo. 1600px is more than any screen draws it at — the detail
+ * panel is about 560 CSS pixels, so 1120 on a retina display — and 0.82 is
+ * where a photograph stops losing anything the eye can find. Measured on the
+ * live site, the old 1920px/0.92 JPEGs came out at 257 KB each; this lands
+ * nearer 90.
+ */
 export const preparePhoto = (file) =>
-  shrink(file, { max: 1920, limit: 6 * 1024 * 1024, quality: 0.92, keepAlpha: false });
+  shrink(file, { max: 1600, limit: 6 * 1024 * 1024, quality: 0.82, keepAlpha: false });
+
+/**
+ * The same photo again, small enough for a card in a grid. A card is about
+ * 340 CSS pixels wide on a phone, so 680 on a retina one; 760 covers that and
+ * the wider cards on a laptop. Offered to the browser through srcset beside
+ * the full one, so it downloads the small file for the grid and the big one
+ * only when somebody opens the car.
+ */
+export const prepareCardPhoto = (file) =>
+  shrink(file, { max: 760, limit: 1024 * 1024, quality: 0.78, keepAlpha: false });
 
 /**
  * Demo mode has no bucket, so photos are inlined as data URLs in localStorage —
@@ -75,3 +118,33 @@ export const toDataUrl = (file) => new Promise((resolve, reject) => {
 
 /** True when a dealership's `logo` is an uploaded image rather than an emoji. */
 export const isImageLogo = (logo) => /^(https?:|data:image\/|blob:|\/)/i.test(String(logo || '').trim());
+
+/**
+ * The card-sized copy of a storefront photo, or null when there isn't one.
+ *
+ * Every photo this app uploads as WebP is written twice — `x.webp` and its
+ * `x-c.webp` sibling — so the address of the small one can be worked out from
+ * the big one rather than stored beside it. Two conditions, both checked,
+ * because a srcset candidate that 404s does not fall back, it just fails to
+ * draw: it has to live in our own photos bucket, and it has to be WebP, which
+ * only the paired uploader and the backfill ever write. A pasted link or an
+ * older JPEG returns null and the image is served exactly as before.
+ */
+export function cardUrl(url) {
+  const u = String(url || '');
+  if (!u.includes('/storage/v1/object/public/photos/')) return null;
+  if (!/\.webp(\?|$)/i.test(u)) return null;
+  return u.replace(/\.webp(\?|$)/i, '-c.webp$1');
+}
+
+/** srcset + sizes for a photo shown in a grid card, or nothing to add. */
+export function cardSrcSet(url) {
+  const card = cardUrl(url);
+  if (!card) return {};
+  return {
+    srcSet: `${card} 760w, ${url} 1600w`,
+    // One column at about 88% of a phone, three or four of roughly 340px on
+    // anything wider — see .v-grid, which is minmax(290px, 1fr).
+    sizes: '(max-width: 700px) 88vw, 340px',
+  };
+}

@@ -442,7 +442,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                 <PhotoUploader
                   photos={form.images}
                   onChange={(images) => set('images', images)}
-                  onUpload={(file) => uploadPhoto(dealership.id, file)}
+                  onUpload={(file, card) => uploadPhoto(dealership.id, file, card)}
                   disabled={saving}
                 />
               </div>
@@ -601,7 +601,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                 <PhotoUploader
                   photos={form.rentImages}
                   onChange={(rentImages) => set('rentImages', rentImages)}
-                  onUpload={(file) => uploadPhoto(dealership.id, file)}
+                  onUpload={(file, card) => uploadPhoto(dealership.id, file, card)}
                   disabled={saving}
                 />
               </div>

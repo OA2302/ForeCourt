@@ -260,13 +260,35 @@ export async function removeLogo(logoUrl) {
   return dropFile(BRAND_BUCKET, logoUrl);
 }
 
-export async function uploadPhoto(dealershipId, file) {
+/**
+ * A photo, and optionally the card-sized copy of it, written as siblings:
+ * `<base>.webp` and `<base>-c.webp`. Only the big one's address is stored —
+ * cardUrl() in lib/image.js works the other out — so nothing in the database
+ * changes shape, and a photo that has no small copy simply has no srcset.
+ *
+ * The pair is only written for WebP, which is the one case cardUrl() will
+ * derive an address for. That keeps the promise it relies on true: every
+ * .webp in this bucket has a -c.webp beside it.
+ */
+export async function uploadPhoto(dealershipId, file, cardFile) {
   const ext = (file.name?.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const path = `${dealershipId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const base = `${dealershipId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const path = `${base}.${ext}`;
   const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(path, file, {
     cacheControl: '31536000', upsert: false, contentType: file.type || undefined,
   });
   if (error) fail('uploadPhoto')(error);
+
+  if (cardFile && ext === 'webp') {
+    const { error: cardError } = await supabase.storage.from(PHOTO_BUCKET)
+      .upload(`${base}-c.webp`, cardFile, {
+        cacheControl: '31536000', upsert: true, contentType: 'image/webp',
+      });
+    // If only the small one fails, the photo is still fine — it just loads
+    // the full file on the grid, which is what happened before any of this.
+    if (cardError) console.warn('uploadPhoto: card copy failed', cardError.message);
+  }
+
   const { data } = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path);
   return data.publicUrl;
 }

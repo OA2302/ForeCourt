@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { IUpload, ITrash, IPlus, IArrow, ICheck } from './Icons';
 import { Spinner, toast } from './Ui';
-import { preparePhoto } from '../lib/image';
+import { preparePhoto, prepareCardPhoto } from '../lib/image';
 
 /**
  * Vehicle photography, the way a dealer actually works: drop a folder of shots
@@ -31,7 +31,9 @@ export default function PhotoUploader({ photos = [], onChange, onUpload, disable
     const added = [];
     for (const file of list) {
       try {
-        added.push(await onUpload(await preparePhoto(file)));
+        // Both renditions come off the same original, in parallel.
+        const [full, card] = await Promise.all([preparePhoto(file), prepareCardPhoto(file)]);
+        added.push(await onUpload(full, card));
       } catch (err) {
         toast(err.message, 'error');
       }

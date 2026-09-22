@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { cardSrcSet } from '../lib/image';
 import { brand } from '../lib/brand';
 import {
   myOrders, myBookings, listSavedVehicles, listVehicles, listDealerships, getDealership,
@@ -423,7 +424,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
                           <div className="saved-card" key={v.id}>
                             <div className="saved-shot">
                               {v.images?.[0]
-                                ? <img src={v.images[0]} alt={v.name} loading="lazy" />
+                                ? <img src={v.images[0]} alt={v.name} loading="lazy" decoding="async" {...cardSrcSet(v.images[0])} />
                                 : <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><ICar /></div>}
                             </div>
                             <div className="saved-bd">

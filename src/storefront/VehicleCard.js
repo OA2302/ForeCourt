@@ -1,4 +1,5 @@
 import { IHeart, IGauge, IGear, IUsers, IFuel } from '../components/Icons';
+import { cardSrcSet } from '../lib/image';
 import Availability, { isOut } from '../components/Availability';
 import { miles } from '../lib/format';
 import { moneyIn } from '../lib/money';
@@ -38,7 +39,7 @@ export default function VehicleCard({
     <article className={`v-card${out ? ' out' : ''}`}>
       <div className="v-shot">
         {shot
-          ? <img src={shot} alt={vehicle.name} loading="lazy" />
+          ? <img src={shot} alt={vehicle.name} loading="lazy" decoding="async" {...cardSrcSet(shot)} />
           : <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><span className="empty-icon">🚗</span></div>}
 
         <div className="v-shot-tags">

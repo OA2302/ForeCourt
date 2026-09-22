@@ -8,6 +8,7 @@ import { isOut } from '../components/Availability';
 import { navigate } from '../lib/router';
 import { visibleIds } from '../lib/plans';
 import { imagesFor, stockFor } from '../lib/offer';
+import { cardSrcSet } from '../lib/image';
 import VehicleForm from './VehicleForm';
 
 export default function Inventory({ dealership, vehicles, orders = [], bookings = [], reload }) {
@@ -188,11 +189,12 @@ export default function Inventory({ dealership, vehicles, orders = [], bookings 
             {shown.map((v) => {
               const out = isOut(v);
               const busy = busyId === v.id;
+              const shot = imagesFor(v, offer === 'hire' ? 'rent' : 'sale')[0];
               return (
                 <div key={v.id} className={`inv-card${out ? ' out' : ''}`}>
                   <div className="inv-shot">
-                    {imagesFor(v, offer === 'hire' ? 'rent' : 'sale')[0]
-                      ? <img src={imagesFor(v, offer === 'hire' ? 'rent' : 'sale')[0]} alt={v.name} loading="lazy" />
+                    {shot
+                      ? <img src={shot} alt={v.name} loading="lazy" decoding="async" {...cardSrcSet(shot)} />
                       : <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><span className="empty-icon">🚗</span></div>}
                     <div className="inv-tags">
                       {v.featured && <span className="pill pill-accent">Featured</span>}
