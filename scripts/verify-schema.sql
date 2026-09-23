@@ -2,8 +2,8 @@
 -- Did schema.sql actually take?
 --
 -- Paste this whole file into the Supabase SQL editor and run it, any time
--- after running schema.sql. It reads only — it creates nothing, changes
--- nothing and deletes nothing — and returns one row per thing that should be
+-- after running schema.sql. It reads only: it creates nothing, changes
+-- nothing and deletes nothing. It returns one row per thing that should be
 -- true, with MISSING or WRONG first so problems are at the top.
 --
 -- Everything should say OK. Anything that does not is a thing to fix before
@@ -32,7 +32,8 @@ c as (
     ('column: platform_settings.payment_options','platform_settings','payment_options','Dealerships see every payment option regardless.'),
     ('column: dealerships.plan_cancelled_at',   'dealerships',       'plan_cancelled_at', 'Cancelling cannot be limited to once a month.'),
     ('column: dealerships.plan_renews_at',      'dealerships',       'plan_renews_at','Subscriptions never expire.'),
-    ('column: payments.collected_by',           'payments',          'collected_by',  'Refunds may go through the wrong account.')
+    ('column: payments.collected_by',           'payments',          'collected_by',  'Refunds may go through the wrong account.'),
+    ('column: dealerships.is_demo',             'dealerships',       'is_demo',       'The landing page cannot label the sample showrooms.')
   ) as v(thing, tbl, col, detail)
 ),
 -- Does a function exist? By full signature, parsed by Postgres itself.
@@ -165,6 +166,16 @@ order by ok, thing;
 -- To see the address itself, including the secret in it:
 --
 --   select decrypted_secret from vault.decrypted_secrets where name = 'forecourt_notify_url';
+--
+-- ── Which showrooms are samples, and on what plan? ────────────────────────
+-- Not part of the report above, because a database with no samples in it is
+-- a perfectly good database and would have shown up there as a problem.
+--
+--   select slug, plan, sells, rents, accept_deposit, finance_enabled
+--     from public.dealerships where is_demo order by plan;
+--
+-- Five rows after running scripts/demo-showrooms.sql: one free, one starter,
+-- one growth, two scale. Empty means that file has not been run yet.
 --
 -- ── Has anything been emailed yet? ────────────────────────────────────────
 --
