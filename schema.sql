@@ -103,7 +103,11 @@ alter table public.dealerships
   add column if not exists social_facebook    text default '',
   add column if not exists social_tiktok      text default '',
   add column if not exists social_x           text default '',
-  add column if not exists social_whatsapp    text default '';
+  add column if not exists social_whatsapp    text default '',
+  -- Marks the sample showrooms that ship with the platform, so the landing
+  -- page can say so plainly and nobody mistakes one for a real trader. The
+  -- flag is what makes them safe to delete later: nothing else depends on it.
+  add column if not exists is_demo            boolean not null default false;
 
 -- Who may operate which dealership. Platform staff hold a row with a null
 -- dealership_id — they are not tied to one tenant, they oversee all of them.

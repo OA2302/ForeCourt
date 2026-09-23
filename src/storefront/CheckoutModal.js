@@ -331,7 +331,7 @@ export default function CheckoutModal({
 
           <ul className="success-facts">
             {rent && (
-              <li><ICheck />Pick-up {shortDate(from)}, back {shortDate(to)} — {days} day{days !== 1 ? 's' : ''}.</li>
+              <li><ICheck />Pick-up {shortDate(from)}, back {shortDate(to)}, {days} day{days !== 1 ? 's' : ''}.</li>
             )}
             {testDrive && <li><ICheck />You asked for {new Date(driveAt).toLocaleString()}.</li>}
             {finance && (

@@ -202,7 +202,7 @@ export default function Billing({ dealership, vehicles, reload }) {
             </div>
             <span className="hint">
               A year costs {yearlyMonths()} months instead of 12
-              {yearlySaving(dealership.plan) > 0 && <> — {planMoney(dealership.plan)} back on your plan</>}.
+              {yearlySaving(dealership.plan) > 0 && <>, which is {planMoney(dealership.plan)} back on your plan</>}.
             </span>
           </div>
 

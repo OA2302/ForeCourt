@@ -31,6 +31,9 @@ const toDealership = (r) => r && ({
   email: r.email || '', phone: r.phone || '', logo: r.logo || '🚘', accent: r.accent || '#2451d6',
   modes: { sale: r.sells !== false, rent: Boolean(r.rents) },
   plan: r.plan || 'starter', status: r.status || 'active', createdAt: r.created_at,
+  // Set by the seed script, never by the dashboard: a real dealership can
+  // never accidentally label itself a sample.
+  isDemo: r.is_demo === true,
   currency: r.currency || 'USD',
 
   // Their words. Null means "use the default the storefront supplies".

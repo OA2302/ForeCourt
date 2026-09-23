@@ -8,6 +8,7 @@ import {
 } from '../components/Icons';
 import { money, tint, inkOn } from '../lib/format';
 import { isOut } from '../components/Availability';
+import { planFor, visibleIds } from '../lib/plans';
 import Mark from '../components/Mark';
 import SignupModal from './SignupModal';
 import SignIn from './SignIn';
@@ -42,7 +43,11 @@ export default function Landing({ anchor, session }) {
       setCounts(
         open.reduce((acc, d) => {
           const mine = all.filter((v) => v.dealershipId === d.id && !isOut(v));
-          acc[d.id] = { live: mine.length, from: mine.length ? Math.min(...mine.map((v) => Number(v.price || v.dailyRate) || 0)) : 0 };
+          // A plan's listing cap decides what a customer actually sees on the
+          // storefront, so the count on the card has to respect it as well.
+          const seen = visibleIds(mine, d);
+          const shown = mine.filter((v) => seen.has(v.id));
+          acc[d.id] = { live: shown.length, from: shown.length ? Math.min(...shown.map((v) => Number(v.price || v.dailyRate) || 0)) : 0 };
           return acc;
         }, {})
       );
@@ -156,7 +161,10 @@ export default function Landing({ anchor, session }) {
           <div className="mk-sec-hd">
             <div className="eyebrow">Live on {brand()}</div>
             <h2 className="sec-title" style={{ marginTop: 8 }}>Real storefronts, running right now</h2>
-            <p className="sec-sub">Every one is powered by {brand()}, but branded for the dealership behind it. Open any of them.</p>
+            <p className="sec-sub">
+              Every one is powered by {brand()}, but branded for the dealership behind it. Open any of them.
+              {stores.some((d) => d.isDemo) && ' The ones marked Demo are ours, one on each plan, so you can see what a Free storefront looks like next to a Scale one.'}
+            </p>
           </div>
 
           <div className="store-cards">
@@ -177,6 +185,8 @@ export default function Landing({ anchor, session }) {
                   </div>
                   <p className="store-card-tag">{d.tagline}</p>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {d.isDemo && <span className="pill pill-amber">Demo</span>}
+                    <span className="pill pill-accent">{planFor(d).name}</span>
                     {d.modes.sale && <span className="pill pill-grey">Sales</span>}
                     {d.modes.rent && <span className="pill pill-grey">Rentals</span>}
                     <span className="pill pill-grey">{c.live} available</span>

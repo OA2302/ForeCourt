@@ -24,12 +24,16 @@ const vertex = {
   slug: 'vertex-performance-garage',
   email: 'owner@vertex-performance.forecourt-seed.com',
   update: {
+    is_demo: true, plan: 'starter', plan_status: 'active', plan_renews_at: null,
+    // Starter sells and takes deposits, but has no hire and no finance
+    // calculator, so the copy cannot promise either.
+    rents: false, finance_enabled: false, accept_deposit: true, accept_full: true,
+    tagline: 'Specialist performance cars, checked on our own dyno.',
+    hero_blurb: 'Every car here has been through our workshop and onto the dyno before it went up. Reserve one online with a deposit and we will hold it while you sort the rest out with us.',
     social_instagram: 'vertexgarage.mia',
     social_tiktok: 'vertexgarage.mia',
     social_whatsapp: '+1 305 555 0199',
-    rental_max_days: 30,
-    rental_late_fee: 450,
-    highlights: ['Weekend hire credited against purchase', 'Every car dyno-checked before listing', 'Finance from 9.9% APR', 'Delivery anywhere in Miami-Dade'],
+    highlights: ['Every car dyno-checked before listing', 'Reserve online with a deposit', 'Part exchange valued the same day', 'Delivery anywhere in Miami-Dade'],
   },
   rent: { allowance: 150, minAge: 25, insurance: false, minDays: 2 },
 };
@@ -39,6 +43,7 @@ const skyline = {
   slug: 'skyline-fleet-rentals',
   email: 'owner@skyline-fleet-rentals.forecourt-seed.com',
   update: {
+    is_demo: true, plan: 'growth', plan_status: 'active', plan_renews_at: null,
     sells: true,
     tagline: 'Premium and electric hire by the day — and our ex-fleet cars, for sale.',
     hero_blurb: 'From a Tesla for the week to a Rolls-Royce for the wedding — a fleet kept properly and delivered where you need it. When a car leaves the fleet, it’s sold here first, with its full service history.',
@@ -61,10 +66,13 @@ const marina = {
   slug: 'marina-auto-traders',
   email: 'owner@marina-auto-traders.forecourt-seed.com',
   update: {
-    rents: true,
-    tagline: 'Everyday cars and family SUVs, properly checked — to buy, or to hire with a driver.',
-    hero_blurb: 'Family cars, Prados and pick-ups bought locally and checked properly before they go back out. Buy one outright, or hire it by the day with one of our drivers — airport runs, weddings, the week your own car is at the mechanic.',
-    highlights: ['Every car road-tested before listing', 'Hire with a driver, by the day', 'Part exchange valued the same day', '6 months warranty as standard'],
+    is_demo: true, plan: 'free', plan_status: 'active', plan_renews_at: null,
+    // Free is an enquiry storefront: no hire, nothing taken online, and only
+    // the first five cars show. The rest stay in the dashboard.
+    rents: false, finance_enabled: false, accept_deposit: false, accept_full: false,
+    tagline: 'Everyday cars and family SUVs, properly checked. Ask about any of them.',
+    hero_blurb: 'Family cars, Prados and pick-ups bought locally and checked properly before they go back out. Tell us which one you are after and we will ring you back the same day. You settle it with us at the yard or by transfer.',
+    highlights: ['Every car road-tested before listing', 'Part exchange valued the same day', '6 months warranty as standard', 'Call or message before you come down'],
     rental_terms: 'All hires are chauffeur-driven within Lagos and come with fuel for city driving. Journeys outside Lagos are quoted separately. Driver’s overtime after 10 hours is ₦10,000 an hour.',
     rental_min_days: 1, rental_min_age: 18, rental_insurance: true, rental_deposit: 200000,
     rental_fuel_policy: 'Fuel for driving within Lagos is included in the day rate.',
@@ -86,6 +94,7 @@ const marlowe = {
     logo: '🏁', accent: '#1f4e3d', sells: true, rents: true, plan: 'scale',
   },
   update: {
+    is_demo: true, plan: 'scale', plan_status: 'active', plan_renews_at: null,
     currency: 'GBP',
     hero_eyebrow: 'Supercars · Chelsea, London',
     hero_title: 'The cars you stop to look at',
@@ -123,6 +132,7 @@ const eko = {
     logo: '👑', accent: '#8a6d1d', sells: true, rents: true, plan: 'scale',
   },
   update: {
+    is_demo: true, plan: 'scale', plan_status: 'active', plan_renews_at: null,
     currency: 'NGN',
     hero_eyebrow: 'Luxury cars · Lekki, Lagos',
     hero_title: 'Arrive like you mean it',

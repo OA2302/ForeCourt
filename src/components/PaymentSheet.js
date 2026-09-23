@@ -16,6 +16,11 @@ const BRANDS = [
 ];
 const brandFor = (digits) => BRANDS.find((b) => b.test.test(digits)) || null;
 
+// Test mode takes one security code and only one. A dealer trying their own
+// checkout should be typing something that could not be a real card's code,
+// and anyone exploring a demo showroom needs a number they can be told.
+const TEST_CVC = '999';
+
 // The same checksum every card network runs a number through — real enough
 // to reject a typo, and every well-known test card number happens to pass it.
 const luhnValid = (digits) => {
@@ -80,7 +85,6 @@ export default function PaymentSheet({ payment, provider = 'simulated', title, s
 
   const digits = card.number.replace(/\D/g, '');
   const brand = brandFor(digits);
-  const cvcLen = brand?.cvcLen || 3;
 
   const cardError = () => {
     if (!digits) return 'Card number required';
@@ -88,7 +92,7 @@ export default function PaymentSheet({ payment, provider = 'simulated', title, s
     if (brand && digits.length !== brand.len) return `${brand.label} numbers are ${brand.len} digits`;
     if (!card.expiry) return 'Expiry required';
     if (!expiryValid(card.expiry)) return 'That card has expired, or the date is not valid';
-    if (card.cvc.length !== cvcLen) return `${cvcLen}-digit security code`;
+    if (card.cvc !== TEST_CVC) return `In test mode the security code is ${TEST_CVC}`;
     if (!card.name.trim()) return 'Name on the card, please';
     return '';
   };
@@ -161,8 +165,9 @@ export default function PaymentSheet({ payment, provider = 'simulated', title, s
           <div className="pay-test">
             <IShield />
             <span>
-              <strong>Test mode.</strong> No card is charged and nothing is sent to a bank. Connect Paystack or
-              Stripe in the platform console and this same screen becomes their real checkout.
+              <strong>Test mode.</strong> No card is charged and nothing is sent to a bank. The security code
+              is always <strong className="mono">{TEST_CVC}</strong>. Connect Paystack or Stripe in the platform
+              console and this same screen becomes their real checkout.
             </span>
           </div>
 
@@ -198,8 +203,9 @@ export default function PaymentSheet({ payment, provider = 'simulated', title, s
               </div>
               <div className="field">
                 <label className="label">CVC</label>
-                <input className="input mono" inputMode="numeric" placeholder="123" value={card.cvc} disabled={busy}
+                <input className="input mono" inputMode="numeric" placeholder={TEST_CVC} value={card.cvc} disabled={busy}
                   onChange={(e) => set('cvc', e.target.value.replace(/\D/g, '').slice(0, 4))} />
+                <span className="hint">Always {TEST_CVC} here.</span>
               </div>
             </div>
 

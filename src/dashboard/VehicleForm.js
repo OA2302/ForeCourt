@@ -587,7 +587,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                     <ICheck />
                     <span>
                       A seven-day hire quotes <strong>{money(weekQuote.subtotal, { currency })}</strong>
-                      {weekQuote.saved > 0 && <> — {money(weekQuote.saved, { currency })} less than seven days at the daily rate</>}.
+                      {weekQuote.saved > 0 && <>, which is {money(weekQuote.saved, { currency })} less than seven days at the daily rate</>}.
                     </span>
                   </div>
                 )}
