@@ -15,17 +15,17 @@ import SignIn from './SignIn';
 
 const FEATURES = [
   { icon: <IStore />, h: 'A storefront of your own', p: `Give your dealership its own address, colours and logo. Customers see your dealership, not ${brand()}.` },
-  { icon: <ICar />, h: 'Sell, rent, or both', p: 'List vehicles for sale, for rent, or both. Set a sale price, a daily rental rate, or different options for different vehicles.' },
-  { icon: <ICog />, h: 'Keep your stock private', p: 'Customers see whether a vehicle is available. Only your team sees your actual stock levels.' },
-  { icon: <IChart />, h: 'Orders in one place', p: 'Sales and rental bookings land in one dashboard, with statuses you control.' },
-  { icon: <IGlobe />, h: 'Nothing to install', p: 'Your storefront is live the moment you save. No hosting, no builds, no plugins.' },
-  { icon: <IShield />, h: 'Your data stays yours', p: 'Each dealership gets its own secure workspace. Your inventory, orders, bookings and customer details stay private.' },
+  { icon: <ICar />, h: 'Sell, rent, or both', p: 'Each car can have a sale price, a daily hire rate, or one of each.' },
+  { icon: <ICog />, h: 'Keep your stock private', p: 'Customers see whether a car is available. Only your team sees how many you have.' },
+  { icon: <IChart />, h: 'Orders in one place', p: 'Every sale and hire booking lands in the same dashboard, and you confirm or cancel each one there.' },
+  { icon: <IGlobe />, h: 'Nothing to install', p: 'Your storefront goes live when you press save. There is no hosting to pay for and nothing to set up.' },
+  { icon: <IShield />, h: 'Your customers stay yours', p: `Other dealerships on ${brand()} can't see your orders, your bookings or who your customers are.` },
 ];
 
 const STEPS = [
-  { h: 'Claim your address', p: 'Pick your dealership name and web address. That’s the whole signup.' },
-  { h: 'Add your vehicles', p: 'Photos, specs, prices or daily rates, and how many you have available.' },
-  { h: 'Share your link', p: 'Send customers your storefront. Sales and bookings come straight back to your dashboard.' },
+  { h: 'Claim your address', p: 'Pick your dealership name and web address. That’s it.' },
+  { h: 'Add your vehicles', p: 'Upload photos and specs, then set a price or daily rate and how many you have.' },
+  { h: 'Share your link', p: 'Put the link on WhatsApp or Instagram. Orders and bookings come straight to your dashboard.' },
 ];
 
 export default function Landing({ anchor, session }) {
@@ -57,6 +57,8 @@ export default function Landing({ anchor, session }) {
   useEffect(() => {
     if (anchor) document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' });
   }, [anchor]);
+
+  const trading = stores.filter((d) => !d.isDemo).length;
 
   return (
     <div className="mk">
@@ -100,19 +102,23 @@ export default function Landing({ anchor, session }) {
       {/* ── Hero ────────────────────────────────────────────── */}
       <section className="mk-hero">
         <div className="wrap">
-          <span className="mk-badge"><span className="pill-dot" style={{ background: 'var(--green)' }} />
-            {stores.length} dealership{stores.length !== 1 ? 's' : ''} trading on {brand()}
-          </span>
-          <h1>Every dealership deserves a <em>proper storefront</em></h1>
+          {/* Only real traders count. With the samples in, a brand-new platform
+              would announce five dealerships trading when none are. */}
+          {trading > 0 && (
+            <span className="mk-badge"><span className="pill-dot" style={{ background: 'var(--green)' }} />
+              {trading} dealership{trading !== 1 ? 's' : ''} trading on {brand()}
+            </span>
+          )}
+          <h1>Give your dealership <em>its own website</em></h1>
           <p className="mk-hero-sub">
-            {brand()} gives independent dealers a branded website to sell and rent vehicles online,
-            while inventory, orders and bookings stay organised in one dashboard.
+            {brand()} gives independent dealers a branded storefront to sell and rent vehicles online,
+            with inventory, orders and bookings all in one dashboard.
           </p>
           <div className="mk-hero-cta">
             <button className="btn btn-primary btn-lg" onClick={() => setSignup('free')}>Open your storefront<IArrow /></button>
             <a className="btn btn-ghost btn-lg" href="#dealers">See a live one</a>
           </div>
-          <div className="mk-hero-note">Free plan, no card, ever · Paid plans get 31 days first</div>
+          <div className="mk-hero-note">Start free with no card. Every paid plan comes with a 31-day free trial.</div>
         </div>
       </section>
 
@@ -121,8 +127,8 @@ export default function Landing({ anchor, session }) {
         <div className="wrap">
           <div className="mk-sec-hd">
             <div className="eyebrow">What you get</div>
-            <h2 className="sec-title" style={{ marginTop: 8 }}>Built for how dealerships actually work</h2>
-            <p className="sec-sub">Not a website builder. A place to run the lot.</p>
+            <h2 className="sec-title" style={{ marginTop: 8 }}>Made for car dealers</h2>
+            <p className="sec-sub">You don't need to know anything about websites to run one.</p>
           </div>
           <div className="feat-grid">
             {FEATURES.map((f) => (
@@ -160,10 +166,10 @@ export default function Landing({ anchor, session }) {
         <div className="wrap">
           <div className="mk-sec-hd">
             <div className="eyebrow">Live on {brand()}</div>
-            <h2 className="sec-title" style={{ marginTop: 8 }}>Real storefronts, running right now</h2>
+            <h2 className="sec-title" style={{ marginTop: 8 }}>Open one and look around</h2>
             <p className="sec-sub">
-              Every one is powered by {brand()}, but branded for the dealership behind it. Open any of them.
-              {stores.some((d) => d.isDemo) && ' The ones marked Demo are ours, one on each plan, so you can see what a Free storefront looks like next to a Scale one.'}
+              Every one is powered by {brand()}, but looks like the dealership’s own site.
+              {stores.some((d) => d.isDemo) && ' The ones marked Demo are ours. There’s one for each plan, so you can see what each level looks like.'}
             </p>
           </div>
 
@@ -220,13 +226,13 @@ export default function Landing({ anchor, session }) {
           <div className="mk-sec-hd">
             <div className="eyebrow">Pricing</div>
             <h2 className="sec-title" style={{ marginTop: 8 }}>Pay for the size of your lot</h2>
-            <p className="sec-sub">Every plan includes the storefront, the dashboard and unlimited orders. Start free, change or cancel whenever.</p>
+            <p className="sec-sub">Every plan includes the storefront, the dashboard and unlimited orders. Start free, then change or cancel whenever you want.</p>
           </div>
 
           <div className="price-grid">
             {Object.values(PLANS).map((p) => (
               <div className={`price-card${p.id === 'growth' ? ' hot' : ''}`} key={p.id}>
-                {p.id === 'growth' && <span className="price-flag">Most popular</span>}
+                {p.id === 'growth' && <span className="price-flag">Recommended</span>}
                 <div className="price-n">{p.name}</div>
                 <div className="price-v mono">
                   {p.price === 0 ? 'Free' : planMoney(p.id)}
@@ -246,7 +252,7 @@ export default function Landing({ anchor, session }) {
                     the person is deciding rather than buried in the terms. */}
                 {planPrice(p.id) > 0 && (
                   <span className="hint" style={{ marginTop: 8, textAlign: 'center' }}>
-                    First 31 days free. It asks for a card when they run out.
+                    31-day free trial. No card required until the trial ends.
                   </span>
                 )}
               </div>
@@ -260,7 +266,7 @@ export default function Landing({ anchor, session }) {
         <div className="wrap">
           <div className="cta-band">
             <h2>Put your dealership online today</h2>
-            <p>Claim your address, add a few cars, and send customers the link. That's it.</p>
+            <p>You could be taking enquiries this afternoon, and the Free plan never costs anything.</p>
             <div style={{ marginTop: 24, display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button className="btn btn-primary btn-lg" onClick={() => setSignup('free')}>Open your storefront<IArrow /></button>
               <button className="btn btn-lg" style={{ color: '#fff', border: '1px solid rgba(255,255,255,.3)' }} onClick={() => setSignIn(true)}>
@@ -277,7 +283,7 @@ export default function Landing({ anchor, session }) {
           <div className="mk-logo" style={{ fontSize: 14 }}>
             <span className="mk-logo-mark" style={{ width: 24, height: 24 }}><IStore /></span>{brand()}
           </div>
-          <div>The platform behind every storefront on this page · {LIVE ? 'Supabase' : 'Demo mode'}</div>
+          <div>© {new Date().getFullYear()} {brand()}{!LIVE && ' · Demo mode'}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <Link to="/terms" className="link-quiet">Terms</Link>
             <Link to="/privacy" className="link-quiet">Privacy</Link>

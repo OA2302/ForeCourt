@@ -369,7 +369,7 @@ export default function Storefront({ slug, session, onSession }) {
       <section className="store-hero">
         <div className="wrap">
           <div className="eyebrow">
-            {dealership.heroEyebrow || (rentOnly ? 'Vehicle rental' : both ? 'Buy or rent' : 'Used car sales')}
+            {dealership.heroEyebrow || (rentOnly ? 'Vehicle rental' : both ? 'Buy or rent' : 'Car sales')}
           </div>
           <h1>{dealership.heroTitle || dealership.name}</h1>
           <p className="store-hero-sub">{dealership.heroBlurb || dealership.tagline}</p>

@@ -48,9 +48,10 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
     city: form.city.trim(),
     email: form.email.trim(),
     phone: '',
-    tagline: form.modes.rent && !form.modes.sale
-      ? 'Quality vehicles, rented by the day.'
-      : 'Quality vehicles, honest prices.',
+    // A plain fact about the business beats a slogan nobody wrote. Every new
+    // storefront used to open with "Quality vehicles, honest prices", which
+    // is what every dealer says and so tells a customer nothing.
+    tagline: `Cars for ${form.modes.sale && form.modes.rent ? 'sale and hire' : form.modes.rent ? 'hire' : 'sale'}${form.city.trim() ? ` in ${form.city.trim()}` : ''}.`,
     logo: form.logo,
     accent: form.accent,
     modes: form.modes,
@@ -129,7 +130,7 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
 
   if (sent) {
     return (
-      <Modal title="Confirm your email" subtitle="One click and your storefront is yours." onClose={onClose}>
+      <Modal title="Confirm your email" subtitle="Check your inbox." onClose={onClose}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14, color: 'var(--ink-2)' }}>
           <p>
             We sent a confirmation link to <strong>{sent}</strong>. Open it, then sign in.

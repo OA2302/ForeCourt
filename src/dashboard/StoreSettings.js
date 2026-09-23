@@ -57,7 +57,7 @@ export default function StoreSettings({ dealership, reload }) {
 
   const sym = symbolFor(form.currency);
   const defaultEyebrow = form.modes.sale && form.modes.rent ? 'Buy or rent'
-    : form.modes.rent ? 'Vehicle rental' : 'Used car sales';
+    : form.modes.rent ? 'Vehicle rental' : 'Car sales';
 
   const dirty = JSON.stringify(form) !== JSON.stringify(dealership);
 
@@ -274,7 +274,7 @@ export default function StoreSettings({ dealership, reload }) {
                   </span>
                 </div>
                 <div className="preview-body">
-                  <div className="eyebrow">{form.modes.rent && !form.modes.sale ? 'Vehicle rental' : 'Used car sales'}</div>
+                  <div className="eyebrow">{form.modes.rent && !form.modes.sale ? 'Vehicle rental' : 'Car sales'}</div>
                   <div style={{ fontSize: 21, fontWeight: 740, letterSpacing: '-0.03em', marginTop: 6 }}>
                     {form.name || 'Your dealership'}
                   </div>

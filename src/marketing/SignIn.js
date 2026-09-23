@@ -44,7 +44,7 @@ export default function SignIn({ stores, onClose }) {
       onClose();
       if (session?.role === 'platform') navigate('/platform');
       else if (session?.role === 'dealer') navigate('/dashboard/overview');
-      else { navigate('/'); toast('Signed in. Open a storefront to get going', 'info'); }
+      else { navigate('/'); toast('Signed in. Open any storefront to start browsing', 'info'); }
     } catch (err) {
       // Supabase says "Invalid login credentials" for a wrong password and for
       // an unconfirmed account alike; point at both.
