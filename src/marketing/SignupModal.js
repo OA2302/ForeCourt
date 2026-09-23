@@ -148,7 +148,7 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
     3: 'Create your login',
   };
   const subtitles = {
-    1: needsAccount ? 'Three quick steps. No card, no contract.' : 'Two steps. No card, no contract.',
+    1: needsAccount ? 'Three quick steps, and nothing to pay today.' : 'Two steps, and nothing to pay today.',
     2: 'You can change any of this later.',
     3: 'This is how you will get back into your dashboard.',
   };

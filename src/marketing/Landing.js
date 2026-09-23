@@ -112,7 +112,7 @@ export default function Landing({ anchor, session }) {
             <button className="btn btn-primary btn-lg" onClick={() => setSignup('free')}>Open your storefront<IArrow /></button>
             <a className="btn btn-ghost btn-lg" href="#dealers">See a live one</a>
           </div>
-          <div className="mk-hero-note">Free to try · No card · Live in about a minute</div>
+          <div className="mk-hero-note">Free plan, no card, ever · Paid plans get 31 days first</div>
         </div>
       </section>
 
@@ -185,8 +185,12 @@ export default function Landing({ anchor, session }) {
                   </div>
                   <p className="store-card-tag">{d.tagline}</p>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {d.isDemo && <span className="pill pill-amber">Demo</span>}
-                    <span className="pill pill-accent">{planFor(d).name}</span>
+                    {d.isDemo && (
+                      <>
+                        <span className="pill pill-amber">Demo</span>
+                        <span className="pill pill-accent">{planFor(d).name}</span>
+                      </>
+                    )}
                     {d.modes.sale && <span className="pill pill-grey">Sales</span>}
                     {d.modes.rent && <span className="pill pill-grey">Rentals</span>}
                     <span className="pill pill-grey">{c.live} available</span>
@@ -238,6 +242,13 @@ export default function Landing({ anchor, session }) {
                 >
                   {p.price === 0 ? 'Start free' : `Start on ${p.name}`}
                 </button>
+                {/* The thing that makes "nothing to pay today" true, said where
+                    the person is deciding rather than buried in the terms. */}
+                {planPrice(p.id) > 0 && (
+                  <span className="hint" style={{ marginTop: 8, textAlign: 'center' }}>
+                    First 31 days free. It asks for a card when they run out.
+                  </span>
+                )}
               </div>
             ))}
           </div>
