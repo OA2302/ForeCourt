@@ -5,7 +5,8 @@ import { addDays, today } from '../lib/format';
 // Safe to import: lib/payouts.js pulls in nothing, so this closes no loop
 // back through the backend facade.
 import { keyProblem } from '../lib/payouts';
-import { planPrice } from '../lib/planPricing';
+import { planPrice, planCurrency } from '../lib/planPricing';
+import { upgradeCredit as creditRule, planPeriod, usableCredit } from '../lib/upgrade';
 
 /**
  * Demo backend — localStorage-backed, same async surface as the Supabase
@@ -934,9 +935,34 @@ export async function dismissGap(id) {
   if (g) { g.handled = true; save(); }
 }
 
+/** What the dealership's current paid period is owed on a move up, as upgrade_credit_for() works it out. */
+function creditFor(dealer, toPlan) {
+  if (!dealer) return 0;
+  const last = db().payments.find((x) => x.reference === dealer.planReference);
+  return creditRule({ dealership: dealer, lastPayment: last, toPlan, currency: planCurrency() });
+}
+
+export async function upgradeCredit(plan) {
+  await delay(60);
+  const me = getSession();
+  return creditFor(db().dealerships.find((x) => x.id === me?.dealershipId), plan);
+}
+
 export async function startPayment({ kind, dealershipId, subjectId, amount, currency, email, detail }) {
   await delay(200);
   if (!(Number(amount) > 0)) throw new Error('A payment needs an amount');
+  // Priced here the way start_payment() prices it: whatever the browser says
+  // about a credit is replaced by what the rule works out.
+  if (kind === 'plan') {
+    const dealer = db().dealerships.find((x) => x.id === dealershipId);
+    const price = planPrice(detail?.plan, detail?.term || 'month');
+    const credit = usableCredit(creditFor(dealer, detail?.plan), price);
+    if (Number(amount) + credit < price) {
+      throw new Error(`That is not the price of the ${detail?.plan} plan`);
+    }
+    detail = { ...detail, credit, credit_from: dealer?.plan ?? null, credit_ref: dealer?.planReference ?? null };
+    delete detail.credit_void;
+  }
   const payment = {
     id: uid('pay'), dealershipId, kind, subjectId, provider: 'simulated',
     reference: `FC-${Math.random().toString(36).slice(2, 10).toUpperCase()}`,
@@ -969,16 +995,17 @@ export async function settlePayment(reference) {
   if (p.kind === 'booking') { const b = d.bookings.find((x) => x.id === p.subjectId); if (b) settle(b); }
   if (p.kind === 'plan') {
     const dealer = d.dealerships.find((x) => x.id === p.dealershipId);
-    if (dealer && p.detail?.plan) {
+    // Matches apply_payment() in schema.sql, through the same rule: a paid
+    // upgrade starts today, anything else adds on to what is left, and a
+    // credit that was already spent buys only the days its money covers.
+    const bought = dealer && p.detail?.plan
+      ? planPeriod({ dealership: dealer, payment: p, price: planPrice(p.detail.plan, p.detail.term || 'month') })
+      : null;
+    if (bought) {
+      if (bought.voided) p.detail = { ...p.detail, credit_void: true };
       dealer.plan = p.detail.plan;
       dealer.planStatus = 'active';
-      const term = p.detail.term === 'year' ? 365 : 31;
-      // Matches apply_payment() in schema.sql: renewing early adds to what is
-      // left rather than throwing it away. 31 days is CYCLE_DAYS in
-      // src/lib/subscription.js, written out here because importing it would
-      // close a loop back through the backend facade.
-      const from = Math.max(Date.now(), Date.parse(dealer.planRenewsAt) || 0);
-      dealer.planRenewsAt = new Date(from + term * 86_400_000).toISOString();
+      dealer.planRenewsAt = new Date(bought.from + bought.days * 86_400_000).toISOString();
       dealer.planReference = p.reference;
     }
   }

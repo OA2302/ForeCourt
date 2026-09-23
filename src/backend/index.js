@@ -113,6 +113,7 @@ export const deleteKnowledge     = (...a) => api.deleteKnowledge(...a);
 export const listAssistantGaps   = (...a) => api.listAssistantGaps(...a);
 export const dismissGap          = (...a) => api.dismissGap(...a);
 export const startPayment        = (...a) => api.startPayment(...a);
+export const upgradeCredit       = (...a) => api.upgradeCredit(...a);
 export const settlePayment       = (...a) => api.settlePayment(...a);
 export const refundPayment       = (...a) => api.refundPayment(...a);
 export const notify              = (...a) => api.notify(...a);

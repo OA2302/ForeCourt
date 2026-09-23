@@ -852,6 +852,18 @@ export async function dismissGap(id) {
   if (error) fail('dismissGap')(error);
 }
 
+/**
+ * What comes off a bigger plan for the signed-in dealership right now.
+ * A database that has not been given upgrade_credit() yet answers with an
+ * error; that reads as nothing off, and the full price is what the older
+ * start_payment() expects anyway.
+ */
+export async function upgradeCredit(plan) {
+  const { data, error } = await supabase.rpc('upgrade_credit', { p_plan: plan });
+  if (error) return 0;
+  return Number(data) || 0;
+}
+
 export async function startPayment({ kind, dealershipId, subjectId, amount, currency, email, detail }) {
   const { data, error } = await supabase.rpc('start_payment', {
     p_kind: kind,

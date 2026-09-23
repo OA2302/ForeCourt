@@ -24,7 +24,7 @@ const vertex = {
   slug: 'vertex-performance-garage',
   email: 'owner@vertex-performance.forecourt-seed.com',
   update: {
-    is_demo: true, plan: 'starter', plan_status: 'active', plan_renews_at: null,
+    is_demo: true,
     // Starter sells and takes deposits, but has no hire and no finance
     // calculator, so the copy cannot promise either.
     rents: false, finance_enabled: false, accept_deposit: true, accept_full: true,
@@ -43,7 +43,7 @@ const skyline = {
   slug: 'skyline-fleet-rentals',
   email: 'owner@skyline-fleet-rentals.forecourt-seed.com',
   update: {
-    is_demo: true, plan: 'growth', plan_status: 'active', plan_renews_at: null,
+    is_demo: true,
     sells: true,
     tagline: 'Premium and electric hire by the day — and our ex-fleet cars, for sale.',
     hero_blurb: 'From a Tesla for the week to a Rolls-Royce for the wedding — a fleet kept properly and delivered where you need it. When a car leaves the fleet, it’s sold here first, with its full service history.',
@@ -66,7 +66,7 @@ const marina = {
   slug: 'marina-auto-traders',
   email: 'owner@marina-auto-traders.forecourt-seed.com',
   update: {
-    is_demo: true, plan: 'free', plan_status: 'active', plan_renews_at: null,
+    is_demo: true,
     // Free is an enquiry storefront: no hire, nothing taken online, and only
     // the first five cars show. The rest stay in the dashboard.
     rents: false, finance_enabled: false, accept_deposit: false, accept_full: false,
@@ -94,7 +94,7 @@ const marlowe = {
     logo: '🏁', accent: '#1f4e3d', sells: true, rents: true, plan: 'scale',
   },
   update: {
-    is_demo: true, plan: 'scale', plan_status: 'active', plan_renews_at: null,
+    is_demo: true,
     currency: 'GBP',
     hero_eyebrow: 'Supercars · Chelsea, London',
     hero_title: 'The cars you stop to look at',
@@ -132,7 +132,7 @@ const eko = {
     logo: '👑', accent: '#8a6d1d', sells: true, rents: true, plan: 'scale',
   },
   update: {
-    is_demo: true, plan: 'scale', plan_status: 'active', plan_renews_at: null,
+    is_demo: true,
     currency: 'NGN',
     hero_eyebrow: 'Luxury cars · Lekki, Lagos',
     hero_title: 'Arrive like you mean it',

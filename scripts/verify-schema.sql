@@ -33,7 +33,8 @@ c as (
     ('column: dealerships.plan_cancelled_at',   'dealerships',       'plan_cancelled_at', 'Cancelling cannot be limited to once a month.'),
     ('column: dealerships.plan_renews_at',      'dealerships',       'plan_renews_at','Subscriptions never expire.'),
     ('column: payments.collected_by',           'payments',          'collected_by',  'Refunds may go through the wrong account.'),
-    ('column: dealerships.is_demo',             'dealerships',       'is_demo',       'The landing page cannot label the sample showrooms.')
+    ('column: dealerships.is_demo',             'dealerships',       'is_demo',       'The landing page cannot label the sample showrooms.'),
+    ('column: payments.applied_at',             'payments',          'applied_at',    'One payment can be applied twice: a plan given two months, a hire paid twice over.')
   ) as v(thing, tbl, col, detail)
 ),
 -- Does a function exist? By full signature, parsed by Postgres itself.
@@ -55,7 +56,9 @@ f as (
     ('function: set_legal(text, text)',     'public.set_legal(text, text)',                     'Editing the legal pages will fail.'),
     ('function: record_assistant_gap(...)', 'public.record_assistant_gap(uuid, text)',          'The assistant cannot record what it could not answer.'),
     ('function: set_commission(numeric)',   'public.set_commission(numeric)',                   'The commission cannot be changed.'),
-    ('function: set_payment_options(...)',  'public.set_payment_options(text[])',               'Payment options cannot be narrowed.')
+    ('function: set_payment_options(...)',  'public.set_payment_options(text[])',               'Payment options cannot be narrowed.'),
+    ('function: upgrade_credit_for(...)',   'public.upgrade_credit_for(uuid, text)',            'Upgrades get nothing off, and apply_payment may fail.'),
+    ('function: upgrade_credit(text)',      'public.upgrade_credit(text)',                      'Billing cannot show what an upgrade costs.')
   ) as v(thing, sig, detail)
 ),
 results as (
@@ -120,6 +123,18 @@ results as (
            to_regprocedure('public.start_payment(text, uuid, uuid, numeric, text, text, jsonb)')::oid)
            like '%does not belong to that dealership%', false),
          'Money could land in the wrong dashboard. Re-run schema.sql.'
+  -- Behaviour, and safe to run: a dealership that does not exist is owed
+  -- nothing, which proves the function answers without touching a row.
+  union all
+  select 'an unknown dealership gets no upgrade credit',
+         coalesce(public.upgrade_credit_for(gen_random_uuid(), 'scale') = 0, false),
+         'upgrade_credit_for is missing or broken. Re-run schema.sql.'
+  union all
+  select 'an upgrade is priced with its credit by the server',
+         coalesce(pg_get_functiondef(
+           to_regprocedure('public.start_payment(text, uuid, uuid, numeric, text, text, jsonb)')::oid)
+           like '%upgrade_credit_for%', false),
+         'Upgrades are charged full price, and the Billing page will quote less than that. Re-run schema.sql.'
   union all
   select 'nobody can write their own membership row',
          not exists (select 1 from pg_policies

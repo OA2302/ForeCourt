@@ -434,6 +434,14 @@ create table if not exists public.payments (
 );
 create index if not exists payments_by_dealership on public.payments (dealership_id, created_at desc);
 
+-- When a payment was acted on. apply_payment claims it by setting this, so a
+-- payment moves an order, a hire or a plan along exactly once however many
+-- times it is reported settled. Rows already paid before this column existed
+-- are marked as applied, because they were.
+alter table public.payments add column if not exists applied_at timestamptz;
+update public.payments set applied_at = coalesce(settled_at, created_at)
+ where status in ('paid', 'refunded') and applied_at is null;
+
 -- refunded_at arrived after this table did, and `create table if not exists`
 -- skips the whole block on a database that already has it — so any project
 -- created before refunds existed never got the column, and every refund died
@@ -799,6 +807,74 @@ begin
 end;
 $$;
 
+-- ── Upgrading part-way through a paid period ────────────────────────────
+-- The platform's rule: moving up with at least 15 days left on a monthly
+-- plan takes half of what that month cost off the new plan. Under 15 days,
+-- nothing comes off. A yearly plan gets back the share of the year it has
+-- not used, since half a year's price for a fortnight left would be wrong
+-- both ways. The new plan's period then starts on the day it is paid for
+-- (see apply_payment), so the credit and the leftover days never both count.
+--
+-- Only money really taken counts. A dealership on its free first month has
+-- paid nothing, gets nothing off, and keeps its free days on the new plan.
+--
+-- src/lib/upgrade.js carries the same rule for the demo and for showing the
+-- figure early. This is the one that decides what is charged.
+create or replace function public.upgrade_credit_for(p_dealership uuid, p_plan text)
+returns numeric
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  d      public.dealerships;
+  last   public.payments;
+  left_d numeric;
+  worth  numeric;
+begin
+  select * into d from public.dealerships where id = p_dealership;
+  if not found then return 0; end if;
+  if public.plan_rank(p_plan) <= public.plan_rank(d.plan) then return 0; end if;
+  if d.plan_status <> 'active' or d.plan_renews_at is null or d.plan_reference is null then return 0; end if;
+
+  select * into last from public.payments
+   where reference = d.plan_reference and dealership_id = d.id
+     and kind = 'plan' and status = 'paid';
+  if not found or coalesce(last.detail->>'plan', '') <> d.plan then return 0; end if;
+  if upper(last.currency) <> public.plan_currency() then return 0; end if;
+
+  left_d := extract(epoch from (d.plan_renews_at - now())) / 86400.0;
+  if left_d <= 0 then return 0; end if;
+
+  -- What the running period was worth: the money, plus any credit that
+  -- money was topped up with, unless that credit turned out to be spent.
+  worth := last.amount + case when coalesce((last.detail->>'credit_void')::boolean, false) then 0
+                              else coalesce((last.detail->>'credit')::numeric, 0) end;
+
+  if coalesce(last.detail->>'term', 'month') = 'year' then
+    return floor(least(worth, worth * left_d / 365.0));
+  end if;
+  if left_d < 15 then return 0; end if;
+  -- Whole units, rounded down, the way every price on the site is shown.
+  return floor(worth * 0.5);
+end;
+$$;
+
+-- The same figure for whoever is signed in, so Billing can show it on the
+-- button before anyone clicks. Nobody can ask about another dealership.
+create or replace function public.upgrade_credit(p_plan text)
+returns numeric
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  return public.upgrade_credit_for(public.my_dealership(), p_plan);
+end;
+$$;
+
 create or replace function public.start_payment(
   p_kind text, p_dealership uuid, p_subject uuid,
   p_amount numeric, p_currency text, p_email text, p_detail jsonb default '{}'::jsonb
@@ -812,6 +888,8 @@ declare
   pay public.payments;
   subject_dealer uuid;
   owed           numeric;
+  cur            public.dealerships;
+  v_credit       numeric := 0;
 begin
   if p_kind not in ('plan', 'order', 'booking') then
     raise exception 'Unknown payment kind: %', p_kind;
@@ -830,10 +908,23 @@ begin
     if coalesce(p_detail->>'term', 'month') not in ('month', 'year') then
       raise exception 'A plan is billed by the month or by the year';
     end if;
+    -- An upgrade part-way through a paid month can have something taken off.
+    -- The database works that out, and whatever the browser wrote in detail
+    -- about a credit is thrown away and replaced, so apply_payment can trust
+    -- what the row says. credit_from and credit_ref record where the
+    -- dealership stood, so a credit that gets spent twice can be caught.
+    -- The credit stops one unit short of the new price: a yearly plan with
+    -- most of its year left can be worth more than a month of the next plan
+    -- up, and a payment still has to be for something.
+    select * into cur from public.dealerships where id = p_dealership;
+    owed := public.plan_price(p_detail->>'plan', coalesce(p_detail->>'term', 'month'));
+    v_credit := least(public.upgrade_credit_for(p_dealership, p_detail->>'plan'), greatest(owed - 1, 0));
     if upper(coalesce(nullif(p_currency, ''), public.plan_currency())) <> public.plan_currency()
-       or p_amount < public.plan_price(p_detail->>'plan', coalesce(p_detail->>'term', 'month')) then
+       or p_amount + v_credit < owed then
       raise exception 'That is not the price of the % plan', p_detail->>'plan' using errcode = '22023';
     end if;
+    p_detail := (coalesce(p_detail, '{}'::jsonb) - 'credit' - 'credit_from' - 'credit_ref' - 'credit_void')
+             || jsonb_build_object('credit', v_credit, 'credit_from', cur.plan, 'credit_ref', cur.plan_reference);
   end if;
 
   -- An order or a hire is priced by the row it settles, never by the browser.
@@ -1038,10 +1129,26 @@ security definer
 set search_path = public
 as $$
 declare
-  p public.payments;
+  p          public.payments;
+  d          public.dealerships;
+  term_days  int;
+  n_days     int;
+  v_price    numeric;
+  v_credit   numeric;
+  voided     boolean := false;
+  starts_now boolean;
 begin
   select * into p from public.payments where id = p_payment;
   if not found or p.status <> 'paid' then return; end if;
+
+  -- Once, and only once. A customer coming back from checkout and the
+  -- provider's webhook often land in the same second and both call this.
+  -- Before, both went through: a hire marked paid twice over, a plan given
+  -- two months for one payment. The update takes a row lock, so a second
+  -- caller waits for the first, then finds the payment already claimed.
+  update public.payments set applied_at = now()
+   where id = p_payment and applied_at is null;
+  if not found then return; end if;
 
   -- "Paid" follows the money that actually arrived, not what the payment was
   -- started as: the amount comes from the browser, so a payment begun as
@@ -1068,22 +1175,47 @@ begin
      where id = p.subject_id;
 
   elsif p.kind = 'plan' then
-    -- Second check, behind start_payment's: a payment row that somehow
-    -- carries less than the plan's price (an older row, a provider webhook
-    -- replaying something odd) records the money but buys nothing.
-    if upper(p.currency) <> public.plan_currency()
-       or p.amount < public.plan_price(p.detail->>'plan', coalesce(p.detail->>'term', 'month')) then
-      return;
+    select * into d from public.dealerships where id = p.dealership_id;
+    if not found or upper(p.currency) <> public.plan_currency() then return; end if;
+
+    term_days := case when coalesce(p.detail->>'term', 'month') = 'year' then 365 else 31 end;
+    v_price   := public.plan_price(p.detail->>'plan', coalesce(p.detail->>'term', 'month'));
+    v_credit  := coalesce((p.detail->>'credit')::numeric, 0);
+
+    -- A credit only counts if the dealership is still where it stood when the
+    -- credit was worked out. Otherwise it has been spent already, say by two
+    -- upgrade checkouts paid one after the other, and it is marked void.
+    if v_credit > 0 and (d.plan is distinct from p.detail->>'credit_from'
+                         or d.plan_reference is distinct from p.detail->>'credit_ref') then
+      v_credit := 0;
+      voided   := true;
+      update public.payments set detail = detail || '{"credit_void": true}'::jsonb where id = p.id;
     end if;
-    -- Renewing early adds to what is left rather than throwing it away; a
-    -- lapsed, cancelled or first-time subscription starts from today. Paying
-    -- clears a cancellation, which is what resuming one means.
+
+    n_days := term_days;
+    if p.amount + v_credit < v_price then
+      -- Short and never had a credit: an older row, or a provider replaying
+      -- something odd. It records the money and buys nothing, as before.
+      if not voided then return; end if;
+      -- Short because its credit was spent: the money was real, so it buys
+      -- the days it covers rather than nothing.
+      n_days := floor(term_days * p.amount / v_price);
+      if n_days < 1 then return; end if;
+    end if;
+
+    -- An upgrade on time that was paid for starts today; the credit is what
+    -- the leftover days were worth. Everything else, a renewal, a move down,
+    -- or an upgrade during the free first month, adds on to what is left.
+    -- Paying clears a cancellation, which is what resuming one means.
+    starts_now := public.plan_rank(p.detail->>'plan') > public.plan_rank(d.plan)
+                  and d.plan_reference is not null;
+
     update public.dealerships
        set plan           = coalesce(p.detail->>'plan', plan),
            plan_status    = 'active',
-           plan_renews_at = greatest(now(), coalesce(plan_renews_at, now()))
-                          + case when coalesce(p.detail->>'term', 'month') = 'year'
-                                 then interval '365 days' else interval '31 days' end,
+           plan_renews_at = case when starts_now then now()
+                                 else greatest(now(), coalesce(plan_renews_at, now())) end
+                          + interval '1 day' * n_days,
            plan_reference = p.reference
      where id = p.dealership_id;
   end if;
@@ -1716,6 +1848,9 @@ revoke all on function public.set_payments_provider(text)      from public;
 revoke all on function public.set_payment_options(text[])       from public;
 revoke all on function public.set_plan_pricing(jsonb, text, int) from public;
 revoke all on function public.cancel_plan()                    from public;
+-- The inner one takes any dealership's id, so it stays uncallable from outside.
+revoke all on function public.upgrade_credit_for(uuid, text)    from public;
+revoke all on function public.upgrade_credit(text)              from public;
 revoke all on function public.resume_plan()                    from public;
 revoke all on function public.set_brand_name(text)             from public;
 revoke all on function public.set_legal(text, text)             from public;
@@ -1748,6 +1883,7 @@ grant execute on function public.set_payments_provider(text)  to authenticated;
 grant execute on function public.set_payment_options(text[])   to authenticated;
 grant execute on function public.set_plan_pricing(jsonb, text, int) to authenticated;
 grant execute on function public.cancel_plan()                 to authenticated;
+grant execute on function public.upgrade_credit(text)          to authenticated;
 grant execute on function public.resume_plan()                 to authenticated;
 grant execute on function public.set_brand_name(text)          to authenticated;
 grant execute on function public.set_legal(text, text)         to authenticated;

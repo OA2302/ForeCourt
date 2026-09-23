@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { brand } from '../lib/brand';
 import {
   updateDealership, startPayment, listPayments, paymentsMode, notify, cancelPlan, resumePlan, PLANS,
+  upgradeCredit,
 } from '../backend';
 import { ICheck, ICard, IShield } from '../components/Icons';
 import { toast, Spinner, Empty, Confirm } from '../components/Ui';
@@ -10,6 +11,7 @@ import { money } from '../lib/money';
 import { date } from '../lib/format';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
 import { planPrice, planMoney, planCurrency, yearlyMonths, yearlySaving } from '../lib/planPricing';
+import { isUpgrade, daysLeft, usableCredit, UPGRADE_MIN_DAYS } from '../lib/upgrade';
 
 
 const RANK = { free: 0, starter: 1, growth: 2, scale: 3 };
@@ -31,8 +33,51 @@ export default function Billing({ dealership, vehicles, reload }) {
   const [term, setTerm] = useState('month');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  // What the time left on this plan is worth against a bigger one. The same
+  // for every plan above this one, so it is asked once, of the biggest.
+  const [credit, setCredit] = useState(0);
 
   const current = PLANS[dealership.plan] || PLANS.free;
+  const cur = { currency: planCurrency() };
+  const left = daysLeft(dealership);
+  const paidFor = Boolean(dealership.planReference) && left > 0;
+  const freeMonth = !dealership.planReference && left > 0 && planPrice(dealership.plan) > 0;
+
+  useEffect(() => {
+    if (dealership.plan === 'scale') { setCredit(0); return undefined; }
+    let live = true;
+    upgradeCredit('scale').then((c) => { if (live) setCredit(c); }).catch(() => {});
+    return () => { live = false; };
+  }, [dealership.plan, dealership.planRenewsAt, dealership.planReference]);
+
+  /** What moving to `id` costs today, with the time left here taken off an upgrade. */
+  const priceFor = (id) => {
+    const full = planPrice(id, term);
+    return isUpgrade(dealership.plan, id) ? full - usableCredit(credit, full) : full;
+  };
+
+  /**
+   * Said before paying, not after: what the money buys, and what becomes of
+   * the time left on the plan they are on now.
+   */
+  const whatHappens = (plan) => {
+    const unit = term === 'year' ? 'year' : 'month';
+    const base = `${money(priceFor(plan.id), cur)} for a ${unit} of ${plan.name}`;
+    const days = `${left} day${left === 1 ? '' : 's'}`;
+    if (plan.id === dealership.plan) {
+      return left > 0 ? `${base}, added on after ${date(dealership.planRenewsAt)}.` : `${base}, starting today.`;
+    }
+    if (!isUpgrade(dealership.plan, plan.id)) {
+      return left > 0 ? `${base}. You move to ${plan.name} straight away, and your ${days} left carry over.` : `${base}, starting today.`;
+    }
+    if (freeMonth) {
+      return `${base}. You are on ${plan.name} from now, and the ${unit} you pay for starts when your free days end on ${date(dealership.planRenewsAt)}.`;
+    }
+    const off = usableCredit(credit, planPrice(plan.id, term));
+    if (off > 0) return `${base}, starting today. ${money(off, cur)} comes off for the time left on ${current.name}.`;
+    if (paidFor) return `${base}, starting today. The ${days} left on ${current.name} end now.`;
+    return `${base}, starting today.`;
+  };
 
   const loadHistory = useCallback(async () => {
     try { setHistory(await listPayments(dealership.id)); } catch { /* history is a nicety */ }
@@ -47,7 +92,11 @@ export default function Billing({ dealership, vehicles, reload }) {
   // include, or fewer listings than you're using — asks first. Moving to a
   // bigger plan never loses anything, so it never needs to.
   const choose = (plan) => {
-    if (plan.id === dealership.plan) return;
+    // The plan they are on can be paid for again, which is how renewing
+    // works; only Free has nothing to pay.
+    if (plan.id === dealership.plan && planPrice(plan.id) === 0) return;
+    // Renewing takes nothing away, so it has nothing to warn about.
+    if (plan.id === dealership.plan) { applyChoice(plan); return; }
     const consequences = downgradeConsequences(dealership, vehicles, plan);
     if (consequences.length > 0) { setConfirmPlan({ plan, consequences }); return; }
     applyChoice(plan);
@@ -65,7 +114,7 @@ export default function Billing({ dealership, vehicles, reload }) {
         const opened = await startPayment({
           kind: 'plan',
           dealershipId: dealership.id,
-          amount: planPrice(plan.id, term),
+          amount: priceFor(plan.id),
           currency: planCurrency(),   // the platform bills its own plans in one currency
           email: dealership.email,
           detail: { plan: plan.id, term, dealership: dealership.name },
@@ -117,7 +166,7 @@ export default function Billing({ dealership, vehicles, reload }) {
         payment={payment}
         provider={provider}
         title={`${pendingPlan.name} plan`}
-        summary={`${money(pendingPlan.price)} a month for ${dealership.name}.`}
+        summary={whatHappens(pendingPlan)}
         onPaid={async () => {
           // The payment settling is what moves plan/plan_status server-side;
           // this follow-up only turns off whatever the new plan doesn't include.
@@ -206,6 +255,17 @@ export default function Billing({ dealership, vehicles, reload }) {
             </span>
           </div>
 
+          {/* What upgrading does to the time left, before anyone picks. */}
+          {dealership.plan !== 'scale' && (credit > 0 || paidFor || freeMonth) && (
+            <p className="hint" style={{ margin: '0 0 14px' }}>
+              {credit > 0
+                ? <>Upgrading now takes <strong>{money(credit, cur)}</strong> off, for the time left on {current.name}. The new plan starts the day you pay.</>
+                : freeMonth
+                  ? <>You are on your free first month. Upgrading keeps the free days you have left.</>
+                  : <>With {left} day{left === 1 ? '' : 's'} left, an upgrade starts today and the rest of {current.name} ends. Upgrade with {UPGRADE_MIN_DAYS} or more days left and half the month comes off.</>}
+            </p>
+          )}
+
           <div className="plans">
             {Object.values(PLANS).map((p) => {
               const on = p.id === dealership.plan;
@@ -228,15 +288,16 @@ export default function Billing({ dealership, vehicles, reload }) {
                   <button
                     className={`btn btn-block ${on ? 'btn-ghost' : 'btn-primary'}`}
                     style={{ marginTop: 'auto' }}
-                    disabled={on || busy === p.id || tooSmall}
+                    disabled={(on && planPrice(p.id) === 0) || busy === p.id || (!on && tooSmall)}
                     onClick={() => choose(p)}
-                    title={tooSmall ? `You have ${used} listings, more than this plan allows` : undefined}
+                    title={!on && tooSmall ? `You have ${used} listings, more than this plan allows` : undefined}
                   >
                     {busy === p.id ? <Spinner size={14} />
-                      : on ? 'Current plan'
+                      : on && planPrice(p.id) === 0 ? 'Current plan'
+                      : on ? `Renew · ${money(priceFor(p.id), cur)}`
                       : tooSmall ? 'Too small for your inventory'
                       : planPrice(p.id) === 0 ? 'Move to Free'
-                      : `${rank(p.id) < rank(dealership.plan) ? 'Move to' : 'Upgrade ·'} ${planMoney(p.id, term)}`}
+                      : `${rank(p.id) < rank(dealership.plan) ? 'Move to' : 'Upgrade ·'} ${money(priceFor(p.id), cur)}`}
                   </button>
                 </div>
               );
