@@ -308,7 +308,7 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
     sells && rents ? 'Looking to buy, or hiring for something special?'
       : rents ? 'What are you looking to hire, and when for?'
         : 'What kind of car are you after?'
-  } Ask me anything${signedIn ? ' — including where your order is' : ''}.`;
+  } Ask me anything${signedIn ? ', including where your order is' : ''}.`;
 
   const starters = [
     dealership.modes?.rent && 'What can I hire this weekend?',
@@ -330,7 +330,7 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
       <div className="asst-top">
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="asst-name">{dealership.name}</div>
-          <div className="asst-sub">{LIVE ? 'Assistant · usually answers in seconds' : 'Demo assistant — scripted answers'}</div>
+          <div className="asst-sub">{LIVE ? 'Assistant · usually answers in seconds' : 'Demo assistant, scripted answers'}</div>
         </div>
         {msgs.length > 0 && (
           <button type="button" className="asst-new" onClick={resetConversation} aria-label="Start a new conversation">
@@ -416,7 +416,7 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
           <ISend width={17} height={17} />
         </button>
       </form>
-      <div className="asst-foot">AI assistant — it can be wrong. The listing is the final word on price and dates.</div>
+      <div className="asst-foot">AI assistant, so it can be wrong. The listing is the final word on price and dates.</div>
     </div>
   );
 }

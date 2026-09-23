@@ -14,7 +14,7 @@ import Mark from '../components/Mark';
 /** A short, plain lock note under a toggle the current plan doesn't include. */
 const PlanLock = ({ need }) => (
   <p className="hint" style={{ color: 'var(--accent)', marginTop: 4 }}>
-    Available on {need} and above — <Link to="/dashboard/billing" className="link-quiet" style={{ fontSize: 'inherit' }}>see plans</Link>.
+    Available on {need} and above. <Link to="/dashboard/billing" className="link-quiet" style={{ fontSize: 'inherit' }}>see plans</Link>.
   </p>
 );
 
@@ -74,7 +74,7 @@ export default function StoreSettings({ dealership, reload }) {
     try {
       const url = await uploadLogo(dealership.id, await prepareLogo(file));
       set('logo', url);
-      toast('Logo ready — save to put it live', 'success');
+      toast('Logo ready. Save to put it live', 'success');
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -86,7 +86,7 @@ export default function StoreSettings({ dealership, reload }) {
     const err = {};
     if (!form.name.trim()) err.name = 'Your storefront needs a name';
     if (!form.slug.trim()) err.slug = 'Pick a web address';
-    if (!form.modes.sale && !form.modes.rent) err.modes = 'Choose at least one — selling, renting, or both';
+    if (!form.modes.sale && !form.modes.rent) err.modes = 'Choose at least one: selling, renting, or both';
     if (Object.keys(err).length === 0) {
       const free = await slugAvailable(form.slug, dealership.id);
       if (!free) err.slug = 'That address is taken, try another';
@@ -164,7 +164,7 @@ export default function StoreSettings({ dealership, reload }) {
               <label className="label">Contact email</label>
               <input className="input" type="email" value={form.email || ''}
                 onChange={(e) => set('email', e.target.value)} disabled={saving} />
-              <span className="hint">In your footer with an email icon — and where new-order alerts go.</span>
+              <span className="hint">In your footer with an email icon, and where new-order alerts go.</span>
             </div>
 
             <div className="field">
@@ -181,7 +181,7 @@ export default function StoreSettings({ dealership, reload }) {
         <div className="sec-hd">
           <div>
             <div className="sec-h">Business model</div>
-            <div className="sec-s">Turn on whichever you do. Both is fine — customers get a Buy/Rent switch.</div>
+            <div className="sec-s">Turn on whichever you do. Both is fine, and customers get a Buy/Rent switch.</div>
           </div>
         </div>
         <div className="sec-bd">
@@ -311,7 +311,7 @@ export default function StoreSettings({ dealership, reload }) {
               <input className="input" value={form.heroEyebrow || ''} disabled={saving}
                 onChange={(e) => set('heroEyebrow', e.target.value)}
                 placeholder={defaultEyebrow} />
-              <span className="hint">The small line above your name — currently “{form.heroEyebrow || defaultEyebrow}”.</span>
+              <span className="hint">The small line above your name. Currently “{form.heroEyebrow || defaultEyebrow}”.</span>
             </div>
 
             <div className="field">
@@ -464,7 +464,7 @@ export default function StoreSettings({ dealership, reload }) {
                   <input type="checkbox" checked={form.reserveRefundable !== false} disabled={saving}
                     onChange={(e) => set('reserveRefundable', e.target.checked)} />
                   <span><strong>Deposits are refundable</strong><br />
-                    <span className="hint">Say so plainly — it is the difference between an enquiry and a sale.</span></span>
+                    <span className="hint">Say so plainly. It is the difference between an enquiry and a sale.</span></span>
                 </label>
               </div>
 
@@ -522,7 +522,7 @@ export default function StoreSettings({ dealership, reload }) {
                 <input className="input" type="number" value={form.rentalMaxDays ?? ''} disabled={saving}
                   placeholder="No limit"
                   onChange={(e) => set('rentalMaxDays', e.target.value === '' ? null : Number(e.target.value))} />
-                <span className="hint">The default for every vehicle — a car can still set its own.</span>
+                <span className="hint">The default for every vehicle, though a car can still set its own.</span>
               </div>
               <div className="field">
                 <label className="label">Minimum driver age</label>
@@ -640,7 +640,7 @@ export default function StoreSettings({ dealership, reload }) {
               <label className="label">Your message on the confirmation screen</label>
               <textarea className="input" value={form.successMessage || ''} disabled={saving}
                 onChange={(e) => set('successMessage', e.target.value)}
-                placeholder="Thanks — we'll call you within the hour to arrange collection. Ask for Dami." />
+                placeholder="Thanks. We'll call you within the hour to arrange collection. Ask for Dami." />
               <span className="hint">
                 Shown to the customer right after they order, book or pay, under a line that already says what
                 they just did. Leave it blank and they only get that line.

@@ -11,7 +11,7 @@ const MAX_BODY = 600;
 
 const EXAMPLES = [
   ['Part exchange', 'We take part exchange on anything, including bikes and vans. Bring the V5 and we’ll value it the same day.'],
-  ['Where to park', 'There’s free customer parking behind the showroom — come in off Mill Lane, not the main road.'],
+  ['Where to park', 'There’s free customer parking behind the showroom. Come in off Mill Lane, not the main road.'],
   ['Warranty', 'Every car leaves with 12 months’ MOT and 6 months’ parts-and-labour warranty. We can extend it to 2 years for £349.'],
 ];
 
@@ -173,7 +173,7 @@ export default function AssistantNotes({ dealership }) {
           <p className="hint" style={{ display: 'flex', gap: 7, alignItems: 'flex-start' }}>
             <IChat />
             <span>
-              Write facts, not instructions — the assistant follows its own rules about prices, availability and
+              Write facts, not instructions. The assistant follows its own rules about prices, availability and
               checkout, and a note can’t change those. It will never quote a price you haven’t listed.
             </span>
           </p>
@@ -249,7 +249,7 @@ function NoteForm({ note, dealershipId, onDone }) {
         <label className="label" htmlFor="kn-topic">What it’s about</label>
         <input id="kn-topic" className="input" value={topic} maxLength={MAX_TOPIC} disabled={busy}
           placeholder="Part exchange" onChange={(e) => setTopic(e.target.value)} />
-        <span className="hint">Just for you — a few words so you can find it again.</span>
+        <span className="hint">Just for you: a few words so you can find it again.</span>
       </div>
 
       <div className="field">

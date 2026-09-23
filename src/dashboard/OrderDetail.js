@@ -40,7 +40,7 @@ export default function OrderDetail({ row, kind, dealership, onBack, onNote, chi
     : null;
 
   const intentLabel = {
-    enquiry: 'Enquiry — no payment taken',
+    enquiry: 'Enquiry, no payment taken',
     deposit: 'Reservation deposit',
     full: 'Paying in full',
     test_drive: 'Test drive request',
@@ -103,7 +103,7 @@ export default function OrderDetail({ row, kind, dealership, onBack, onNote, chi
               <Row k="At APR" v={`${fin.apr}%`} />
               <Row k="Total payable" v={<span className="mono">{money(fin.totalPayable)}</span>} />
               <p className="od-note">
-                Their figures from the calculator when they applied — a decision in principle, not an approval.
+                Their figures from the calculator when they applied. A decision in principle, not an approval.
                 Nothing has been sent to a lender.
               </p>
             </div>

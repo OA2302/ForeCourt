@@ -62,7 +62,7 @@ export default function PlanPricing({ onSaved }) {
       // Prices are read at render time from a module, so everything already
       // on screen — the monthly-recurring tile especially — needs telling.
       onSaved?.();
-      toast('Saved — this is what everyone is quoted now', 'success');
+      toast('Saved. This is what everyone is quoted now', 'success');
     } catch (err) { toast(err.message, 'error'); }
     setBusy(false);
   };
@@ -71,7 +71,7 @@ export default function PlanPricing({ onSaved }) {
     <>
       <div className="label" style={{ marginTop: 22, marginBottom: 8 }}>What the plans cost</div>
       <p className="hint" style={{ marginTop: -4, marginBottom: 12 }}>
-        Shown on the landing page and charged at checkout. The amount here is the amount taken — a plan at 20
+        Shown on the landing page and charged at checkout. The amount here is the amount taken: a plan at 20
         takes 20, which is how you test with something small.
       </p>
 
@@ -96,7 +96,7 @@ export default function PlanPricing({ onSaved }) {
           </select>
           <span className="hint">
             {changingCurrency
-              ? <span style={{ color: 'var(--amber)' }}>The figures above are not converted — check them.</span>
+              ? <span style={{ color: 'var(--amber)' }}>The figures above are not converted, so check them.</span>
               : 'What dealerships pay you in. Nothing to do with what they charge their own customers.'}
           </span>
         </div>
@@ -107,7 +107,7 @@ export default function PlanPricing({ onSaved }) {
             value={months} onChange={(e) => setMonths(e.target.value.replace(/[^\d]/g, ''))} />
           <span className="hint">
             months instead of 12{Number(months) < 12 && Number(months) >= 1
-              ? ` — ${12 - Number(months)} month${12 - Number(months) === 1 ? '' : 's'} free on a yearly plan`
+              ? `, ${12 - Number(months)} month${12 - Number(months) === 1 ? '' : 's'} free on a yearly plan`
               : ''}.
           </span>
         </div>
@@ -134,7 +134,7 @@ export default function PlanPricing({ onSaved }) {
             <>
               Nothing is converted. The prices will read{' '}
               <strong>{PLAN_IDS.map((id) => money(Number(prices[id]) || 0, { currency })).join(', ')}</strong>
-              {' '}— if those were meant to be {was.currency} figures, they are now worth something very different.
+              . If those were meant to be {was.currency} figures, they are now worth something very different.
               <br /><br />
               Dealerships part-way through a subscription keep the days they have already paid for. Their next
               payment is in the new currency at the new price.

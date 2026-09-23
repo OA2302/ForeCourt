@@ -560,7 +560,7 @@ export async function myOrders() {
 export async function cancelMine({ kind, subjectId }) {
   const { data, error } = await supabase.rpc('cancel_mine', { p_kind: kind, p_subject: subjectId });
   if (error) fail('cancelMine')(error);
-  if (!data) throw new Error('This one can no longer be cancelled here — message the dealership.');
+  if (!data) throw new Error('This one can no longer be cancelled here. Message the dealership.');
   return { cancelled: true };
 }
 
@@ -1032,7 +1032,7 @@ export async function signUp({ email, password, fullName, dealership }) {
 
   // Supabase hides "already registered" behind a user with no identities.
   if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-    throw new Error('That email already has an account — sign in instead.');
+    throw new Error('That email already has an account. Sign in instead.');
   }
   if (!data.session) return { confirmationRequired: true, session: null };
 

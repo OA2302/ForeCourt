@@ -104,7 +104,7 @@ export default function PlatformKeys({ provider: collectingThrough }) {
       <p className="hint" style={{ display: 'flex', gap: 7, alignItems: 'flex-start', marginTop: 12 }}>
         <IShield />
         <span>
-          A key is checked with the provider before it is kept, then locked away where no browser can read it —
+          A key is checked with the provider before it is kept, then locked away where no browser can read it,
           never shown again, not even here. Only its last four characters stay in view.
           {!LIVE && ' Demo mode has no provider to check against, so nothing real is stored.'}
         </span>
@@ -118,7 +118,7 @@ export default function PlatformKeys({ provider: collectingThrough }) {
               {collectingThrough === confirmClear
                 ? <><strong>This is the account currently collecting.</strong> Every checkout will fail the moment it is gone, unless the payments function still has a {PROVIDER_NAMES[confirmClear]} key set on it as a fallback. </>
                 : <>Nothing is collecting through {PROVIDER_NAMES[confirmClear]} right now, so this is safe. </>}
-              Dealerships using their own {PROVIDER_NAMES[confirmClear]} keys are unaffected — those are theirs, not this one.
+              Dealerships using their own {PROVIDER_NAMES[confirmClear]} keys are unaffected. Those are theirs, not this one.
             </>
           }
           confirmLabel="Remove it"

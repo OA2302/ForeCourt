@@ -50,7 +50,7 @@ export default function Identity() {
       const next = await setBrandName(draft.trim());
       applyBrand(next);
       setName(next);
-      toast(`This is ${next} now — reloading so every page catches up`, 'success');
+      toast(`This is ${next} now. Reloading so every page catches up`, 'success');
       setTimeout(() => window.location.reload(), 900);
     } catch (err) { toast(err.message, 'error'); setBusy(null); }
   };
@@ -60,7 +60,7 @@ export default function Identity() {
     try {
       await setLegal({ privacy, terms });
       setSaved({ terms, privacy });
-      toast('Saved — both pages are live', 'success');
+      toast('Saved, both pages are live', 'success');
     } catch (err) { toast(err.message, 'error'); }
     setBusy(null);
   };
@@ -76,7 +76,7 @@ export default function Identity() {
           <div>
             <div className="sec-h">What this platform is called</div>
             <div className="sec-s">
-              Used everywhere the product names itself — the landing page, both legal pages, every
+              Used everywhere the product names itself: the landing page, both legal pages, every
               dashboard, the footer of every storefront, and the title in the browser tab.
             </div>
           </div>
@@ -98,7 +98,7 @@ export default function Identity() {
             <IShield />
             <span>
               Nothing else changes: not the web address, not a dealership's own branding, not a single
-              storefront. Dealerships keep their own names — this is only what sits underneath them.
+              storefront. Dealerships keep their own names. This is only what sits underneath them.
               {!LIVE && ' In demo mode the new name is kept in this browser only.'}
             </span>
           </p>
@@ -110,8 +110,8 @@ export default function Identity() {
           <div>
             <div className="sec-h">Terms and privacy</div>
             <div className="sec-s">
-              What everyone agrees to. The wording that ships is Nigeria-first — the NDPA as the
-              backbone, GDPR-aware for dealerships trading in the UK and EU — and it is yours to change.
+              What everyone agrees to. The wording that ships is Nigeria-first, with the NDPA as the
+              backbone and an eye on GDPR for dealerships trading in the UK and EU, and it is yours to change.
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -159,7 +159,7 @@ export default function Identity() {
           title={`Rename ${name} to “${draft.trim()}”?`}
           message={
             <>
-              Every page that names the platform will say <strong>{draft.trim()}</strong> instead —
+              Every page that names the platform will say <strong>{draft.trim()}</strong> instead,
               including both legal pages, which people have already agreed to. Type the new name to confirm.
               <input className="input" style={{ marginTop: 12 }} autoFocus value={confirmName}
                 placeholder={draft.trim()} onChange={(e) => setConfirmName(e.target.value)} />

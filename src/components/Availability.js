@@ -43,7 +43,7 @@ export function availability(vehicle, mode = 'sale', held = 0, mine = false) {
    */
   if (mode === 'rent') {
     if (mine) return { key: 'mine', tone: 'accent', label: 'You have this booked' };
-    if (left <= 0) return { key: 'busy', tone: 'grey', label: 'Out today — book ahead' };
+    if (left <= 0) return { key: 'busy', tone: 'grey', label: 'Out today, book ahead' };
     if (vehicle?.highDemand) return { key: 'hot', tone: 'amber', label: 'Books up fast', live: true };
     return { key: 'ok', tone: 'green', label: 'Available' };
   }

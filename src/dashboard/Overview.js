@@ -66,7 +66,7 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
               <div className="sec-h">{overflow} listing{overflow !== 1 ? 's' : ''} hidden from your storefront</div>
               <div className="sec-s">
                 {plan.name} allows {plan.listings}; you have {vehicles.length}. The newest, non-featured ones stopped
-                showing to customers — remove some in Inventory, or upgrade to bring them all back.
+                showing to customers. Remove some in Inventory, or upgrade to bring them all back.
               </div>
             </div>
             <button className="btn btn-primary btn-sm" onClick={() => onGo('billing')}>See plans</button>

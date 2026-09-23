@@ -334,7 +334,7 @@ export async function signUp({ email, password, fullName }) {
 
   const d = db();
   if (Object.values(d.profiles).some((p) => p.email === addr)) {
-    throw new Error('That email already has an account — sign in instead.');
+    throw new Error('That email already has an account. Sign in instead.');
   }
 
   const profile = { userId: uid('cust'), email: addr, fullName: (fullName || '').trim(), phone: '', password };
@@ -360,7 +360,7 @@ export async function signIn(email, password) {
 }
 
 export async function resetPassword() {
-  throw new Error('Demo mode sends no email — sign in with the password you used to sign up, or use Reset in the top bar to start fresh.');
+  throw new Error('Demo mode sends no email. Sign in with the password you used to sign up, or use Reset in the top bar to start fresh.');
 }
 
 export async function signOut() {
@@ -512,7 +512,7 @@ export async function cancelMine({ kind, subjectId }) {
   const row = list[i];
   const startedAlready = kind === 'booking' && row.from && row.from <= isoDay(new Date());
   if (!['pending', 'confirmed'].includes(row.status) || startedAlready) {
-    throw new Error('This one can no longer be cancelled here — message the dealership.');
+    throw new Error('This one can no longer be cancelled here. Message the dealership.');
   }
   row.status = 'cancelled';
   save();
@@ -634,7 +634,7 @@ export async function cancelPlan() {
   if (d.planStatus === 'cancelled') throw new Error('This subscription is already cancelled');
   const last = Date.parse(d.planCancelledAt || '');
   if (last && last > Date.now() - 30 * 86_400_000) {
-    throw new Error('Cancelling is once a month — the next time is '
+    throw new Error('Cancelling is once a month. The next time is '
       + new Date(last + 30 * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
   }
   d.planStatus = 'cancelled';
@@ -650,7 +650,7 @@ export async function resumePlan() {
   if (!d) throw new Error('You do not run a dealership');
   if (d.planStatus !== 'cancelled') return clone(d);
   if (d.planRenewsAt && Date.parse(d.planRenewsAt) < Date.now()) {
-    throw new Error('That subscription has run out — renewing it is a payment, not a switch');
+    throw new Error('That subscription has run out, so renewing it is a payment, not a switch');
   }
   d.planStatus = 'active';
   save();
@@ -681,7 +681,7 @@ export async function setPaymentOptions(options) {
 }
 
 export async function setPaymentsProvider() {
-  throw new Error('Demo mode has no provider to connect — configure Supabase first.');
+  throw new Error('Demo mode has no provider to connect. Configure Supabase first.');
 }
 
 export async function setCommission(pct) {
@@ -819,7 +819,7 @@ export async function askAssistant({ slug, message }) {
   let shown = [];
   const wantsHire = /\b(hire|rent|book)\b/.test(text);
   if (FEEDBACK_WORDS.test(text)) {
-    reply = `Thanks for telling us — I've drafted that for you to send to ${d.name}.`;
+    reply = `Thanks for telling us. I've drafted that for you to send to ${d.name}.`;
     const category = /complain|terrible|awful|rude|disappointed/i.test(text) ? 'complaint'
       : /suggest/i.test(text) ? 'suggestion' : 'praise';
     feedbackDraft = { category, text: String(message).slice(0, 300) };
@@ -827,17 +827,17 @@ export async function askAssistant({ slug, message }) {
     // Next Thursday at two, carried into the checkout's date-and-time field.
     const day = addDays(today(), ((4 - new Date().getDay() + 7) % 7) || 7);
     offer = { vehicleId: named.id, action: 'test_drive', from: null, to: null, driveAt: `${day}T14:00`, note: 'Asked the assistant for a test drive on Thursday afternoon.' };
-    reply = `Happy to — I've pencilled in Thursday at 2pm for the ${named.year} ${named.name}. Tap Book the test drive below, and change the time there if you need to.`;
+    reply = `Happy to. I've pencilled in Thursday at 2pm for the ${named.year} ${named.name}. Tap Book the test drive below, and change the time there if you need to.`;
   } else if (named && wantsHire && named.forRent) {
     // The live assistant reads the calendar; the script just offers next
     // Friday to Monday, so the checkout card can be tried end to end.
     const from = addDays(today(), ((5 - new Date().getDay() + 7) % 7) || 7);
     const to = addDays(from, 3);
     offer = { vehicleId: named.id, action: 'rent', from, to };
-    reply = `The ${named.year} ${named.name} is ${named.dailyRate.toLocaleString()} ${d.currency || 'USD'} a day. I've set it up for Friday to Monday — tap Continue to checkout below, and change the dates there if you need to.`;
+    reply = `The ${named.year} ${named.name} is ${named.dailyRate.toLocaleString()} ${d.currency || 'USD'} a day. I've set it up for Friday to Monday. Tap Continue to checkout below, and change the dates there if you need to.`;
   } else if (named && /\b(reserve|deposit|buy)\b/.test(text) && named.forSale && (d.acceptDeposit || d.acceptFull)) {
     offer = { vehicleId: named.id, action: d.acceptDeposit ? 'reserve' : 'full', from: null, to: null };
-    reply = `Good choice — tap Continue to checkout below to ${d.acceptDeposit ? 'hold' : 'buy'} the ${named.year} ${named.name}.`;
+    reply = `Good choice. Tap Continue to checkout below to ${d.acceptDeposit ? 'hold' : 'buy'} the ${named.year} ${named.name}.`;
   } else if (named) {
     const bits = [];
     if (named.price) bits.push(`${named.year} ${named.name} is ${named.price.toLocaleString()} ${d.currency || 'USD'} to buy`);
@@ -847,17 +847,17 @@ export async function askAssistant({ slug, message }) {
   } else if (/what can i|what do you have|show me|for sale|for hire|options/.test(text)) {
     const pool = cars.filter((v) => v.status === 'listed' && (wantsHire || /hire/.test(text) ? v.forRent : v.forSale));
     shown = pool.slice(0, 4).map((v) => v.id);
-    reply = shown.length ? `Here are a few worth a look — tap any of them for photos and the full listing.` : `Nothing listed that way right now — ${reach}.`;
+    reply = shown.length ? `Here are a few worth a look. Tap any of them for photos and the full listing.` : `Nothing listed that way right now, but ${reach}.`;
   } else if (/hour|open|close/.test(text)) {
-    reply = d.hours ? `${d.name} is open ${d.hours}.` : `I don't have opening hours for ${d.name} — ${reach}.`;
+    reply = d.hours ? `${d.name} is open ${d.hours}.` : `I don't have opening hours for ${d.name}, but ${reach}.`;
   } else if (/where|address|locat|find you/.test(text)) {
     reply = d.address ? `You'll find ${d.name} at ${d.address}.` : `${d.name} is in ${d.city}.`;
   } else if (/financ|monthly|apr/.test(text)) {
     reply = d.financeEnabled
       ? `Finance is available from ${d.financeApr}% APR. Every listing has a calculator you can play with.`
-      : `${d.name} doesn't advertise finance online — ${reach} to ask.`;
+      : `${d.name} doesn't advertise finance online, but ${reach} to ask.`;
   } else {
-    reply = `In demo mode I only know the basics. The live assistant would answer this from ${d.name}'s listings — ${reach}.`;
+    reply = `In demo mode I only know the basics. The live assistant would answer this from ${d.name}'s listings, so ${reach}.`;
   }
   return { reply, sig: 'demo', feedbackDraft, offer, cars: shown, carsFor: shown.length ? (wantsHire || /hire/.test(text) ? 'rent' : 'sale') : null };
 }
@@ -1008,7 +1008,7 @@ export async function refundPayment({ kind, subjectId }) {
 export async function notify() { /* no-op */ }
 
 export async function checkoutUrl() {
-  throw new Error('Demo mode has no hosted checkout — payments are simulated in the app.');
+  throw new Error('Demo mode has no hosted checkout. Payments are simulated in the app.');
 }
 
 export async function verifyPayment(reference) {
@@ -1043,7 +1043,7 @@ export async function updatePassword(password) {
   const me = getSession();
   const profile = me?.userId && db().profiles[me.userId];
   if (!profile) {
-    throw new Error('This account has no password to change — demo staff accounts sign in by picking a dashboard.');
+    throw new Error('This account has no password to change. Demo staff accounts sign in by picking a dashboard.');
   }
   profile.password = password;
   save();
@@ -1108,7 +1108,7 @@ export async function grantPlatformAdmin(email) {
 export async function revokePlatformAdmin(email) {
   await delay(160);
   const addr = String(email || '').trim().toLowerCase();
-  if (addr === 'staff@forecourt.demo') throw new Error('That is the demo staff account — it stays.');
+  if (addr === 'staff@forecourt.demo') throw new Error('That is the demo staff account, and it stays.');
   saveAdmins(admins().filter((a) => a.email !== addr));
   logAction('admin.revoked', addr);
   return 'revoked';

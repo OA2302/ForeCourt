@@ -28,19 +28,19 @@ export default function PlanNotice({ dealership, onRenew }) {
     due: <>Your <strong>{plan.name}</strong> plan renews in {plural(days, 'day')}, on {date(renewsAt)}{cost}.</>,
     grace: (
       <>
-        Your <strong>{plan.name}</strong> plan ran out on {date(renewsAt)}. Renew today — tomorrow your
+        Your <strong>{plan.name}</strong> plan ran out on {date(renewsAt)}. Renew today. Tomorrow your
         storefront stops showing to customers.
       </>
     ),
     cancelled: (
       <>
-        <strong>You cancelled this subscription.</strong> Your storefront is hidden from customers — everything
+        <strong>You cancelled this subscription.</strong> Your storefront is hidden from customers. Everything
         behind it is untouched, and switching back on takes a moment.
       </>
     ),
     lapsed: (
       <>
-        <strong>Your storefront is offline.</strong> Renew your {plan.name} plan to put it back — your cars,
+        <strong>Your storefront is offline.</strong> Renew your {plan.name} plan to put it back. Your cars,
         orders and settings are all still here, exactly as you left them.
       </>
     ),

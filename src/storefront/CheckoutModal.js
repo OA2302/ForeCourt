@@ -148,8 +148,8 @@ export default function CheckoutModal({
       else if (!to) e.dates = 'Pick the day you bring it back';
       else if (new Date(to) <= new Date(from)) e.dates = 'Return date must be after pick-up';
       else if (days < quote.terms.minDays) e.dates = `${dealership.name} hires this one for ${quote.terms.minDays} days or more`;
-      else if (quote.terms.maxDays && days > quote.terms.maxDays) e.dates = `${dealership.name} hires this one for up to ${quote.terms.maxDays} days at a time — for longer, ask them directly`;
-      else if (!datesFree) e.dates = 'Those dates are taken — try another pick-up or return day';
+      else if (quote.terms.maxDays && days > quote.terms.maxDays) e.dates = `${dealership.name} hires this one for up to ${quote.terms.maxDays} days at a time. For longer, ask them directly`;
+      else if (!datesFree) e.dates = 'Those dates are taken. Try another pick-up or return day';
       if (agreementText && !agreed) e.agree = 'You need to agree to the hire terms to continue';
     }
     setErrors(e);
@@ -340,7 +340,7 @@ export default function CheckoutModal({
             )}
             {px && <li><ICheck />They will value your part exchange and come back with a figure.</li>}
             {!paid && intent !== 'enquiry' && (
-              <li><ICheck />Nothing charged yet — you can pay from your account once they confirm.</li>
+              <li><ICheck />Nothing charged yet. You can pay from your account once they confirm.</li>
             )}
           </ul>
 
@@ -360,10 +360,10 @@ export default function CheckoutModal({
       hint={plainEnquiry
         ? `What would you like ${dealership.name} to tell you about this one?`
         : rent
-          ? 'A child seat, an early pick-up, anything else — optional.'
+          ? 'Optional: a child seat, an early pick-up, anything else.'
           : testDrive
-            ? 'Which model or trim you want to try, or a better time to reach you — optional.'
-            : 'A preferred collection date, or a question before you commit — optional.'}
+            ? 'Optional: which model or trim you want to try, or a better time to reach you.'
+            : 'Optional: a preferred collection date, or a question before you commit.'}
     >
       <textarea className={`input${errors.note ? ' bad' : ''}`} value={note}
         onChange={(e) => setNote(e.target.value)} disabled={saving}
@@ -402,7 +402,7 @@ export default function CheckoutModal({
   const subtitle = rent
     ? `${dealership.name} confirms your dates before anything is charged.`
     : testDrive ? `${dealership.name} will confirm the time by email.`
-    : action === 'finance' ? 'No credit check yet — this is a decision in principle.'
+    : action === 'finance' ? 'No credit check yet. This is a decision in principle.'
     : intent === 'deposit' ? hold.charAt(0).toUpperCase() + hold.slice(1) + '. The balance is arranged with the dealership.'
     : intent === 'full' ? `Paying ${dealership.name} in full.`
     : `${dealership.name} will get back to you about this one.`;
@@ -430,7 +430,7 @@ export default function CheckoutModal({
         <Field
           label="Email"
           error={errors.email}
-          hint={signedIn ? 'Signed in — this order will be saved to your account.' : undefined}
+          hint={signedIn ? 'Signed in, so this order will be saved to your account.' : undefined}
         >
           <input className={`input${errors.email ? ' bad' : ''}`} type="email" value={email}
             onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
@@ -475,7 +475,7 @@ export default function CheckoutModal({
               </div>
             )}
             {!datesFree && from && to && (
-              <span className="err">Taken for those dates — try a different pick-up or return day.</span>
+              <span className="err">Taken for those dates. Try a different pick-up or return day.</span>
             )}
           </Field>
         )}
@@ -530,7 +530,7 @@ export default function CheckoutModal({
               <input type="checkbox" checked={wantsFinance} onChange={(e) => setWantsFinance(e.target.checked)} disabled={saving} />
               <span>
                 <strong>I would like finance</strong><br />
-                <span className="hint">{dealership.name} will send a decision in principle — no credit check yet.</span>
+                <span className="hint">{dealership.name} will send a decision in principle, with no credit check yet.</span>
               </span>
             </label>
 

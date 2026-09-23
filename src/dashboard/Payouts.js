@@ -98,7 +98,7 @@ export default function Payouts({ dealership }) {
   const saved = (p, message) => { setPayout(p); setChoosing(null); toast(message, 'success'); };
 
   const stop = async () => {
-    try { await clearPayout(dealership.id); setPayout(null); toast('Stopped — nothing is set up now', 'info'); }
+    try { await clearPayout(dealership.id); setPayout(null); toast('Stopped. Nothing is set up now', 'info'); }
     catch (e) { toast(e.message, 'error'); }
     setConfirmStop(false);
   };
@@ -113,7 +113,7 @@ export default function Payouts({ dealership }) {
         <div className="sec-hd">
           <div>
             <div className="sec-h">How you get paid</div>
-            <div className="sec-s">Where your customers’ deposits, hire payments and purchases go. The money is yours — {brand()} never holds it.</div>
+            <div className="sec-s">Where your customers’ deposits, hire payments and purchases go. The money is yours. {brand()} never holds it.</div>
           </div>
           <span className={`pill ${payout ? 'pill-green' : 'pill-amber'}`}>
             <span className="pill-dot" />{payout ? 'set up' : 'not set up'}
@@ -122,7 +122,7 @@ export default function Payouts({ dealership }) {
         <div className="sec-bd">
           {!takesMoney && (
             <div className="notice" style={{ marginBottom: 14 }}>
-              <span>Your plan doesn’t take payments online yet — upgrade to Starter or above to take deposits. You can still set this up now.</span>
+              <span>Your plan doesn’t take payments online yet. Upgrade to Starter or above to take deposits. You can still set this up now.</span>
             </div>
           )}
 
@@ -182,7 +182,7 @@ export default function Payouts({ dealership }) {
                   <strong>Straight into my bank</strong>
                   <span className="hint">
                     {bankOk
-                      ? 'Easiest. Add your bank and account number — Paystack pays each payment in, usually the next working day.'
+                      ? 'Easiest. Add your bank and account number, and Paystack pays each payment in, usually the next working day.'
                       : `For naira storefronts. On ${dealership.currency}, use your own ${listNames(keyProviders)} instead.`}
                   </span>
                 </span>
@@ -202,11 +202,11 @@ export default function Payouts({ dealership }) {
             )}
           </div>
 
-          {choosing === 'bank' && bankOk && <BankForm dealership={dealership} commission={mode.commission} onSaved={(p) => saved(p, 'Done — payments now go straight to your bank')} />}
+          {choosing === 'bank' && bankOk && <BankForm dealership={dealership} commission={mode.commission} onSaved={(p) => saved(p, 'Done. Payments now go straight to your bank')} />}
           {choosing === 'keys' && keyProviders.length > 0 && (
             <KeysForm dealership={dealership} providers={keyProviders}
               current={own && keyProviders.includes(payout.method) ? payout.method : null}
-              onSaved={(p) => saved(p, 'Connected — payments now go to your own account')} />
+              onSaved={(p) => saved(p, 'Connected. Payments now go to your own account')} />
           )}
         </div>
       </div>
@@ -369,7 +369,7 @@ function KeysForm({ dealership, providers, current, onSaved }) {
         <IShield />
         <span>
           We check the key with {PROVIDER_NAMES[provider]} before keeping it, then lock it away where no
-          browser can read it — it’s never shown again, not even to you. Only its last four characters stay in view.
+          browser can read it. It’s never shown again, not even to you. Only its last four characters stay in view.
         </span>
       </p>
 

@@ -148,7 +148,7 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
       {pendingCancel && (
         <Confirm
           title="This one was already paid"
-          message={`${money(pendingCancel.row.amountPaid, { currency: pendingCancel.row.currency })} has been taken from ${pendingCancel.row.customerName}. Cancelling does not refund it automatically — refund it first, or cancel now and refund separately.`}
+          message={`${money(pendingCancel.row.amountPaid, { currency: pendingCancel.row.currency })} has been taken from ${pendingCancel.row.customerName}. Cancelling does not refund it automatically. Refund it first, or cancel now and refund separately.`}
           confirmLabel="Cancel anyway"
           onConfirm={async () => { await setStatus(pendingCancel.row.id, pendingCancel.status); setPendingCancel(null); }}
           onCancel={() => setPendingCancel(null)}
@@ -159,7 +159,7 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
         <Confirm
           title="Mark this as refunded?"
           message={PAID_STATES.includes(offline.paymentStatus)
-            ? `This records that you have already given ${money(offline.amountPaid, { currency: offline.currency })} back to ${offline.customerName} some other way — a transfer, cash, or your own provider. ${brand()} does not move any money here, it only updates the record.`
+            ? `This records that you have already given ${money(offline.amountPaid, { currency: offline.currency })} back to ${offline.customerName} some other way: a transfer, cash, or your own provider. ${brand()} does not move any money here, it only updates the record.`
             : `Nothing was taken through ${brand()} for this one, so this just marks it refunded on the record for ${offline.customerName}.`}
           confirmLabel="Yes, it is refunded"
           onConfirm={doOfflineRefund}
@@ -170,7 +170,7 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
       {noteTarget && (
         <Modal
           title={`Note for ${noteTarget.customerName}`}
-          subtitle="Shows on their account page — not sent as an email."
+          subtitle="Shows on their account page, not sent as an email."
           onClose={() => setNoteTarget(null)}
           footer={
             <>
@@ -256,7 +256,7 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
           </div>
           <div className="sec-s" style={{ marginTop: 4 }}>
             {rent
-              ? 'Confirming a booking holds those dates on the storefront. Move it to active when the customer picks the car up, and to returned when it comes back — cancelling frees the dates.'
+              ? 'Confirming a booking holds those dates on the storefront. Move it to active when the customer picks the car up, and to returned when it comes back. Cancelling frees the dates.'
               : 'Confirming an order takes the vehicle off the storefront. Cancelling puts it back.'}
           </div>
         </div>

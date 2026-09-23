@@ -32,7 +32,7 @@ export default class ErrorBoundary extends Component {
           <div className="auth-tick bad" aria-hidden="true">!</div>
           <h1 className="auth-h">Something broke on this page</h1>
           <p className="auth-p">
-            Not your fault. Reloading usually clears it — if it does not, the message
+            Not your fault. Reloading usually clears it. If it does not, the message
             below is the useful part.
           </p>
           <pre className="crash-detail">{String(error.message || error)}</pre>

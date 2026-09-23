@@ -288,7 +288,7 @@ export default function Inventory({ dealership, vehicles, orders = [], bookings 
                 <>
                   <br /><br />
                   <strong>{waitingOn(confirm)} customer{waitingOn(confirm) !== 1 ? 's are' : ' is'} still waiting on this
-                  car</strong> — an order or hire that isn’t finished yet. Deleting it doesn’t cancel theirs,
+                  car</strong>, an order or hire that isn’t finished yet. Deleting it doesn’t cancel theirs,
                   and you will still have to sort it out with them.
                 </>
               )}

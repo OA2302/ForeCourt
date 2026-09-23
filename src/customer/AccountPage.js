@@ -487,7 +487,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
         <Confirm
           title={dropping.kind === 'booking' ? 'Cancel this booking?' : 'Cancel this order?'}
           message={Number(dropping.row.amountPaid) > 0
-            ? `${storeFor(dropping.row.dealershipId)?.name || 'The dealership'} will be told, and your ${money(dropping.row.amountPaid, { currency: dropping.row.currency })} goes back to you through them — cancelling here does not refund it automatically.`
+            ? `${storeFor(dropping.row.dealershipId)?.name || 'The dealership'} will be told, and your ${money(dropping.row.amountPaid, { currency: dropping.row.currency })} goes back to you through them. Cancelling here does not refund it automatically.`
             : `${storeFor(dropping.row.dealershipId)?.name || 'The dealership'} will be told. Nothing has been charged, so there is nothing to refund.`}
           confirmLabel={dropping.kind === 'booking' ? 'Cancel the booking' : 'Cancel the order'}
           onConfirm={doCancel}
@@ -502,7 +502,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           title={`Pay for the ${paying.row.vehicleName}`}
           summary={paying.kind === 'order' && paying.row.financeWanted && Number(paying.row.financeDeposit) > 0
             ? `Your finance deposit. The remaining ${money(Number(paying.row.amount) - Number(paying.row.financeDeposit), { currency: paying.row.currency })} is the finance agreement, arranged with ${storeFor(paying.row.dealershipId)?.name || 'the dealership'}.`
-            : `${storeFor(paying.row.dealershipId)?.name || 'The dealership'} confirmed this — paying settles the balance.`}
+            : `${storeFor(paying.row.dealershipId)?.name || 'The dealership'} confirmed this. Paying settles the balance.`}
           onPaid={() => {
             notify({ type: 'paid', kind: paying.kind, subjectId: paying.row.id });
             setPaying(null);

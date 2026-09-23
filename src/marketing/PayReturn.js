@@ -67,8 +67,8 @@ export default function PayReturn() {
           <>
             <h1 className="auth-h">Still settling</h1>
             <p className="auth-p">
-              The provider has not confirmed {payment?.reference} yet. This usually takes a few seconds —
-              refresh in a moment, and the dealership sees it either way.
+              The provider has not confirmed {payment?.reference} yet. This usually takes a few seconds.
+              Refresh in a moment, and the dealership sees it either way.
             </p>
             <button className="btn btn-ghost btn-block" onClick={() => window.location.reload()}>Check again</button>
           </>

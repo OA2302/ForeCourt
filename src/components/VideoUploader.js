@@ -21,7 +21,7 @@ export default function VideoUploader({ video, onChange, onUpload, disabled }) {
     e.target.value = '';
     if (!file) return;
     if (file.size > MAX_MB * 1024 * 1024) {
-      toast(`Keep it under ${MAX_MB} MB — a couple of minutes at a normal bitrate.`, 'error');
+      toast(`Keep it under ${MAX_MB} MB, which is a couple of minutes at a normal bitrate.`, 'error');
       return;
     }
     setBusy(true);

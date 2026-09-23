@@ -90,7 +90,7 @@ export default function PhotoUploader({ photos = [], onChange, onUpload, disable
             </button>
             <div className="hint" style={{ marginTop: 8 }}>
               {room > 0
-                ? `JPG, PNG or WEBP. ${photos.length ? `${room} more` : `Up to ${max}`} — the first one is your cover shot.`
+                ? `JPG, PNG or WEBP. ${photos.length ? `${room} more` : `Up to ${max}`}. The first one is your cover shot.`
                 : `You have hit the ${max}-photo limit.`}
             </div>
           </>

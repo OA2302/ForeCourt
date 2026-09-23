@@ -43,10 +43,10 @@ const EXT = { 'image/webp': '.webp', 'image/jpeg': '.jpg', 'image/png': '.png' }
 
 async function shrink(file, { max, limit, quality, keepAlpha }) {
   if (!file) throw new Error('No file chosen.');
-  if (!/^image\//.test(file.type || '')) throw new Error('Pick an image — PNG, JPG or WEBP.');
+  if (!/^image\//.test(file.type || '')) throw new Error('Pick an image: PNG, JPG or WEBP.');
 
   if (AS_IS.includes(file.type)) {
-    if (file.size > limit) throw new Error(`That file is ${prettySize(file.size)} — keep it under ${prettySize(limit)}.`);
+    if (file.size > limit) throw new Error(`That file is ${prettySize(file.size)}. Keep it under ${prettySize(limit)}.`);
     return file;
   }
 
@@ -68,7 +68,7 @@ async function shrink(file, { max, limit, quality, keepAlpha }) {
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
   if (!blob) return file;
-  if (blob.size > limit) throw new Error('That image is too heavy even after resizing — try a simpler one.');
+  if (blob.size > limit) throw new Error('That image is too heavy even after resizing. Try a simpler one.');
 
   // Re-encoding can make a small, already-optimised file bigger. Keep
   // whichever is smaller, as long as the original was not oversized.

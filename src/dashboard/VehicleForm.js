@@ -105,7 +105,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
     if (form.forSale && (form.stock === '' || Number(form.stock) < 0)) e.stock = 'Enter 0 or more';
     if (form.forRent && form.rentStock !== '' && Number(form.rentStock) < 0) e.rentStock = 'Enter 0 or more';
     if (form.forSale && !form.price) e.price = 'Sale price required';
-    if (form.forRent && !form.dailyRate) e.dailyRate = 'A daily rate is required — the week and month rates are optional';
+    if (form.forRent && !form.dailyRate) e.dailyRate = 'A daily rate is required. The week and month rates are optional';
     if (form.forSale && form.wasPrice && Number(form.wasPrice) <= Number(form.price)) {
       e.wasPrice = 'The old price should be higher than the new one';
     }
@@ -344,7 +344,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                 <label className="check">
                   <input type="checkbox" checked={Boolean(form.highDemand)} onChange={(e) => set('highDemand', e.target.checked)} disabled={saving} />
                   <span><strong>In high demand</strong><br />
-                    <span className="hint">Swaps the green “Available” tag for an amber, pulsing one — use it when stock is nearly gone.</span></span>
+                    <span className="hint">Swaps the green “Available” tag for an amber, pulsing one. Use it when stock is nearly gone.</span></span>
                 </label>
               </div>
             </div>
@@ -397,7 +397,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                     {errors.stock ? <span className="err">{errors.stock}</span> : (
                       <span className="hint">
                         {saleStock > 0
-                          ? `${saleStock} on the forecourt. One leaves when you confirm an order for it — not when someone enquires.`
+                          ? `${saleStock} on the forecourt. One leaves when you confirm an order for it, not when someone enquires.`
                           : 'Shoppers see “Sold out”.'}
                       </span>
                     )}
@@ -451,7 +451,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                 <div className="form-sec-h">Walkaround video</div>
                 {plan.video ? (
                   <>
-                    <div className="form-sec-s">A link, or a short upload — the one thing a photo can't show.</div>
+                    <div className="form-sec-s">A link, or a short upload: the one thing a photo can't show.</div>
                     <VideoUploader
                       video={form.video}
                       onChange={(video) => set('video', video)}
@@ -460,7 +460,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                     />
                   </>
                 ) : (
-                  <div className="form-sec-s">Available on Growth and above — upgrade in Plan &amp; billing to add one.</div>
+                  <div className="form-sec-s">Available on Growth and above. Upgrade in Plan &amp; billing to add one.</div>
                 )}
               </div>
             </>
@@ -554,7 +554,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                       placeholder={dealership?.rentalMaxDays ? String(dealership.rentalMaxDays) : 'No limit'} disabled={saving} />
                     {errors.maxDays
                       ? <span className="err">{errors.maxDays}</span>
-                      : <span className="hint">Blank means no limit — you can't predict every long-term hire.</span>}
+                      : <span className="hint">Blank means no limit. You can't predict every long-term hire.</span>}
                   </div>
 
                   <div className="field">
@@ -619,7 +619,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                     />
                   </>
                 ) : (
-                  <div className="form-sec-s">Available on Growth and above — upgrade in Plan &amp; billing to add one.</div>
+                  <div className="form-sec-s">Available on Growth and above. Upgrade in Plan &amp; billing to add one.</div>
                 )}
               </div>
 

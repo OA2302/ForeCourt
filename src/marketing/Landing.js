@@ -13,7 +13,7 @@ import SignupModal from './SignupModal';
 import SignIn from './SignIn';
 
 const FEATURES = [
-  { icon: <IStore />, h: 'A storefront of your own', p: `Give your dealership its own address, colours and logo. Customers see your dealership — not ${brand()}.` },
+  { icon: <IStore />, h: 'A storefront of your own', p: `Give your dealership its own address, colours and logo. Customers see your dealership, not ${brand()}.` },
   { icon: <ICar />, h: 'Sell, rent, or both', p: 'List vehicles for sale, for rent, or both. Set a sale price, a daily rental rate, or different options for different vehicles.' },
   { icon: <ICog />, h: 'Keep your stock private', p: 'Customers see whether a vehicle is available. Only your team sees your actual stock levels.' },
   { icon: <IChart />, h: 'Orders in one place', p: 'Sales and rental bookings land in one dashboard, with statuses you control.' },
@@ -57,7 +57,7 @@ export default function Landing({ anchor, session }) {
     <div className="mk">
       {!LIVE && (
         <div className="demo-bar">
-          Running on <strong>demo data</strong> in your browser — everything you change is saved locally.
+          Running on <strong>demo data</strong> in your browser. Everything you change is saved locally.
           <button onClick={() => { resetDemo(); window.location.reload(); }}>Reset</button>
         </div>
       )}
@@ -100,7 +100,7 @@ export default function Landing({ anchor, session }) {
           </span>
           <h1>Every dealership deserves a <em>proper storefront</em></h1>
           <p className="mk-hero-sub">
-            {brand()} gives independent dealers a branded website to sell and rent vehicles online —
+            {brand()} gives independent dealers a branded website to sell and rent vehicles online,
             while inventory, orders and bookings stay organised in one dashboard.
           </p>
           <div className="mk-hero-cta">

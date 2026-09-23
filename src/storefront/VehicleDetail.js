@@ -154,8 +154,8 @@ export default function VehicleDetail({
           {showTabs && tab === 'options' ? (
             <div className="opt-list">
               <p className="opt-intro">
-                Four ways to take this further with {dealership.name}. Nothing here commits you to the car —
-                the form asks for your details first.
+                Four ways to take this further with {dealership.name}. Nothing here commits you to the car.
+                The form asks for your details first.
               </p>
 
               {can.reserve && (
@@ -187,7 +187,7 @@ export default function VehicleDetail({
                   <span>
                     <strong>Apply for finance</strong>
                     <span className="hint">
-                      Send them the deposit and term you want. A decision in principle — no credit check yet.
+                      Send them the deposit and term you want. A decision in principle, and no credit check yet.
                     </span>
                   </span>
                 </button>
@@ -207,7 +207,7 @@ export default function VehicleDetail({
                 <span className="opt-ic"><ITag /></span>
                 <span>
                   <strong>Just ask a question</strong>
-                  <span className="hint">No payment, no commitment — they get back to you by email.</span>
+                  <span className="hint">No payment, no commitment. They get back to you by email.</span>
                 </span>
               </button>
             </div>
@@ -263,7 +263,7 @@ export default function VehicleDetail({
                 ))}
               </div>
               <p className="rate-foot">
-                Longer hires are charged at the best rate automatically — pick your dates and the quote does the maths.
+                Longer hires are charged at the best rate automatically. Pick your dates and the quote does the maths.
               </p>
             </>
           )}
@@ -338,7 +338,7 @@ export default function VehicleDetail({
             <div className="detail-acts">
               <span className="detail-foot-note">
                 {rent ? 'Not available on those dates.'
-                  : stockFor(vehicle, mode) > 0 ? 'Reserved by another buyer — deals do fall through.'
+                  : stockFor(vehicle, mode) > 0 ? 'Reserved by another buyer, though deals do fall through.'
                   : 'This one has sold.'}
               </span>
               <button className="btn btn-ghost btn-block" onClick={() => onAct(vehicle, 'enquiry')}>
@@ -411,7 +411,7 @@ function FinanceBlock({ vehicle, dealership, money }) {
         <p className="finance-rep">
           Representative example: {money(quote.financed)} borrowed over {quote.months} months at{' '}
           {quote.apr}% APR. {quote.months} payments of {money(quote.monthly, { cents: true })}, total payable{' '}
-          {money(quote.totalPayable)}. Subject to status — {dealership.name} will confirm the final figures.
+          {money(quote.totalPayable)}. Subject to status. {dealership.name} will confirm the final figures.
         </p>
       </div>
     </>

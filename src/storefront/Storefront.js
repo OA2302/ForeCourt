@@ -165,7 +165,7 @@ export default function Storefront({ slug, session, onSession }) {
   // checkout — the assistant just pre-fills what a human would have typed.
   const onAssistantOffer = useCallback((offer) => {
     const vehicle = vehicles.find((v) => v.id === offer.vehicleId);
-    if (!vehicle) { toast("That car isn't available anymore — have a look at the listings.", 'error'); return; }
+    if (!vehicle) { toast("That car isn't available anymore. Have a look at the listings.", 'error'); return; }
     setMode(offer.action === 'rent' ? 'rent' : 'sale');
     // Everything the chat settled — hire dates, a test-drive slot, what the
     // visitor said it's for — arrives filled in, still theirs to change.
@@ -281,8 +281,8 @@ export default function Storefront({ slug, session, onSession }) {
             !theirs
               ? 'This showroom isn’t taking enquiries at the moment. Do check back soon.'
               : planState(dealership).state === 'cancelled'
-                ? 'You cancelled your subscription, so customers see this page instead of your cars. Switch it back on in your dashboard and the storefront returns straight away — nothing has been deleted.'
-                : 'Your plan has run out, so customers see this page instead of your cars. Renew in your dashboard and your storefront is back straight away — nothing has been deleted.'
+                ? 'You cancelled your subscription, so customers see this page instead of your cars. Switch it back on in your dashboard and the storefront returns straight away. Nothing has been deleted.'
+                : 'Your plan has run out, so customers see this page instead of your cars. Renew in your dashboard and your storefront is back straight away. Nothing has been deleted.'
           }
           action={
             theirs
@@ -309,7 +309,7 @@ export default function Storefront({ slug, session, onSession }) {
     <div className="store">
       {isOwner && (
         <div className="preview-bar-top">
-          <span>Preview — this is your storefront, seen the way a customer sees it.</span>
+          <span>Preview: this is your storefront, seen the way a customer sees it.</span>
           <Link to="/dashboard/inventory" className="btn btn-sm">Back to your dashboard</Link>
         </div>
       )}
@@ -589,7 +589,7 @@ export default function Storefront({ slug, session, onSession }) {
         <Modal
           title={pendingAct ? 'Sign in to carry on' : 'Your account'}
           subtitle={pendingAct
-            ? `You need an account to ${pendingAct.action === 'rent' ? 'book' : pendingAct.action === 'enquiry' ? 'ask about' : 'go ahead with'} the ${pendingAct.vehicle.name} — it keeps your order and lets ${dealership.name} reach you.`
+            ? `You need an account to ${pendingAct.action === 'rent' ? 'book' : pendingAct.action === 'enquiry' ? 'ask about' : 'go ahead with'} the ${pendingAct.vehicle.name}. It keeps your order and lets ${dealership.name} reach you.`
             : `Sign in, or create an account, to order or book from ${dealership.name}.`}
           onClose={() => { setAuthOpen(false); setPendingAct(null); }}
         >

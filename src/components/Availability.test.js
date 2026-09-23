@@ -39,7 +39,7 @@ describe('availability labels — for hire', () => {
   it('says out today, not booked, when someone else has it right now', () => {
     const a = availability(car({ stock: 1 }), 'rent', 1);
     expect(a.key).toBe('busy');
-    expect(a.label).toBe('Out today — book ahead');
+    expect(a.label).toBe('Out today, book ahead');
   });
 
   it('only says booked when it is the shopper’s own booking', () => {

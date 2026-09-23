@@ -67,7 +67,7 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
         setBusy(true);
         const free = await slugAvailable(form.slug);
         setBusy(false);
-        if (!free) e.slug = 'Taken — try another';
+        if (!free) e.slug = 'Taken, try another';
       }
     }
     if (step === 2 && !form.modes.sale && !form.modes.rent) e.modes = 'Pick at least one';
@@ -132,7 +132,7 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
       <Modal title="Confirm your email" subtitle="One click and your storefront is yours." onClose={onClose}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14, color: 'var(--ink-2)' }}>
           <p>
-            We sent a confirmation link to <strong>{sent}</strong>. Open it, then sign in —
+            We sent a confirmation link to <strong>{sent}</strong>. Open it, then sign in.
             <strong> {form.name.trim()}</strong> will be waiting at <span className="mono">/d/{form.slug}</span>.
           </p>
           <p className="hint">No email? Check spam, or sign up again with a different address.</p>

@@ -170,7 +170,7 @@ export default function Platform({ session, onSignOut }) {
       const saved = await setCommission(pct);
       setCommissionState(saved);
       setCommissionDraft(String(saved));
-      toast(saved > 0 ? `${brand()} now keeps ${saved}% of each bank-paid dealer payment` : 'No commission — dealers keep every payment', 'success');
+      toast(saved > 0 ? `${brand()} now keeps ${saved}% of each bank-paid dealer payment` : 'No commission. Dealers keep every payment', 'success');
     } catch (err) { toast(err.message, 'error'); }
     setBusy(null);
   };
@@ -230,7 +230,7 @@ export default function Platform({ session, onSignOut }) {
       await setPaymentsProvider(next);
       await load();
       toast(next === 'simulated'
-        ? 'Back to test mode — no card will be charged'
+        ? 'Back to test mode. No card will be charged'
         : `Payments now go through ${next}`, 'success');
     } catch (err) { toast(err.message, 'error'); }
     setBusy(null);
@@ -248,7 +248,7 @@ export default function Platform({ session, onSignOut }) {
     try {
       await setPaymentOptions(optionDraft);
       await load();
-      toast('Saved — dealerships see these on their Getting paid page', 'success');
+      toast('Saved. Dealerships see these on their Getting paid page', 'success');
     } catch (err) { toast(err.message, 'error'); }
     setBusy(null);
   };
@@ -429,14 +429,14 @@ export default function Platform({ session, onSignOut }) {
                   {provider === 'simulated' ? (
                     <>
                       <strong>Nothing is being charged.</strong> Checkout runs end to end and every payment is a
-                      real row with a real reference — the card step is simulated. Before going live, deploy{' '}
+                      real row with a real reference. Only the card step is simulated. Before going live, deploy{' '}
                       <span className="mono">supabase/functions/payments</span> and set the secret key for
                       whichever provider {brand()} will collect through.
                     </>
                   ) : (
                     <>
                       <strong>Live.</strong> Real cards are being charged, and only a provider’s own webhook can
-                      mark a payment settled — the browser cannot. Test mode is one click away.
+                      mark a payment settled, never the browser. Test mode is one click away.
                     </>
                   )}
                 </span>
@@ -521,7 +521,7 @@ export default function Platform({ session, onSignOut }) {
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontWeight: 650, fontSize: 13.5 }}>Commission on dealer payments</div>
                   <div className="hint">
-                    {commission > 0 ? `${brand()} keeps ${commission}% of each payment to a dealer paid into their bank.` : 'Off — dealers keep every payment. Plans are the business.'}
+                    {commission > 0 ? `${brand()} keeps ${commission}% of each payment to a dealer paid into their bank.` : 'Off. Dealers keep every payment, and plans are the business.'}
                     {' '}A dealership on its own keys is paid by its provider directly, so it is never charged one.
                   </div>
                 </div>
@@ -594,7 +594,7 @@ export default function Platform({ session, onSignOut }) {
               {provider === 'simulated' && !assistantOn && (
                 <div className="notice" style={{ marginBottom: 12 }}>
                   <span>
-                    Payments are still in test mode, where anyone can &ldquo;pay&rdquo; for Scale without paying — so switching
+                    Payments are still in test mode, where anyone can &ldquo;pay&rdquo; for Scale without paying, so switching
                     this on would give the assistant away. Go live with a payment provider first.
                   </span>
                 </div>
@@ -605,7 +605,7 @@ export default function Platform({ session, onSignOut }) {
               </button>
               <p className="hint" style={{ marginTop: 10 }}>
                 Needs the <span className="mono">assistant</span> function deployed with a{' '}
-                <span className="mono">GROQ_API_KEY</span> — until then the button shows but answers that it isn&rsquo;t set up.
+                <span className="mono">GROQ_API_KEY</span>. Until then the button shows but answers that it isn&rsquo;t set up.
               </p>
             </div>
           </div>
@@ -616,8 +616,8 @@ export default function Platform({ session, onSignOut }) {
               <div>
                 <div className="sec-h">Platform staff</div>
                 <div className="sec-s">
-                  Admins see every tenant and can work inside any of them. Grant it to an email —
-                  if they have no account yet, it applies the moment they sign up.
+                  Admins see every tenant and can work inside any of them. Grant it to an email. If
+                  they have no account yet, it applies the moment they sign up.
                 </div>
               </div>
             </div>
@@ -683,7 +683,7 @@ export default function Platform({ session, onSignOut }) {
               <p className="hint" style={{ marginTop: 12, display: 'flex', gap: 7, alignItems: 'flex-start' }}>
                 <IShield />
                 <span>
-                  Being an admin is a membership row in Postgres, not a flag in the browser — every read and
+                  Being an admin is a membership row in Postgres, not a flag in the browser, and every read and
                   write is still checked by row-level security.
                 </span>
               </p>
@@ -697,7 +697,7 @@ export default function Platform({ session, onSignOut }) {
                 <div className="sec-h">Audit log</div>
                 <div className="sec-s">
                   Who suspended a tenant, moved a plan, or appointed another admin. Written by the database
-                  itself, not the browser — nothing here can be edited or deleted.
+                  itself, not the browser, so nothing here can be edited or deleted.
                 </div>
               </div>
             </div>
@@ -764,7 +764,7 @@ export default function Platform({ session, onSignOut }) {
           title="Switch the assistant off everywhere?"
           message={
             <>
-              Every Scale storefront loses its chat assistant immediately — the button disappears, and a
+              Every Scale storefront loses its chat assistant immediately. The button disappears, and a
               conversation someone is part-way through stops answering. Dealerships aren’t told, and their
               plan doesn’t change, so they will notice before they hear from you. Switching it back on is
               one click.
@@ -787,7 +787,7 @@ export default function Platform({ session, onSignOut }) {
               <strong>/d/{confirm.slug}</strong>, and every customer record attached to them.
               <br /><br />
               <strong>It cannot be undone.</strong> If you only want them off the air for a while, suspend
-              them instead — that keeps all of it. Type their name to confirm.
+              them instead, which keeps all of it. Type their name to confirm.
               <input className="input" style={{ marginTop: 12 }} autoFocus value={confirmName}
                 placeholder={confirm.name} onChange={(e) => setConfirmName(e.target.value)} />
             </>

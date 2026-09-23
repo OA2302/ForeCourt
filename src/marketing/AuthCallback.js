@@ -82,7 +82,7 @@ export default function AuthCallback() {
     setBusy(true);
     try {
       await resendConfirmation(email.trim());
-      toast('New link sent — check your inbox', 'success');
+      toast('New link sent, check your inbox', 'success');
     } catch (err) {
       toast(err.message, 'error');
     }

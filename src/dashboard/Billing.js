@@ -89,7 +89,7 @@ export default function Billing({ dealership, vehicles, reload }) {
       await cancelPlan();
       notify({ type: 'plan_cancelled', dealershipId: dealership.id });
       await reload();
-      toast('Cancelled — your storefront is hidden, and everything is kept', 'info');
+      toast('Cancelled. Your storefront is hidden, and everything is kept', 'info');
     } catch (err) { toast(err.message, 'error'); }
     setLeaving(false);
   };
@@ -99,7 +99,7 @@ export default function Billing({ dealership, vehicles, reload }) {
     try {
       await resumePlan();
       await reload();
-      toast('Back on — your storefront is live again', 'success');
+      toast('Back on. Your storefront is live again', 'success');
     } catch (err) { toast(err.message, 'error'); }
     setLeaving(false);
   };
@@ -184,7 +184,7 @@ export default function Billing({ dealership, vehicles, reload }) {
             <div className="sec-h">Change plan</div>
             <div className="sec-s">
               {provider === 'simulated'
-                ? `${brand()} is in test mode — checkout runs for real, the card does not.`
+                ? `${brand()} is in test mode. Checkout runs for real, the card does not.`
                 : `Paid by card through ${provider}. Cancel or change whenever you like.`}
             </div>
           </div>
@@ -230,7 +230,7 @@ export default function Billing({ dealership, vehicles, reload }) {
                     style={{ marginTop: 'auto' }}
                     disabled={on || busy === p.id || tooSmall}
                     onClick={() => choose(p)}
-                    title={tooSmall ? `You have ${used} listings — more than this plan allows` : undefined}
+                    title={tooSmall ? `You have ${used} listings, more than this plan allows` : undefined}
                   >
                     {busy === p.id ? <Spinner size={14} />
                       : on ? 'Current plan'
@@ -249,7 +249,7 @@ export default function Billing({ dealership, vehicles, reload }) {
         <div className="sec-hd">
           <div>
             <div className="sec-h">Payments</div>
-            <div className="sec-s">Everything charged through {brand()} — your plan, and money customers paid you.</div>
+            <div className="sec-s">Everything charged through {brand()}: your plan, and money customers paid you.</div>
           </div>
         </div>
         <div className="sec-bd flush">
@@ -289,13 +289,13 @@ export default function Billing({ dealership, vehicles, reload }) {
             <ICard />
             <span>
               {provider === 'simulated'
-                ? 'No card details are stored anywhere — test mode never sends anything to a bank.'
+                ? 'No card details are stored anywhere. Test mode never sends anything to a bank.'
                 : `Card details never touch ${brand()}; they go straight to the provider.`}
             </span>
           </p>
           <p className="hint" style={{ display: 'flex', gap: 7, alignItems: 'flex-start', marginTop: 8 }}>
             <IShield />
-            <span>Every payment here is stored securely — only your dealership and {brand()} staff can see it.</span>
+            <span>Every payment here is stored securely. Only your dealership and {brand()} staff can see it.</span>
           </p>
         </div>
       </div>
@@ -317,7 +317,7 @@ export default function Billing({ dealership, vehicles, reload }) {
               <>
                 <p className="hint" style={{ marginBottom: 14 }}>
                   {!canResume
-                    ? 'The time you paid for has run out, so coming back means renewing — pick a plan above.'
+                    ? 'The time you paid for has run out, so coming back means renewing. Pick a plan above.'
                     : dealership.planRenewsAt
                       ? `You have already paid up to ${date(dealership.planRenewsAt)}, so you can switch back on now at no cost.`
                       : 'You can switch back on now at no cost.'}
@@ -352,7 +352,7 @@ export default function Billing({ dealership, vehicles, reload }) {
               <strong>/d/{dealership.slug} stops showing your cars.</strong> Customers will see a short notice
               instead, and nobody can place an order or a booking until you come back.
               <br /><br />
-              Nothing is deleted — your {used} listing{used !== 1 ? 's' : ''}, your orders and your settings are
+              Nothing is deleted. Your {used} listing{used !== 1 ? 's' : ''}, your orders and your settings are
               all kept, and your dashboard carries on working.
               {dealership.planRenewsAt && new Date(dealership.planRenewsAt) > new Date() && (
                 <> You have already paid up to <strong>{date(dealership.planRenewsAt)}</strong>; there is no refund

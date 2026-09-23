@@ -104,7 +104,7 @@ export default function DateRangePicker({ from, to, blocked = [], onPick, disabl
               className={`cal-day ${s}`}
               onClick={() => click(day)}
               disabled={disabled || s === 'past' || s === 'taken' || s === 'off'}
-              aria-label={s === 'taken' ? `${day} — already booked` : day}
+              aria-label={s === 'taken' ? `${day}, already booked` : day}
               title={s === 'taken' ? 'Already booked' : undefined}
             >
               {d}

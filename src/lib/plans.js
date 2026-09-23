@@ -38,7 +38,7 @@ export function downgradeConsequences(dealership, vehicles, plan) {
     list.push('Taking deposits or full payment online will be turned off.');
   }
   if (!plan.rentals && dealership.modes?.rent) {
-    list.push('Renting vehicles will be turned off — your storefront will show sales only.');
+    list.push('Renting vehicles will be turned off, so your storefront will show sales only.');
   }
   if (!plan.finance && dealership.financeEnabled) {
     list.push('The finance calculator will be turned off.');

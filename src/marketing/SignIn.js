@@ -44,7 +44,7 @@ export default function SignIn({ stores, onClose }) {
       onClose();
       if (session?.role === 'platform') navigate('/platform');
       else if (session?.role === 'dealer') navigate('/dashboard/overview');
-      else { navigate('/'); toast('Signed in — open a storefront to get going', 'info'); }
+      else { navigate('/'); toast('Signed in. Open a storefront to get going', 'info'); }
     } catch (err) {
       // Supabase says "Invalid login credentials" for a wrong password and for
       // an unconfirmed account alike; point at both.
@@ -94,7 +94,7 @@ export default function SignIn({ stores, onClose }) {
   return (
     <Modal
       title="Pick a dashboard"
-      subtitle="Demo mode has no passwords — choose whose console you want to stand in."
+      subtitle="Demo mode has no passwords. Choose whose console you want to stand in."
       onClose={onClose}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>

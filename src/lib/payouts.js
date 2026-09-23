@@ -34,18 +34,18 @@ export function keyProblem(provider, secretKey, webhookSecret) {
   if (!key) return 'Paste your secret key.';
 
   if (provider === 'flutterwave') {
-    if (/^FLWPUBK/i.test(key)) return "That's your public key — paste the secret key, the one starting FLWSECK.";
-    if (!/^FLWSECK(_TEST)?-[A-Za-z0-9-]+$/i.test(key)) return 'A Flutterwave secret key starts with FLWSECK- — copy it again from your dashboard.';
+    if (/^FLWPUBK/i.test(key)) return "That's your public key. Paste the secret key, the one starting FLWSECK.";
+    if (!/^FLWSECK(_TEST)?-[A-Za-z0-9-]+$/i.test(key)) return 'A Flutterwave secret key starts with FLWSECK-. Copy it again from your dashboard.';
     // Flutterwave signs nothing; the secret hash is the only thing separating
     // a real notification from anyone who can guess the address.
     if (!whsec) return 'Flutterwave also needs the secret hash you set in its dashboard, under Settings → Webhooks.';
     return null;
   }
 
-  if (/^pk_/.test(key)) return "That's your public key — paste the secret key, the one starting sk_.";
-  if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(key)) return 'A secret key starts with sk_live_ or sk_test_ — copy it again from your dashboard.';
+  if (/^pk_/.test(key)) return "That's your public key. Paste the secret key, the one starting sk_.";
+  if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(key)) return 'A secret key starts with sk_live_ or sk_test_. Copy it again from your dashboard.';
   if (provider === 'stripe') {
-    if (!whsec) return 'Stripe also needs the webhook signing secret — it starts with whsec_.';
+    if (!whsec) return 'Stripe also needs the webhook signing secret. It starts with whsec_.';
     if (!/^whsec_[A-Za-z0-9]+$/.test(whsec)) return 'The webhook signing secret starts with whsec_.';
   }
   return null;
