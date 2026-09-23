@@ -3,7 +3,7 @@ import { PLANS, planCard, listRenewals } from '../backend';
 import { ICard } from '../components/Icons';
 import { planMoney, planPrice } from '../lib/planPricing';
 import { date } from '../lib/format';
-import { planState, RETRY_DAYS } from '../lib/subscription';
+import { planState, renewal, RETRY_DAYS } from '../lib/subscription';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const DAY = 86_400_000;
@@ -18,10 +18,12 @@ const DAY = 86_400_000;
  * copy: nothing to do a week out, and after a failed charge, when the next
  * try is and how long it keeps trying. The reassurance in the paused copy is
  * the important part and it is true: nothing is deleted, and the storefront
- * comes straight back.
+ * comes straight back. A paid plan picked at sign-up and not yet paid for
+ * gets its own line: the storefront opens the moment it is.
  */
 export default function PlanNotice({ dealership, onRenew }) {
   const { state, days, renewsAt, endsAt } = planState(dealership);
+  const { open, opensAt } = renewal(dealership);
   const [card, setCard] = useState(null);
   const [lastTry, setLastTry] = useState(null);
 
@@ -55,10 +57,16 @@ export default function PlanNotice({ dealership, onRenew }) {
   const copy = {
     due: failed ? failedCopy : card
       ? <>Your <strong>{plan.name}</strong> plan renews on {date(renewsAt)}. We charge {cardName}{cost} that morning, nothing to do.</>
-      : <>Your <strong>{plan.name}</strong> plan runs out in {plural(days, 'day')}, on {date(renewsAt)}{cost}. It will not renew by itself.</>,
+      : <>Your <strong>{plan.name}</strong> plan runs out in {plural(days, 'day')}, on {date(renewsAt)}{cost}. It will not renew by itself{open ? '' : `, and you can renew from ${date(opensAt)}`}.</>,
     grace: failed
       ? failedCopy
       : <>Your <strong>{plan.name}</strong> plan ran out on {date(renewsAt)}. Renew by {date(endsAt)}, or your storefront is paused.</>,
+    unpaid: (
+      <>
+        <strong>Your storefront is closed until your {plan.name} plan is paid for.</strong> Pay for it, or move
+        to Free, and it opens straight away.
+      </>
+    ),
     cancelled: (
       <>
         <strong>You cancelled this subscription.</strong> Your storefront is hidden from customers and nothing is charged.
@@ -75,13 +83,14 @@ export default function PlanNotice({ dealership, onRenew }) {
       ),
   }[state];
 
-  const quiet = state === 'due' && card && !failed;
+  // Nothing to pay yet: a card will be charged, or renewing has not opened.
+  const quiet = state === 'due' && !failed && (card || !open);
   return (
-    <div className={`plan-bar ${state === 'due' && !failed ? 'warn' : 'late'}`}>
+    <div className={`plan-bar ${(state === 'due' && !failed) || state === 'unpaid' ? 'warn' : 'late'}`}>
       <ICard />
       <span>{copy}</span>
       <button type="button" className="btn btn-sm" onClick={onRenew}>
-        {quiet ? 'See billing' : failed ? 'Pay now' : state === 'due' ? 'Renew early' : state === 'cancelled' ? 'Turn it back on' : 'Pay now'}
+        {quiet ? 'See billing' : failed ? 'Pay now' : state === 'due' ? 'Renew now' : state === 'cancelled' ? 'Turn it back on' : 'Pay now'}
       </button>
     </div>
   );

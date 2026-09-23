@@ -284,6 +284,7 @@ export default function Storefront({ slug, session, onSession }) {
   // their own storefront should see exactly what their customers see.
   if (isLapsed(dealership)) {
     const theirs = session?.admin || (Boolean(session?.dealershipId) && session.dealershipId === dealership.id);
+    const why = planState(dealership).state;
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
         <Empty
@@ -292,14 +293,16 @@ export default function Storefront({ slug, session, onSession }) {
           message={
             !theirs
               ? 'This showroom isn’t taking enquiries at the moment. Do check back soon.'
-              : planState(dealership).state === 'cancelled'
+              : why === 'cancelled'
                 ? 'You cancelled your subscription, so customers see this page instead of your cars. Switch it back on in your dashboard and the storefront returns straight away. Nothing has been deleted.'
-                : 'Your plan has run out, so customers see this page instead of your cars. Renew in your dashboard and your storefront is back straight away. Nothing has been deleted.'
+                : why === 'unpaid'
+                  ? 'Customers see this page until your plan is paid for. Pay for it in your dashboard, or move to Free, and your storefront opens straight away.'
+                  : 'Your plan has run out, so customers see this page instead of your cars. Renew in your dashboard and your storefront is back straight away. Nothing has been deleted.'
           }
           action={
             theirs
               ? <Link to="/dashboard/billing" className="btn btn-primary">
-                  {planState(dealership).state === 'cancelled' ? 'Turn it back on' : 'Renew your plan'}
+                  {why === 'cancelled' ? 'Turn it back on' : why === 'unpaid' ? 'Pay for your plan' : 'Renew your plan'}
                 </Link>
               : <Link to="/" className="btn btn-primary">Browse other dealerships</Link>
           }

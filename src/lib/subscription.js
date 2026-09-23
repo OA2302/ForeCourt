@@ -22,6 +22,7 @@ export const CYCLE_DAYS = 31;
 export const GRACE_DAYS = 2;
 export const RETRY_DAYS = 14; // how long a failed card keeps being tried, once a day
 export const WARN_DAYS = 7;   // how early the "renews soon" notice appears
+export const RENEW_WINDOW_DAYS = 4; // how early the plan already running can be paid for again
 
 const DAY = 86_400_000;
 
@@ -41,6 +42,8 @@ const daysTo = (then, now) => Math.ceil((then - now) / DAY);
  *   'lapsed' — storefront is hidden until they renew.
  *   'cancelled' — they stopped it themselves; hidden the same way, and they
  *              can switch back on for nothing until the paid time runs out.
+ *   'unpaid' — a paid plan picked at sign-up that has not been paid for yet.
+ *              Hidden until the first payment, or a move to Free.
  */
 export function planState(dealership, now = Date.now()) {
   const plan = planFor(dealership);
@@ -52,6 +55,9 @@ export function planState(dealership, now = Date.now()) {
   // the listings while the browser carried on drawing the storefront.
   if (dealership?.planStatus === 'lapsed' || dealership?.planStatus === 'cancelled') {
     return { state: dealership.planStatus, days: 0, renewsAt, endsAt: renewsAt };
+  }
+  if (dealership?.planStatus === 'unpaid' && price > 0) {
+    return { state: 'unpaid', days: 0, renewsAt: null, endsAt: null };
   }
   if (price === 0 || !renewsAt || Number.isNaN(renewsAt)) {
     return { state: 'none', days: null, renewsAt: null, endsAt: null };
@@ -67,7 +73,26 @@ export function planState(dealership, now = Date.now()) {
 
 /** True when the storefront should be dark — the one check the app reads. */
 export const isLapsed = (dealership, now = Date.now()) =>
-  ['lapsed', 'cancelled'].includes(planState(dealership, now).state);
+  ['lapsed', 'cancelled', 'unpaid'].includes(planState(dealership, now).state);
 
 /** True when there is something worth putting in front of the dealer. */
-export const needsAttention = (state) => ['due', 'grace', 'lapsed', 'cancelled'].includes(state);
+export const needsAttention = (state) => ['due', 'grace', 'lapsed', 'cancelled', 'unpaid'].includes(state);
+
+/**
+ * Whether the plan already running can be paid for again right now:
+ * `{ open, opensAt }`. From RENEW_WINDOW_DAYS before the paid time ends, or
+ * once it has; before that it is simply the current plan. Paying any earlier
+ * would stack month on month with no end, so this mirrors the check at the
+ * top of start_payment() in schema.sql, which refuses it. The renewal job
+ * charges on the day itself, well inside the window.
+ *
+ * A plan nobody has paid for is always open. Free, or a paid plan with no
+ * renewal date (seeded, or given by staff), has nothing to renew.
+ */
+export function renewal(dealership, now = Date.now()) {
+  const { state, renewsAt } = planState(dealership, now);
+  if (state === 'none') return { open: false, opensAt: null };
+  if (state === 'unpaid' || state === 'lapsed' || !renewsAt) return { open: true, opensAt: null };
+  const opensAt = renewsAt - RENEW_WINDOW_DAYS * DAY;
+  return { open: now >= opensAt, opensAt };
+}

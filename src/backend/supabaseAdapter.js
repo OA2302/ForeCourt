@@ -208,6 +208,8 @@ export async function updateDealership(id, patch) {
     ...pick(patch, {
       slug: 'slug', name: 'name', tagline: 'tagline', city: 'city', email: 'email',
       phone: 'phone', logo: 'logo', accent: 'accent', plan: 'plan', status: 'status',
+      // Staff only: the billing trigger refuses it from anyone else.
+      planStatus: 'plan_status',
       currency: 'currency', heroEyebrow: 'hero_eyebrow', heroTitle: 'hero_title', heroBlurb: 'hero_blurb',
       highlights: 'highlights', aboutTitle: 'about_title', aboutBody: 'about_body',
       address: 'address', hours: 'hours', saleTerms: 'sale_terms', rentalTerms: 'rental_terms',

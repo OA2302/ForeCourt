@@ -9,6 +9,7 @@ import {
 import { money, tint, inkOn } from '../lib/format';
 import { isOut } from '../components/Availability';
 import { planFor, visibleIds } from '../lib/plans';
+import { isLapsed } from '../lib/subscription';
 import Mark from '../components/Mark';
 import SignupModal from './SignupModal';
 import SignIn from './SignIn';
@@ -37,7 +38,9 @@ export default function Landing({ anchor, session }) {
   useEffect(() => {
     document.title = `${brand()} — storefronts for car dealerships`;
     listDealerships().then(async (list) => {
-      const open = list.filter((d) => d.status === 'active');
+      // Only storefronts a visitor can actually walk into: not suspended, and
+      // not paused, cancelled or waiting on a first payment.
+      const open = list.filter((d) => d.status === 'active' && !isLapsed(d));
       setStores(open);
       const all = await listVehicles();
       setCounts(
@@ -118,7 +121,7 @@ export default function Landing({ anchor, session }) {
             <button className="btn btn-primary btn-lg" onClick={() => setSignup('free')}>Open your storefront<IArrow /></button>
             <a className="btn btn-ghost btn-lg" href="#dealers">See a live one</a>
           </div>
-          <div className="mk-hero-note">Start free with no card. Every paid plan comes with a 31-day free trial.</div>
+          <div className="mk-hero-note">The Free plan needs no card, ever. Paid plans are billed monthly or yearly.</div>
         </div>
       </section>
 
@@ -248,11 +251,11 @@ export default function Landing({ anchor, session }) {
                 >
                   {p.price === 0 ? 'Start free' : `Start on ${p.name}`}
                 </button>
-                {/* The thing that makes "nothing to pay today" true, said where
-                    the person is deciding rather than buried in the terms. */}
+                {/* When the money is taken, said where the person is deciding
+                    rather than buried in the terms. */}
                 {planPrice(p.id) > 0 && (
                   <span className="hint" style={{ marginTop: 8, textAlign: 'center' }}>
-                    31-day free trial. No card required until the trial ends.
+                    You pay after signing up, and your storefront opens once you have.
                   </span>
                 )}
               </div>

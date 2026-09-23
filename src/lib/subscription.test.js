@@ -1,4 +1,4 @@
-import { planState, isLapsed, needsAttention, CYCLE_DAYS, GRACE_DAYS } from './subscription';
+import { planState, isLapsed, needsAttention, renewal, CYCLE_DAYS, GRACE_DAYS, RENEW_WINDOW_DAYS } from './subscription';
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-09-21T12:00:00Z');
@@ -84,4 +84,53 @@ describe('needsAttention', () => {
 
 it('bills on a 31-day cycle', () => {
   expect(CYCLE_DAYS).toBe(31);
+});
+
+describe('a plan picked at sign-up and not paid for', () => {
+  const unpaid = { plan: 'growth', planStatus: 'unpaid', planRenewsAt: null };
+
+  it('keeps the storefront closed', () => {
+    expect(planState(unpaid, NOW).state).toBe('unpaid');
+    expect(isLapsed(unpaid, NOW)).toBe(true);
+    expect(needsAttention('unpaid')).toBe(true);
+  });
+
+  it('means nothing on Free, which is never unpaid', () => {
+    // plan_lapsed() only counts it on a paid plan, the same as this.
+    expect(isLapsed({ plan: 'free', planStatus: 'unpaid', planRenewsAt: null }, NOW)).toBe(false);
+  });
+
+  it('can always be paid for', () => {
+    expect(renewal(unpaid, NOW)).toEqual({ open: true, opensAt: null });
+  });
+});
+
+describe('renewal', () => {
+  it('is the window start_payment() allows: four days out', () => {
+    expect(RENEW_WINDOW_DAYS).toBe(4);
+  });
+
+  it('stays shut while more than four days are left', () => {
+    const r = renewal(at(20), NOW);
+    expect(r.open).toBe(false);
+    expect(r.opensAt).toBe(NOW + 16 * DAY);
+    expect(renewal(at(4.01), NOW).open).toBe(false);
+  });
+
+  it('opens four days before the end, and stays open once it has run out', () => {
+    expect(renewal(at(4), NOW).open).toBe(true);
+    expect(renewal(at(1), NOW).open).toBe(true);
+    expect(renewal(at(-1), NOW).open).toBe(true);   // grace
+    expect(renewal(at(-9), NOW).open).toBe(true);   // paused
+  });
+
+  it('keeps a cancelled plan with time left shut: it switches back on for nothing instead', () => {
+    expect(renewal(at(20, { planStatus: 'cancelled' }), NOW).open).toBe(false);
+    expect(renewal(at(2, { planStatus: 'cancelled' }), NOW).open).toBe(true);
+  });
+
+  it('has nothing to renew on Free, or a paid plan with no date', () => {
+    expect(renewal({ plan: 'free', planRenewsAt: null }, NOW).open).toBe(false);
+    expect(renewal({ plan: 'scale', planRenewsAt: null }, NOW).open).toBe(false);
+  });
 });

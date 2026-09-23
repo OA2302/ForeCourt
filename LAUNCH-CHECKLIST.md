@@ -1,0 +1,299 @@
+# Launch checklist
+
+Everything to check before Forecourt takes a real dealership. Work top to
+bottom and tick as you go. Sections 3 and 4 need no real money: section 3
+runs in test mode, section 4 on Paystack's test keys. Real money only comes
+in at section 6.
+
+Anything that depends on a date (renewals, grace, pauses, emails) can be
+tested today by moving the date. The SQL for that is at the bottom, under
+**Moving time**.
+
+Use your own email addresses for every test account, so you can see each
+email arrive. Gmail lets you make as many as you like: `you+growth@gmail.com`,
+`you+buyer@gmail.com`, and so on all land in your inbox.
+
+---
+
+## 1. Put the latest version up
+
+- [ ] Vercel shows the latest commit as **Ready**, and https://fore-court.vercel.app loads it.
+- [ ] **Database → Extensions:** `pg_cron` and `pg_net` are on.
+- [ ] **SQL editor:** paste all of `schema.sql` and run it. It should finish with
+      *Nightly subscription emails scheduled for 08:00 UTC* and *Daily plan
+      renewals scheduled for 07:00 UTC*. If it says no sweep address is
+      stored, do the Vault step below first, then run it again.
+- [ ] **SQL editor:** run `scripts/verify-schema.sql`. Every row should say `OK`.
+- [ ] **Edge functions:** redeploy `payments`, `notify`, `assistant` and
+      `account` from the files in `supabase/functions/`. For each one,
+      **Enforce JWT verification** is off.
+- [ ] Two cron jobs exist: `select jobname, schedule from cron.job;` shows
+      `forecourt-plan-renewals` at `0 7 * * *` and `forecourt-plan-emails` at `0 8 * * *`.
+
+### Secrets (Edge Functions → Secrets)
+
+`SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are there on their own. Add:
+
+| Secret | What it is |
+| --- | --- |
+| `RESEND_API_KEY` | From Resend. Sends every email except sign-in ones. |
+| `NOTIFY_FROM_EMAIL` | An address on a domain you verified in Resend, e.g. `Forecourt <hello@yourdomain.com>`. |
+| `SITE_URL` | `https://fore-court.vercel.app`, or your own domain once you have one. Emails link back to it. |
+| `NOTIFY_SWEEP_SECRET` | A **new** random string. Not the one pasted in chat earlier. |
+| `PAYMENT_KEYS_SECRET` | A long random string. Set it **before** pasting any payment key, and never change it: changing it locks every saved key. |
+| `GROQ_API_KEY` | For the chat assistant on Scale storefronts. |
+| `PAYSTACK_SECRET_KEY` | Optional. You can paste it in the console instead (section 4). |
+| `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_WEBHOOK_HASH` | Only if you offer Flutterwave. |
+
+- [ ] **Vault**, once, in the SQL editor, with your new sweep secret:
+
+  ```sql
+  delete from vault.secrets where name = 'forecourt_notify_url';
+  select vault.create_secret(
+    'https://mrwhzlighxrnyokdzsua.functions.supabase.co/notify?sweep=YOUR-NEW-SECRET',
+    'forecourt_notify_url',
+    'Where the nightly subscription-email sweep posts');
+  ```
+
+  Then run `schema.sql` again so the two cron jobs pick it up.
+
+## 2. Sign-in emails (Supabase Auth)
+
+- [ ] **Authentication → URL Configuration:** Site URL is the live site;
+      Redirect URLs include `https://fore-court.vercel.app/**`.
+- [ ] **Confirm email is on.** The showroom seed script needed it off; make sure it went back on.
+- [ ] **Custom SMTP is set** (Authentication → Emails → SMTP Settings), so
+      sign-in emails come from your domain and are not limited to a few an hour.
+- [ ] Sign up with a new address: the confirmation email arrives in the inbox
+      (not spam), and its link opens the live site signed in.
+- [ ] Forgot password: the email arrives and the link works.
+
+## 3. A full run in test mode
+
+The console's **Payments** section is on **Test mode**. Card payments are
+simulated, the CVC must be `999`, and a card ending `0002` is always declined
+when a renewal tries it.
+
+### 3a. Signing up
+
+- [ ] Sign up on **Free**. The storefront is live straight away, and the welcome email says *Your storefront is live*.
+- [ ] Sign up on **Growth**. You land on Plan & billing, with an amber
+      banner: *Your storefront is closed until your Growth plan is paid for*.
+- [ ] Open that storefront in a private window, as a visitor: it says it isn't open right now. It is not in the landing page's dealer list.
+- [ ] The welcome email says *Your dealership is set up* and that it opens once paid. Nothing mentions a free month.
+- [ ] There is no Cancel section while the plan is unpaid.
+- [ ] **Move to Free** from there: the storefront opens at once.
+- [ ] Sign up on Growth again and **Pay for Growth**: the success screen says
+      *You are on Growth*, the storefront opens, and a receipt email arrives.
+
+### 3b. The Renew button (the 4-day rule)
+
+- [ ] Straight after paying, the Growth card says **Current plan** in grey,
+      with *Renewing opens on …* (four days before the end date) under it.
+- [ ] Move the plan to **3 days left** (Moving time). Reload Billing: the
+      button is now **Renew · price** and the banner says **Renew now**.
+- [ ] Pay. The screen says *Your Growth plan is renewed*, about 34 days are
+      left, and the button is back to grey **Current plan**.
+- [ ] Move it to **6 days left** with no card on the plan: the banner says you
+      can renew from a date, the button stays grey, and the week-ahead email
+      (run the email sweep) gives the same date.
+- [ ] Let it **run out** (Moving time): Renew is open again.
+
+### 3c. Renewing automatically
+
+- [ ] Pay with **Renew automatically with this card** ticked. Billing shows
+      *Renews automatically* and the card's last four digits.
+- [ ] Move it to **1 hour before renewal**, then in the console press **Run
+      renewals now**. It says paid, the receipt says it renewed itself, and
+      the end date moves on 31 days.
+- [ ] Move to **3 days left** so paying is open, then pay with the card
+      `4000 0000 0000 0002`, ticked to renew. (It pays by hand; only renewals decline it.)
+- [ ] Move to **1 hour before renewal** and run renewals: it is declined. The
+      *didn't go through* email arrives, Billing shows a red note with the
+      bank's reason, and the storefront is still up.
+- [ ] Move on **3 days** with the *after a declined renewal* snippet (not the
+      plain date change, which would lose the declined try). Run renewals and
+      the email sweep. The storefront is paused, and the *paused, still trying* email arrives.
+- [ ] Move on **12 more days** the same way (15 in all), and run renewals and
+      the email sweep. Nothing is tried, the dealer gets *we've stopped
+      trying*, and platform staff get an email too.
+- [ ] Pay by hand with `4242 4242 4242 4242`, ticked to renew: the storefront
+      comes back at once, and Billing shows the **new** card's last four.
+- [ ] **Remove** the card: it asks first, and nothing is charged after that.
+
+### 3d. Upgrading and moving down
+
+- [ ] On a paid Starter, halfway through the month, **Upgrade to Growth**. The
+      amount taken off is shown before paying, the charge matches the button,
+      and the new month starts today.
+- [ ] On a paid Growth, Starter says **Cancel your plan first**.
+- [ ] **Cancel**: it asks first and says what happens. The storefront hides and the cancel email arrives.
+- [ ] **Put my storefront back** is free while paid time is left.
+- [ ] Cancelling a second time within 30 days is refused.
+- [ ] After cancelling, a smaller plan with fewer listings than your cars is
+      blocked, and says how many to remove. Remove them and it is allowed.
+- [ ] **Yearly**: the price is the months you set in the console, and it runs 365 days.
+
+### 3e. Buying and hiring (as a customer, on another email)
+
+- [ ] Send an enquiry. The dealer gets it.
+- [ ] Reserve with a deposit, buy in full, apply for finance, book a hire with
+      dates, book a test drive. A hire over dates already taken is refused.
+- [ ] A CVC other than `999` is refused in test mode.
+- [ ] After each payment a **success screen** stays up (not only a toast), with
+      the amount and a reference. A receipt email arrives.
+- [ ] The order shows in the dealer's dashboard and in the buyer's **Account → Orders**.
+- [ ] Pay the balance from the account page.
+- [ ] The dealer refunds a card payment. The buyer gets the refund email, and the order updates.
+
+### 3f. Bank transfers
+
+- [ ] Dealer: **Getting paid → bank transfer details**. The bank check fills in
+      the account name, and the dealership gets a *details changed* email.
+- [ ] Buyer, on an open order: sees the bank, account number, name, the
+      reference to put in the narration, and the warning about fake details.
+- [ ] Buyer presses **I've sent it**: the dealer gets an email, the order says
+      the buyer says they paid, and **nothing is marked paid**.
+- [ ] Dealer: **Record a bank transfer** with the amount. The buyer gets a
+      receipt. Recording more than is owed is refused.
+- [ ] Refunding a transfer is refused in the app (the dealer refunds it from their own bank).
+- [ ] Log in as a different buyer and open the first buyer's order link: nothing shows.
+
+### 3g. Dealer dashboard
+
+- [ ] Add a car with photos (and a video on Growth or Scale), edit it, mark it sold, delete it.
+- [ ] Listing caps: Free 5, Starter 25, Growth 150. Cars over the cap stay in the dashboard but don't show on the storefront.
+- [ ] Storefront settings (logo, colours, hours, phone, social links) show on the storefront.
+- [ ] Change an order's or booking's status; the customer sees it on their account.
+
+### 3h. Platform console
+
+- [ ] Open a storefront in a private window. Its **Visitors** count goes up by one, once a day; your own visits don't count.
+- [ ] Change the plan of an unpaid dealership. It asks first, and says the plan is given free with no renewal date.
+- [ ] Suspend and reactivate a dealership. Delete one (it asks first).
+- [ ] **Renewals** lists every try; **Run renewals now** works.
+- [ ] The audit log shows the plan and status changes you just made.
+- [ ] Change a plan's price: the landing page and Billing show the new price.
+- [ ] On a Scale storefront, ask the assistant about a car. It answers (needs `GROQ_API_KEY`).
+
+## 4. Paystack test keys (real checkout, no real money)
+
+- [ ] In Paystack, in **Test** mode, copy the `sk_test_…` key. Paste it in the
+      console → **Payments** → Paystack. After saving and reloading, only the last four characters show.
+- [ ] Paystack → Settings → **API Keys & Webhooks**, the *test* webhook URL:
+      `https://mrwhzlighxrnyokdzsua.supabase.co/functions/v1/payments`
+- [ ] Paystack → Settings → **Preferences**: Card and Bank Transfer are both on.
+- [ ] Switch the console from Test mode to **Paystack**. It asks first.
+- [ ] Pay for a plan by card, with renewing ticked, using a test card from
+      https://paystack.com/docs/payments/test-payments. It only shows paid
+      once the webhook arrives. The receipt comes.
+- [ ] Pay by bank transfer through Paystack's page, if its test mode offers it. It settles the same way.
+- [ ] Close the Paystack page halfway through. The payment stays pending and
+      nothing is switched on. Trying again works.
+- [ ] Auto-renew on the real token: move to 1 hour before renewal and run
+      renewals. The charge shows in Paystack's test dashboard, for the right amount.
+- [ ] Refund a card payment from a dealer's orders. It shows in Paystack.
+- [ ] A dealership on **its own** Paystack test key: paste it in Getting paid,
+      set their webhook to the `…/payments?dealer=…` address (the Copy button
+      gives it), and a buyer's payment lands in their Paystack, not yours.
+- [ ] If you will offer Flutterwave, do the same with its test keys. Its
+      webhook *secret hash* must match `FLUTTERWAVE_WEBHOOK_HASH`.
+- [ ] Anything odd: **Edge Functions → payments → Logs**.
+
+## 5. Clean up, and the legal pages
+
+- [ ] Fill in the blanks in `src/marketing/legalText.js`: `[company name and address]` (3),
+      `[date]` (3), `[jurisdiction]` (2), `[support email]` (4). Read the Terms and Privacy pages once through.
+- [ ] Delete the five demo showrooms: `delete from public.dealerships where is_demo;`
+- [ ] Delete their logins too, in **Authentication → Users** (the emails end in
+      `@forecourt-seed.com`). Their password is written in the code, so they must not stay.
+- [ ] Delete your own test dealerships and test customers, or keep one private one for support.
+- [ ] Dealerships that signed up under the old free month keep their free days
+      until their date, then pay like anyone else. Look them up in the console so none surprise you.
+- [ ] The old Gemini key is revoked in Google AI Studio. It is in the git history.
+- [ ] The sweep secret pasted in chat is replaced (section 1) and the Vault address uses the new one.
+- [ ] Paystack has approved your business (compliance) and your settlement bank is added, so live keys work.
+
+## 6. Going live
+
+- [ ] Paste the `sk_live_…` key in the console, and put the same webhook URL in Paystack's **live** webhook field.
+- [ ] Switch the console to live Paystack. It asks first.
+- [ ] On your own storefront (Starter or above, buy in full on), list a test
+      car at ₦100. Buy it with your own card, then refund it from the dashboard.
+      Check Paystack shows both, the receipts arrive, and the order updates.
+- [ ] Next morning, check the first 07:00 UTC renewal run and the 08:00 UTC
+      email sweep ran (the queries under **Moving time → did it run?**).
+
+## 7. Phones
+
+- [ ] At phone width (390px, or a real phone): the landing page, a storefront,
+      a car page, checkout, the success screen, Account → Orders, Plan &
+      billing, and the console. Nothing scrolls sideways, and every button can be reached.
+- [ ] iPhone Safari and Android Chrome. The copy buttons on transfer details work.
+
+---
+
+## Moving time
+
+Run these in the SQL editor. Change `your-slug` to the dealership's web
+address, the part after `/d/`. They change dates only, so nothing is charged
+by running them.
+
+```sql
+-- Where it stands now
+select slug, plan, plan_status, plan_renews_at, plan_reference
+  from public.dealerships where slug = 'your-slug';
+
+-- Renew button closed (10 days left) / open (3 days left)
+update public.dealerships set plan_renews_at = now() + interval '10 days' where slug = 'your-slug';
+update public.dealerships set plan_renews_at = now() + interval '3 days'  where slug = 'your-slug';
+
+-- A week out: the "renews in a week" email
+update public.dealerships set plan_renews_at = now() + interval '6 days'  where slug = 'your-slug';
+
+-- Due now: a card on the plan gets charged by "Run renewals now"
+update public.dealerships set plan_renews_at = now() + interval '1 hour'  where slug = 'your-slug';
+
+-- Ran out yesterday (still up), three days ago (paused), 15 days ago (tries stop)
+update public.dealerships set plan_renews_at = now() - interval '1 day'   where slug = 'your-slug';
+update public.dealerships set plan_renews_at = now() - interval '3 days'  where slug = 'your-slug';
+update public.dealerships set plan_renews_at = now() - interval '15 days' where slug = 'your-slug';
+
+-- After a declined renewal, move on N days (here 3) with the tries kept
+-- attached to the date. Change all three 3s together: 3 reaches "paused",
+-- then 12 more reaches 15 days, when the tries stop.
+update public.plan_renewals r
+   set period_ends = r.period_ends - interval '3 days', attempted_at = r.attempted_at - interval '3 days'
+  from public.dealerships d
+ where d.slug = 'your-slug' and r.dealership_id = d.id and r.period_ends = d.plan_renews_at;
+update public.dealerships set plan_renews_at = plan_renews_at - interval '3 days' where slug = 'your-slug';
+
+-- A card is tried once a day. To try it again today:
+update public.plan_renewals set attempted_at = attempted_at - interval '1 day'
+ where dealership_id = (select id from public.dealerships where slug = 'your-slug');
+
+-- Every try so far
+select attempted_at, outcome, message from public.plan_renewals
+ where dealership_id = (select id from public.dealerships where slug = 'your-slug')
+ order by attempted_at desc;
+
+-- Each email goes once per stage. To get one again for the same date:
+delete from public.sent_emails
+ where dealership_id = (select id from public.dealerships where slug = 'your-slug');
+
+-- Run the 08:00 email sweep now, instead of waiting
+do $$ declare c text; begin
+  select command into c from cron.job where jobname = 'forecourt-plan-emails'; execute c;
+end $$;
+
+-- Run the 07:00 renewals now (the console's "Run renewals now" does the same)
+do $$ declare c text; begin
+  select command into c from cron.job where jobname = 'forecourt-plan-renewals'; execute c;
+end $$;
+
+-- Did it run?
+select j.jobname, d.status, d.return_message, d.start_time
+  from cron.job_run_details d join cron.job j using (jobid)
+ order by d.start_time desc limit 10;
+select status_code, content, created from net._http_response order by created desc limit 5;
+```

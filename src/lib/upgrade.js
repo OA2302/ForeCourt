@@ -11,9 +11,9 @@
  * the leftover Starter days into Growth days for free. The credit replaces
  * that, so the two must never both apply.
  *
- * Only money that was really paid counts. A dealership on its free first
- * month has paid nothing, so gets nothing off, and keeps its remaining free
- * days on the new plan instead.
+ * Only money that was really paid counts. A dealership with free days on
+ * its plan (from before plans were paid for up front) has paid nothing, so
+ * gets nothing off, and keeps its remaining free days on the new plan.
  *
  * upgrade_credit_for() and apply_payment() in schema.sql are the copies that
  * decide what is charged. This one is for the demo backend and for showing

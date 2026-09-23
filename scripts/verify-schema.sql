@@ -122,6 +122,16 @@ results as (
          and public.plan_lapsed('scale', now() - interval '49 hours', 'active'),
          'The grace period is not two days. Re-run schema.sql.'
   union all
+  select 'a plan nobody has paid for keeps its storefront closed',
+         public.plan_lapsed('growth', null, 'unpaid'),
+         'A dealership that signed up for a paid plan is open without paying. Re-run schema.sql.'
+  union all
+  select 'renewing only opens four days before the plan runs out',
+         coalesce(pg_get_functiondef(
+           to_regprocedure('public.start_payment(text, uuid, uuid, numeric, text, text, jsonb)')::oid)
+           like '%Renewing opens on%', false),
+         'A plan can be paid for again and again in advance. Re-run schema.sql.'
+  union all
   select 'a smaller plan has the right number of listings', public.plan_cap('free') = 5 and public.plan_cap('starter') = 25,
          'Plan limits in the database disagree with the app. Re-run schema.sql.'
   union all

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { createDealership, slugAvailable, signUp, signInAsDealer, LIVE } from '../backend';
+import { createDealership, slugAvailable, signUp, signInAsDealer, LIVE, PLANS } from '../backend';
+import { planMoney, planPrice } from '../lib/planPricing';
 import { Modal, Spinner, toast } from '../components/Ui';
 import { slugify, tint, inkOn } from '../lib/format';
 import { navigate } from '../lib/router';
@@ -13,12 +14,17 @@ const LOGOS = ['🚘', '🏁', '🌿', '⚡', '🔧', '🏆'];
  * will own it. The account has to exist before the tenant does: row-level
  * security refuses a dealership with no signed-in user behind it, and the
  * membership row that grants access is written alongside it in Postgres.
+ *
+ * A paid plan is paid for after sign-up, from Plan & billing, and the
+ * storefront stays closed until it is. There is no free month.
  */
 export default function SignupModal({ plan = 'free', session, onClose }) {
   // Someone already signed in (an account with no storefront yet) skips the
   // credentials step — they just need the tenant.
   const needsAccount = LIVE && !session;
   const lastStep = needsAccount ? 3 : 2;
+  const paid = planPrice(plan) > 0;
+  const planName = PLANS[plan]?.name || 'Free';
 
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -105,14 +111,14 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
           setBusy(false);
           return;
         }
-        toast(`${form.name.trim()} is live`, 'success');
       } else {
         const d = await createDealership(details());
         if (!LIVE) await signInAsDealer(d.id, `${d.name} admin`);
-        toast(`${d.name} is live`, 'success');
       }
+      // A paid plan goes straight to paying for it: that is what opens the storefront.
+      toast(paid ? `${form.name.trim()} is set up. Pay for ${planName} to open it` : `${form.name.trim()} is live`, 'success');
       onClose();
-      navigate('/dashboard/inventory');
+      navigate(paid ? '/dashboard/billing' : '/dashboard/inventory');
       // A hard reload is not needed — App re-reads the session on navigation.
       window.dispatchEvent(new Event('forecourt:session'));
     } catch (err) {
@@ -149,7 +155,9 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
     3: 'Create your login',
   };
   const subtitles = {
-    1: needsAccount ? 'Three quick steps, and nothing to pay today.' : 'Two steps, and nothing to pay today.',
+    1: `${needsAccount ? 'Three quick steps' : 'Two steps'}${paid
+      ? `, then you pay for ${planName} (${planMoney(plan)} a month) and your storefront opens.`
+      : '. Free, with no card.'}`,
     2: 'You can change any of this later.',
     3: 'This is how you will get back into your dashboard.',
   };

@@ -588,12 +588,22 @@ the warnings, and the two have to change together.
 
 **Nothing is ever deleted.** The dashboard stays fully open, the inventory and
 orders stay exactly as they were, and renewing puts the storefront back at
-once. Renewing early adds to what is left rather than throwing it away. Only
-platform staff delete a dealership, by hand.
+once. Only platform staff delete a dealership, by hand.
 
-Signing up on a paid plan starts the clock, which turns "Scale is free to
-anyone who picks it at signup" into a first month on the house. Free plans, and
-seeded or staff-granted ones with no renewal date, never lapse.
+**Renewing by hand opens four days before the end.** Until then the plan
+already running is just "Current plan" in Billing, and `start_payment()`
+refuses to take money for it, so nobody stacks month on month without meaning
+to. From four days out, or once it has run out, it is a Renew button, and the
+new period starts when the old one ends. The renewal job charges on the day
+itself, inside the window.
+
+**There is no free month.** Signing up on a paid plan creates the dealership
+with `plan_status = 'unpaid'`: the storefront is closed, exactly like a paused
+one, until the first payment, which starts the 31 days. The dealer can move to
+Free instead at any point and open straight away. Staff setting a plan from the
+console open it too, and the console says first that a paid plan set that way
+is a gift with no renewal date. Free plans, and seeded or staff-granted ones
+with no renewal date, never lapse.
 
 **Cancelling** is the dealer's own version of the same thing: the storefront
 goes dark, the dashboard and everything behind it stays. Paying again brings it

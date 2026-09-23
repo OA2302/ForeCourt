@@ -43,7 +43,9 @@ ${name} may suspend a storefront that lists something illegal, misrepresents a v
 
 ## 3. Plans, billing and what happens if you stop paying
 
-Plans and pricing are shown at sign-up and in your dashboard's Plan & billing section. A subscription runs for 31 days at a time, or a year if you pay yearly. Paid plans start with 31 days free.
+Plans and pricing are shown at sign-up and in your dashboard's Plan & billing section. A subscription runs for 31 days at a time, or a year if you pay yearly, from the day it is paid for. There is no free trial: a storefront on a paid plan opens once its first payment goes through, and the Free plan costs nothing.
+
+**Renewing by hand.** The plan you are on can be paid for again from four days before it runs out, or once it has; the new period starts when the current one ends, so nothing is lost by paying early in that window.
 
 **Automatic renewal.** When you pay for a plan by card and tick "Renew automatically", that card is charged the plan's price on each renewal date, and we email you a week before each charge. You can take the card off, or cancel, at any time in Plan & billing; nothing is charged after that. A plan paid by bank transfer, or with the box unticked, does not renew by itself.
 

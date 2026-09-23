@@ -161,6 +161,14 @@ export default function Platform({ session, onSignOut }) {
     if (planId === d.plan) return;
     const plan = PLANS[planId];
     const consequences = downgradeConsequences(d, d._vehicles, plan);
+    // A plan picked at sign-up and never paid for keeps the storefront shut.
+    // Any plan set from here opens it, and a paid one is then a gift: always
+    // said out loud before it happens.
+    if (d.planStatus === 'unpaid') {
+      consequences.unshift(planPrice(plan.id) > 0
+        ? `They signed up for ${PLANS[d.plan]?.name || d.plan} and have not paid. This gives them ${plan.name} for nothing, with no renewal date, so they are never billed for it until you change it. Their storefront opens now.`
+        : 'Their storefront opens now, on Free.');
+    }
     if (consequences.length > 0) { setConfirmPlan({ dealership: d, plan, consequences }); return; }
     applyPlan(d, plan);
   };
@@ -169,7 +177,7 @@ export default function Platform({ session, onSignOut }) {
     setConfirmPlan(null);
     setBusy(d.id);
     try {
-      await updateDealership(d.id, planChangePatch(d, plan));
+      await updateDealership(d.id, { ...planChangePatch(d, plan), ...(d.planStatus === 'unpaid' ? { planStatus: 'active' } : {}) });
       await load();
       toast(`${d.name} → ${plan.name}`, 'success');
     } catch (err) { toast(err.message, 'error'); }
@@ -463,6 +471,11 @@ export default function Platform({ session, onSignOut }) {
                             >
                               {Object.values(PLANS).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                             </select>
+                            {d.planStatus === 'unpaid' && (
+                              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }} title="Signed up for this plan and has not paid, so the storefront is closed">
+                                Not paid yet
+                              </div>
+                            )}
                           </td>
                           <td className="hide-md" data-label="Joined" style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(d.createdAt)}</td>
                           <td data-label="Status">

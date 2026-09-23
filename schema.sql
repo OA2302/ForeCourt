@@ -723,14 +723,15 @@ as $$
   select case p_plan when 'starter' then 1 when 'growth' then 2 when 'scale' then 3 else 0 end;
 $$;
 
--- A subscription runs 31 days, then gets one day's grace, then the storefront
+-- A subscription runs 31 days, then gets two days' grace, then the storefront
 -- stops being public. Derived from the renewal date rather than flipped by a
--- scheduled job: there is no cron here, and a date cannot drift out of step
--- with itself the way a status column can.
+-- scheduled job, because a date cannot drift out of step with itself the way
+-- a status column can.
 --
 -- A free plan never lapses, and neither does a paid one with no renewal date
 -- (seeded or staff-granted) — silence means "not billed", not "overdue".
--- plan_status = 'lapsed' is the manual override for staff.
+-- plan_status = 'lapsed' is the manual override for staff; 'unpaid' is a paid
+-- plan picked at sign-up that nobody has paid for yet.
 create or replace function public.plan_lapsed(p_plan text, p_renews_at timestamptz, p_plan_status text)
 returns boolean
 language sql
@@ -738,8 +739,8 @@ stable
 as $$
   select p_plan_status in ('lapsed', 'cancelled')
       or (public.plan_price(p_plan) > 0
-          and p_renews_at is not null
-          and now() > p_renews_at + interval '2 days');
+          and (p_plan_status = 'unpaid'
+               or (p_renews_at is not null and now() > p_renews_at + interval '2 days')));
 $$;
 
 -- ── Cancelling, and coming back ───────────────────────────────────────────
@@ -766,6 +767,9 @@ begin
   end if;
   if d.plan_status = 'cancelled' then
     raise exception 'This subscription is already cancelled';
+  end if;
+  if d.plan_status = 'unpaid' then
+    raise exception 'There is nothing to cancel yet: this plan has not been paid for. Move to Free instead.' using errcode = '22023';
   end if;
   if d.plan_cancelled_at is not null and d.plan_cancelled_at > now() - interval '30 days' then
     raise exception 'You cancelled on % — cancelling is once a month, so the next time is %',
@@ -924,6 +928,17 @@ begin
     -- most of its year left can be worth more than a month of the next plan
     -- up, and a payment still has to be for something.
     select * into cur from public.dealerships where id = p_dealership;
+    -- Paying for the plan already running only opens four days before its
+    -- time runs out, or once it has. Earlier than that it would stack month
+    -- on month with no end. The renewal job charges on the day itself, so it
+    -- is always inside this. A cancelled plan with time left switches back
+    -- on for nothing, through resume_plan(), rather than paying again.
+    if cur.plan = p_detail->>'plan' and cur.plan_status in ('active', 'cancelled')
+       and cur.plan_renews_at > now() + interval '4 days' then
+      raise exception 'Your % plan is paid up to %. Renewing opens on %.',
+        initcap(cur.plan), to_char(cur.plan_renews_at, 'FMDD Mon YYYY'),
+        to_char(cur.plan_renews_at - interval '4 days', 'FMDD Mon YYYY') using errcode = '22023';
+    end if;
     owed := public.plan_price(p_detail->>'plan', coalesce(p_detail->>'term', 'month'));
     v_credit := least(public.upgrade_credit_for(p_dealership, p_detail->>'plan'), greatest(owed - 1, 0));
     if upper(coalesce(nullif(p_currency, ''), public.plan_currency())) <> public.plan_currency()
@@ -1347,11 +1362,11 @@ as $$
 declare
   created public.dealerships;
 begin
-  -- Signing up picks a plan without paying for it, which used to mean Scale
-  -- was free to anyone who asked. Starting the 31-day clock here turns that
-  -- into a first month on the house: real from day one, and it runs out.
-  -- Free stays free, so it gets no renewal date at all.
-  insert into public.dealerships (slug, name, tagline, city, email, phone, logo, accent, sells, rents, plan, plan_renews_at)
+  -- Signing up picks a plan without paying for it. There is no free month:
+  -- a paid plan starts 'unpaid', with its storefront closed, until its first
+  -- payment opens it, and the dealer can move to Free at any point instead.
+  -- Free is live at once and never has a renewal date.
+  insert into public.dealerships (slug, name, tagline, city, email, phone, logo, accent, sells, rents, plan, plan_status, plan_renews_at)
   values (
     public.unique_slug(coalesce(nullif(d->>'slug', ''), d->>'name')),
     coalesce(nullif(trim(d->>'name'), ''), 'New dealership'),
@@ -1363,9 +1378,9 @@ begin
     coalesce(nullif(d->>'accent', ''), '#2451d6'),
     coalesce((d->>'sells')::boolean, true),
     coalesce((d->>'rents')::boolean, false),
-    coalesce(nullif(d->>'plan', ''), 'starter'),
-    case when public.plan_price(coalesce(nullif(d->>'plan', ''), 'starter')) > 0
-         then now() + interval '31 days' end
+    coalesce(nullif(d->>'plan', ''), 'free'),
+    case when public.plan_price(coalesce(nullif(d->>'plan', ''), 'free')) > 0 then 'unpaid' else 'active' end,
+    null
   )
   returning * into created;
 

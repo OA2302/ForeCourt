@@ -34,6 +34,7 @@ const SWEEP_SECRET = Deno.env.get('NOTIFY_SWEEP_SECRET') ?? '';
 // Mirrors src/lib/subscription.js and plan_lapsed() / plan_renewals_due().
 const GRACE_DAYS = 2;
 const RETRY_DAYS = 14;
+const RENEW_WINDOW_DAYS = 4; // paying for the plan already running opens this long before it ends
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
@@ -226,17 +227,23 @@ async function welcome(d: any) {
   const p = await platform();
   const storefront = SITE ? `${SITE}/d/${d.slug}` : `/d/${d.slug}`;
   const price = Number(p.prices[d.plan] || 0);
+  // A paid plan picked at sign-up is closed to customers until it is paid for.
+  const unpaid = price > 0 && d.plan_status === 'unpaid';
 
   await send(
     d.email,
     `Welcome to ${p.brand}, ${d.name}`,
-    layout('Your storefront is live', [
-      `Hello. ${esc(d.name)} is set up, and <a href="${storefront}">${storefront}</a> is already working. Send that link to a customer and they can browse your cars, ask about one, and pay a deposit without ringing anybody.`,
+    layout(unpaid ? 'Your dealership is set up' : 'Your storefront is live', [
+      unpaid
+        ? `Hello. ${esc(d.name)} is set up at <a href="${storefront}">${storefront}</a>. It opens to customers as soon as your plan is paid for. Until then they see a short page saying you are not open yet.`
+        : `Hello. ${esc(d.name)} is set up, and <a href="${storefront}">${storefront}</a> is already working. Send that link to a customer and they can browse your cars and ask about one without ringing anybody.`,
       `<strong>What ${esc(p.brand)} does:</strong> it gives you your own site, with your name and your colours on it, and keeps your stock, your enquiries and your bookings in one dashboard. Customers get an account that works across every dealership here, so a returning buyer never fills the same form twice.`,
       '<strong>Worth doing first:</strong> add a few cars with real photos, set your opening hours and phone number, and choose how you want to be paid in Getting paid.',
-      price > 0
-        ? `You are on the <strong>${planName(d.plan)}</strong> plan at ${money(price, p.currency)} a month, and the first month is free. It renews on <strong>${day(d.plan_renews_at)}</strong>. Pay for it in Plan & billing and tick "renew automatically", and it charges that card each month from then on; we email you a week before each one.`
-        : 'You are on the <strong>Free</strong> plan, which does not expire. Upgrade whenever you outgrow it.',
+      unpaid
+        ? `You picked the <strong>${planName(d.plan)}</strong> plan, at ${money(price, p.currency)} a month. Pay for it in Plan & billing and your storefront opens straight away. Tick "Renew automatically" and it renews itself on that card each month, with an email a week before each charge. Or move to Free, which costs nothing and never expires.`
+        : price > 0
+          ? `You are on the <strong>${planName(d.plan)}</strong> plan at ${money(price, p.currency)} a month.`
+          : 'You are on the <strong>Free</strong> plan, which does not expire. Upgrade whenever you outgrow it.',
     ], SITE ? { label: 'Open your dashboard', href: `${SITE}/dashboard/overview` } : undefined, await toDealer()),
   );
 }
@@ -273,17 +280,18 @@ async function planDue(d: any) {
   const p = await platform();
   const price = Number(p.prices[d.plan] || 0);
   const card = await cardOf(d.id);
+  const opens = day(plus(d.plan_renews_at, -RENEW_WINDOW_DAYS));
   await send(
     d.email,
     card ? `${d.name}: your ${planName(d.plan)} plan renews on ${day(d.plan_renews_at)}` : `${d.name}: your ${planName(d.plan)} plan runs out on ${day(d.plan_renews_at)}`,
     layout('A week to go', card ? [
       `Your <strong>${planName(d.plan)}</strong> plan renews on <strong>${day(d.plan_renews_at)}</strong>. We will charge ${card.label}${price > 0 ? ` ${money(price, p.currency)}` : ''} that morning.`,
-      'Nothing to do if that card is still good. To use a different one, pay once with it in Plan & billing and tick "renew automatically"; to stop renewing, remove the card there.',
+      `Nothing to do if that card is still good. To use a different one, pay with it in Plan & billing from ${opens} and tick "Renew automatically"; to stop renewing, remove the card there.`,
     ] : [
       `Your <strong>${planName(d.plan)}</strong> plan runs out on <strong>${day(d.plan_renews_at)}</strong>${price > 0 ? `. Renewing costs ${money(price, p.currency)}` : ''}.`,
-      'It will not renew by itself, because there is no card on it. Pay in Plan & billing before then. Paying early adds the days you have left on rather than losing them.',
+      `It will not renew by itself, because there is no card on it. You can pay in Plan & billing from <strong>${opens}</strong>, four days before it runs out, and the new month starts when this one ends, so nothing is lost by paying then.`,
       `Paying for a year costs ${p.yearlyMonths} months instead of 12.`,
-    ], billingUrl ? { label: card ? 'See your billing' : 'Renew now', href: billingUrl } : undefined, await toDealer()),
+    ], billingUrl ? { label: 'See your billing', href: billingUrl } : undefined, await toDealer()),
   );
 }
 

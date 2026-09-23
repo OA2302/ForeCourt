@@ -8,6 +8,7 @@ import { keyProblem } from '../lib/payouts';
 import { planPrice, planCurrency } from '../lib/planPricing';
 import { upgradeCredit as creditRule, planPeriod, usableCredit } from '../lib/upgrade';
 import { moveDownBlocked, planRank } from '../lib/plans';
+import { RENEW_WINDOW_DAYS } from '../lib/subscription';
 import { PLANS } from './seed';
 
 /**
@@ -127,16 +128,17 @@ export async function createDealership(data) {
   const d = {
     id: uid('dl'),
     status: 'active',
-    plan: 'starter',
+    plan: 'free',
     logo: '🚘',
     accent: '#2451d6',
     modes: { sale: true, rent: false },
     createdAt: new Date().toISOString(),
     ...data,
   };
-  // Mirrors new_dealership_for(): a paid plan picked at signup starts its
-  // 31-day clock now, so the first month is on the house rather than forever.
-  if (planPrice(d.plan) > 0) d.planRenewsAt = new Date(Date.now() + 31 * 86_400_000).toISOString();
+  // Mirrors new_dealership_for(): a paid plan picked at sign-up is 'unpaid',
+  // with its storefront closed, until its first payment. No free month.
+  d.planStatus = planPrice(d.plan) > 0 ? 'unpaid' : 'active';
+  d.planRenewsAt = null;
   db().dealerships.push(d);
   save();
   return clone(d);
@@ -669,6 +671,7 @@ export async function cancelPlan() {
   const d = db().dealerships.find((x) => x.id === me?.dealershipId);
   if (!d) throw new Error('You do not run a dealership');
   if (d.planStatus === 'cancelled') throw new Error('This subscription is already cancelled');
+  if (d.planStatus === 'unpaid') throw new Error('There is nothing to cancel yet: this plan has not been paid for. Move to Free instead.');
   const last = Date.parse(d.planCancelledAt || '');
   if (last && last > Date.now() - 30 * 86_400_000) {
     throw new Error('Cancelling is once a month. The next time is '
@@ -993,6 +996,14 @@ export async function startPayment({ kind, dealershipId, subjectId, amount, curr
     const dealer = db().dealerships.find((x) => x.id === dealershipId);
     const blocked = dealer && moveDownBlocked(dealer, db().vehicles.filter((v) => v.dealershipId === dealer.id), PLANS[detail?.plan] || PLANS.free);
     if (blocked) throw new Error(blocked);
+    // The plan already running opens for paying four days before it ends,
+    // the same check start_payment() makes.
+    const ends = Date.parse(dealer?.planRenewsAt || '');
+    if (dealer && dealer.plan === detail?.plan && ['active', 'cancelled'].includes(dealer.planStatus || 'active')
+        && ends > Date.now() + RENEW_WINDOW_DAYS * 86_400_000) {
+      const fmt = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      throw new Error(`Your ${PLANS[dealer.plan]?.name || dealer.plan} plan is paid up to ${fmt(ends)}. Renewing opens on ${fmt(ends - RENEW_WINDOW_DAYS * 86_400_000)}.`);
+    }
     const price = planPrice(detail?.plan, detail?.term || 'month');
     const credit = usableCredit(creditFor(dealer, detail?.plan), price);
     if (Number(amount) + credit < price) {
