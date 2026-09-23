@@ -1,14 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
-import { cardSrcSet } from '../lib/image';
+import { cardSrcSet, cardUrl } from '../lib/image';
 import { brand } from '../lib/brand';
 import {
-  myOrders, myBookings, listSavedVehicles, listVehicles, listDealerships, getDealership,
+  myOrders, myBookings, listSavedVehicles, getVehicle, listDealerships, getDealership,
   getCustomerProfile, saveCustomerProfile, unsaveVehicle, signOut,
   startPayment, paymentsMode, notify, cancelMine,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Spinner, Confirm, toast } from '../components/Ui';
-import { IStore, ILogout, IExternal, ICar, IHeart, ITag, IKey, ICard } from '../components/Icons';
+import { IStore, ILogout, IExternal, ICar, IHeart, ICard } from '../components/Icons';
 import { date, shortDate, miles } from '../lib/format';
 import { money } from '../lib/money';
 import useBrand, { useSiteIdentity } from '../storefront/useBrand';
@@ -18,10 +18,6 @@ import CustomerAuth from './CustomerAuth';
 import AccountSettings from '../components/AccountSettings';
 import PaymentSheet from '../components/PaymentSheet';
 
-const TONE = {
-  pending: 'amber', confirmed: 'accent', completed: 'green',
-  active: 'violet', returned: 'green', cancelled: 'grey', refunded: 'grey',
-};
 
 // A booking left "active" past its own return date needs its own word —
 // not a status the dealer has to remember to set by hand, just true or not.
@@ -34,11 +30,116 @@ const overdue = (b) => b.status === 'active' && new Date(`${b.to}T00:00:00`) < n
  * read like an invitation to go shopping at a different one — that belongs
  * to the dealership whose link they were given, not to Forecourt.
  */
+
+/**
+ * One order or one hire, written the way a customer would describe it rather
+ * than the way the database stores it. Nobody thinks of their car as a row
+ * with an intent of "enquiry" and a payment_status of "unpaid"; they think
+ * "I asked about it and I am still waiting to hear back".
+ */
+function story(kind, row, dealerName, late) {
+  const who = dealerName || 'the dealership';
+  if (row.status === 'cancelled') return 'Cancelled.';
+  if (row.paymentStatus === 'refunded') return `Refunded by ${who}.`;
+
+  if (kind === 'booking') {
+    if (late) return `This was due back on ${shortDate(row.to)}. Give ${who} a ring.`;
+    if (row.status === 'returned') return 'Returned, and that is that.';
+    if (row.status === 'active') return `Out with you now, back on ${shortDate(row.to)}.`;
+    if (row.status === 'pending') return `Waiting for ${who} to confirm these dates.`;
+    if (row.paymentStatus === 'paid') return `Paid in full. Collect it on ${shortDate(row.from)}.`;
+    if (row.paymentStatus === 'deposit_paid') return `Deposit paid. The rest is settled with ${who} when you collect.`;
+    return `Confirmed for ${shortDate(row.from)}. ${who} will be in touch.`;
+  }
+
+  if (row.status === 'completed') return 'All done.';
+  if (row.status === 'pending') {
+    return row.intent === 'test_drive'
+      ? `Waiting for ${who} to confirm your test drive.`
+      : `Waiting for ${who} to come back to you.`;
+  }
+  if (row.paymentStatus === 'paid') return 'Paid in full.';
+  if (row.paymentStatus === 'deposit_paid') return `Deposit paid, so it is being held for you. The balance is arranged with ${who}.`;
+  return `${who} has confirmed this and will be in touch.`;
+}
+
+/** The short label on the pill, which is the status a person would use. */
+function badge(kind, row, late) {
+  if (late) return { tone: 'red', text: 'Overdue' };
+  if (row.status === 'cancelled') return { tone: 'grey', text: 'Cancelled' };
+  if (row.status === 'completed' || row.status === 'returned') return { tone: 'grey', text: 'Finished' };
+  if (row.status === 'active') return { tone: 'green', text: 'With you' };
+  if (row.status === 'pending') return { tone: 'amber', text: 'Waiting' };
+  if (row.paymentStatus === 'paid') return { tone: 'green', text: 'Paid' };
+  return { tone: 'accent', text: 'Confirmed' };
+}
+
+function Deal({ kind, row, dealer, shot, late, owed, canPay, canCancel, onPay, onCancel }) {
+  const rent = kind === 'booking';
+  const pill = badge(kind, row, late);
+  const cur = { currency: row.currency };
+
+  return (
+    <article className="deal">
+      <div className="deal-shot">
+        {shot ? <img src={shot} alt="" loading="lazy" decoding="async" /> : <ICar />}
+      </div>
+
+      <div className="deal-body">
+        <div className="deal-top">
+          <h3 className="deal-name">{row.vehicleName}</h3>
+          <span className={`pill pill-${pill.tone}`}><span className="pill-dot" />{pill.text}</span>
+        </div>
+
+        <p className="deal-story">{story(kind, row, dealer?.name, late)}</p>
+
+        <div className="deal-facts">
+          {dealer && <Link to={`/d/${dealer.slug}`} className="link-quiet">{dealer.name}<IExternal /></Link>}
+          {rent
+            ? <span>{shortDate(row.from)} to {shortDate(row.to)}, {row.days} day{row.days !== 1 ? 's' : ''}</span>
+            : <span>Asked {date(row.createdAt)}</span>}
+          {/* An enquiry owes nothing, so showing the sticker price beside it
+              only makes people think they have been billed for a car. */}
+          {(rent || row.paymentStatus !== 'unpaid') && (
+            <span className="mono">
+              {money(rent ? row.total : row.amount, cur)}
+              {row.amountPaid > 0 && row.amountPaid < (rent ? row.total : row.amount)
+                && <> · {money(row.amountPaid, cur)} paid</>}
+            </span>
+          )}
+        </div>
+
+        {row.dealerNote && (
+          <p className="deal-note">
+            <strong>{dealer?.name || 'The dealership'}:</strong> {row.dealerNote}
+          </p>
+        )}
+
+        {(canPay || canCancel) && (
+          <div className="deal-acts">
+            {canPay && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={onPay}>
+                <ICard />Pay {money(owed, cur)}
+              </button>
+            )}
+            {canCancel && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
+                Cancel this {rent ? 'booking' : 'order'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
 export default function AccountPage({ session, tab = 'profile', onSignOut }) {
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [saved, setSaved] = useState([]);
+  const [cars, setCars] = useState(() => new Map());   // vehicle id → the row, for photos
   const [stores, setStores] = useState([]);
   const [profile, setProfile] = useState({ fullName: '', phone: '' });
   const [savingProfile, setSavingProfile] = useState(false);
@@ -69,12 +170,19 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
     setStores(dealers);
     if (p) setProfile({ fullName: p.fullName || '', phone: p.phone || '' });
 
-    if (savedIds.length) {
-      const all = await listVehicles();
-      setSaved(all.filter((v) => savedIds.includes(v.id)));
-    } else {
-      setSaved([]);
-    }
+    // Only the vehicles this customer actually has something to do with.
+    // This used to call listVehicles() with no filter, which fetches every car
+    // on the platform to show a handful of saved ones — fine at ninety cars,
+    // not at nine thousand.
+    const wanted = [...new Set([
+      ...savedIds,
+      ...o.map((x) => x.vehicleId),
+      ...b.map((x) => x.vehicleId),
+    ].filter(Boolean))];
+    const rows = (await Promise.all(wanted.map((id) => getVehicle(id).catch(() => null)))).filter(Boolean);
+    const byId = new Map(rows.map((v) => [v.id, v]));
+    setCars(byId);
+    setSaved(savedIds.map((id) => byId.get(id)).filter(Boolean));
     setLoading(false);
   }, [session]);
 
@@ -199,6 +307,22 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
   const onOrders = tab === 'orders';
   const nothingToOrder = !orders.length && !bookings.length;
 
+  // Orders and hires are the same thing to a customer -- a car they are in
+  // the middle of getting -- so they share one list, newest first, split by
+  // whether anything is still expected to happen.
+  const shotOf = (vehicleId) => {
+    const full = cars.get(vehicleId)?.images?.[0];
+    return full ? (cardUrl(full) || full) : null;
+  };
+
+  const DONE = ['completed', 'cancelled', 'returned'];
+  const deals = [
+    ...orders.map((row) => ({ kind: 'order', row })),
+    ...bookings.map((row) => ({ kind: 'booking', row })),
+  ].sort((a, b) => new Date(b.row.createdAt) - new Date(a.row.createdAt));
+  const live = deals.filter(({ row }) => !DONE.includes(row.status));
+  const past = deals.filter(({ row }) => DONE.includes(row.status));
+
   return (
     <div className="dash">
       <div className="dash-main">
@@ -225,11 +349,11 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           </div>
         </header>
 
-        <div className="dash-body">
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Link to="/account" className={`btn btn-sm ${onOrders ? 'btn-ghost' : 'btn-primary'}`}>Your account</Link>
-            <Link to="/account/orders" className={`btn btn-sm ${onOrders ? 'btn-primary' : 'btn-ghost'}`}>Orders</Link>
-          </div>
+        <div className="dash-body acct">
+          <nav className="acct-tabs">
+            <Link to="/account" className={`acct-tab${onOrders ? '' : ' on'}`}>Your account</Link>
+            <Link to="/account/orders" className={`acct-tab${onOrders ? ' on' : ''}`}>Orders and hires</Link>
+          </nav>
 
           {onOrders ? (
             <>
@@ -241,135 +365,33 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
                 />
               )}
 
-              {/* ── Orders ──────────────────────────────────────── */}
-              {orders.length > 0 && (
-                <div className="sec">
-                  <div className="sec-hd">
-                    <div>
-                      <div className="sec-h"><ITag />Orders</div>
-                      <div className="sec-s">{orders.length} order{orders.length !== 1 ? 's' : ''}.</div>
-                    </div>
-                  </div>
-                  <div className="sec-bd flush">
-                    <div className="tbl-wrap" style={{ border: 'none', borderRadius: 0 }}>
-                      <table className="tbl">
-                        <thead>
-                          <tr><th>Vehicle</th><th>Dealership</th><th>Amount</th><th>Paid</th><th>Placed</th><th>Status</th></tr>
-                        </thead>
-                        <tbody>
-                          {orders.map((o) => {
-                            const d = storeFor(o.dealershipId);
-                            return (
-                              <tr key={o.id}>
-                                <td style={{ fontWeight: 600 }}>
-                                  {o.vehicleName}
-                                  {o.dealerNote && (
-                                    <div className="row-quote" style={{ borderLeft: '2px solid var(--accent)' }}>
-                                      {d?.name || 'The dealership'} says: {o.dealerNote}
-                                    </div>
-                                  )}
-                                </td>
-                                <td>
-                                  {d ? <Link to={`/d/${d.slug}`} className="link-quiet">{d.name}<IExternal /></Link> : '—'}
-                                </td>
-                                <td className="mono">{money(o.amount, { currency: o.currency })}</td>
-                                <td>
-                                  {o.paymentStatus === 'paid' ? <span className="pill pill-green"><span className="pill-dot" />paid</span>
-                                    : o.paymentStatus === 'deposit_paid' ? <span className="pill pill-accent"><span className="pill-dot" />deposit</span>
-                                    : o.paymentStatus === 'refunded' ? <span className="pill pill-grey">refunded</span>
-                                    : <span className="pill pill-grey">enquiry</span>}
-                                  {o.status === 'confirmed' && balanceDue('order', o) > 0 && (
-                                    <button className="btn btn-primary btn-sm" style={{ marginLeft: 8 }}
-                                      onClick={() => payNow('order', o)}>
-                                      <ICard />Pay {money(balanceDue('order', o), { currency: o.currency })}
-                                    </button>
-                                  )}
-                                </td>
-                                <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(o.createdAt)}</td>
-                                <td>
-                                  <span className={`pill pill-${TONE[o.status] || 'grey'}`} style={{ textTransform: 'capitalize' }}>{o.status}</span>
-                                  {canCancel('order', o) && (
-                                    <button type="button" className="row-note link" style={{ display: 'block' }}
-                                      onClick={() => setDropping({ kind: 'order', row: o })}>
-                                      cancel this order
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* ── Bookings ────────────────────────────────────── */}
-              {bookings.length > 0 && (
-                <div className="sec">
-                  <div className="sec-hd">
-                    <div>
-                      <div className="sec-h"><IKey />Rentals</div>
-                      <div className="sec-s">{bookings.length} booking{bookings.length !== 1 ? 's' : ''}.</div>
-                    </div>
-                  </div>
-                  <div className="sec-bd flush">
-                    <div className="tbl-wrap" style={{ border: 'none', borderRadius: 0 }}>
-                      <table className="tbl">
-                        <thead>
-                          <tr><th>Vehicle</th><th>Dealership</th><th>Dates</th><th>Total</th><th>Status</th></tr>
-                        </thead>
-                        <tbody>
-                          {bookings.map((b) => {
-                            const d = storeFor(b.dealershipId);
-                            const late = overdue(b);
-                            return (
-                              <tr key={b.id}>
-                                <td style={{ fontWeight: 600 }}>
-                                  {b.vehicleName}
-                                  {b.dealerNote && (
-                                    <div className="row-quote" style={{ borderLeft: '2px solid var(--accent)' }}>
-                                      {d?.name || 'The dealership'} says: {b.dealerNote}
-                                    </div>
-                                  )}
-                                </td>
-                                <td>
-                                  {d ? <Link to={`/d/${d.slug}`} className="link-quiet">{d.name}<IExternal /></Link> : '—'}
-                                </td>
-                                <td style={{ whiteSpace: 'nowrap' }}>
-                                  {shortDate(b.from)} → {shortDate(b.to)}
-                                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>{b.days} day{b.days !== 1 ? 's' : ''}</div>
-                                </td>
-                                <td className="mono">{money(b.total, { currency: b.currency })}</td>
-                                <td>
-                                  {late ? (
-                                    <span className="pill pill-red" title={`Due back ${shortDate(b.to)}`}><span className="pill-dot" />overdue</span>
-                                  ) : (
-                                    <span className={`pill pill-${TONE[b.status] || 'grey'}`} style={{ textTransform: 'capitalize' }}>{b.status}</span>
-                                  )}
-                                  {b.status === 'confirmed' && balanceDue('booking', b) > 0 && (
-                                    <button className="btn btn-primary btn-sm" style={{ marginLeft: 8 }}
-                                      onClick={() => payNow('booking', b)}>
-                                      <ICard />Pay {money(balanceDue('booking', b), { currency: b.currency })}
-                                    </button>
-                                  )}
-                                  {canCancel('booking', b) && (
-                                    <button type="button" className="row-note link" style={{ display: 'block' }}
-                                      onClick={() => setDropping({ kind: 'booking', row: b })}>
-                                      cancel this booking
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              )}
+              {[['Happening now', live], ['Finished', past]].map(([heading, rows]) => (
+                rows.length > 0 && (
+                  <section className="deals" key={heading}>
+                    <h2 className="deals-h">{heading}</h2>
+                    {rows.map(({ kind, row }) => {
+                      const d = storeFor(row.dealershipId);
+                      const late = kind === 'booking' && overdue(row);
+                      const owed = balanceDue(kind, row);
+                      return (
+                        <Deal
+                          key={`${kind}-${row.id}`}
+                          kind={kind}
+                          row={row}
+                          dealer={d}
+                          shot={shotOf(row.vehicleId)}
+                          late={late}
+                          owed={owed}
+                          canPay={row.status === 'confirmed' && owed > 0}
+                          canCancel={canCancel(kind, row)}
+                          onPay={() => payNow(kind, row)}
+                          onCancel={() => setDropping({ kind, row })}
+                        />
+                      );
+                    })}
+                  </section>
+                )
+              ))}
             </>
           ) : (
             <>

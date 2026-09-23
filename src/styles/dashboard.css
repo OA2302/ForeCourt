@@ -484,13 +484,6 @@
 .auth-tick.bad{font-size:26px;font-weight:800}
 
 /* ── Danger zone ─────────────────────────────────────────────── */
-.danger-zone{
-  display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:space-between;
-  margin-top:22px;padding-top:18px;border-top:1px solid var(--red-line);
-}
-.danger-zone strong{color:var(--red);font-size:13.5px}
-.danger-zone .hint{margin-top:3px;max-width:52ch}
-
 /* ── What the assistant has been told ────────────────────────── */
 .gap-row{
   display:flex;align-items:center;gap:10px;flex-wrap:wrap;
@@ -634,3 +627,70 @@
 
 /* Plan prices, the currency and the yearly discount, side by side. */
 .price-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+
+/* ── A customer's own orders and hires ───────────────────────── */
+/* Two tables with different columns, read as a spreadsheet. Nobody thinks of
+   their car as a row with an intent of "enquiry"; they think "I asked about
+   it and I am waiting". One card each, newest first, orders and hires
+   together, because to the person buying they are the same errand. */
+.deals{margin-bottom:30px}
+.deals-h{
+  font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--faint);margin:0 0 12px;
+}
+.deal{
+  display:flex;gap:16px;padding:16px;margin-bottom:12px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r);
+  box-shadow:var(--sh-sm);
+}
+.deal-shot{
+  width:116px;aspect-ratio:4/3;flex-shrink:0;overflow:hidden;
+  border-radius:var(--r-sm);background:var(--surface-2);
+  display:grid;place-items:center;color:var(--faint);
+}
+.deal-shot img{width:100%;height:100%;object-fit:cover;display:block}
+.deal-shot svg{width:26px;height:26px}
+.deal-body{flex:1;min-width:0}
+.deal-top{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.deal-name{font-size:15.5px;font-weight:680;letter-spacing:-0.02em;margin:0;flex:1;min-width:0}
+.deal-story{font-size:13.5px;line-height:1.55;color:var(--ink-2);margin:6px 0 0}
+.deal-facts{
+  display:flex;gap:14px;flex-wrap:wrap;align-items:center;
+  margin-top:9px;font-size:12.5px;color:var(--muted);
+}
+.deal-note{
+  font-size:12.5px;line-height:1.55;color:var(--ink-2);margin:11px 0 0;
+  padding:9px 12px;border-left:2px solid var(--accent);
+  background:var(--surface-2);border-radius:0 var(--r-xs) var(--r-xs) 0;
+}
+.deal-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
+
+@media(max-width:560px){
+  .deal{gap:12px;padding:13px}
+  .deal-shot{width:84px}
+  .deal-name{font-size:14.5px}
+  .deal-acts .btn{flex:1}
+}
+
+/* A form is read one field at a time, so its fields do not need the whole
+   width of a 1280px screen. A name is short; the box should look short. */
+.acct{max-width:780px}
+.acct .fgrid{grid-template-columns:repeat(auto-fit,minmax(200px,320px))}
+
+/* Tabs, rather than two loose buttons sitting above the page. */
+.acct-tabs{display:flex;gap:2px;margin-bottom:20px;border-bottom:1px solid var(--border)}
+.acct-tab{
+  padding:10px 2px;margin-right:24px;margin-bottom:-1px;
+  font-size:13.5px;font-weight:600;color:var(--muted);
+  border-bottom:2px solid transparent;transition:color .15s,border-color .15s;
+}
+.acct-tab:hover{color:var(--ink)}
+.acct-tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+
+/* Closing an account for good gets its own card, not a line under the
+   password form. The red edge is the only thing on the page wearing it. */
+.sec-danger{border-color:var(--red-line)}
+.sec-danger .sec-hd{border-bottom-color:var(--red-line)}
+.sec-danger .sec-h{color:var(--red)}
+.sec-bd.danger-zone{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.sec-bd.danger-zone .hint{margin:0;max-width:52ch}

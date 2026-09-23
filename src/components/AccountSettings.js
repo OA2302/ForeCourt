@@ -51,63 +51,74 @@ export default function AccountSettings({ session, onDeleted }) {
   const canSelfDelete = session?.role === 'customer';
 
   return (
-    <div className="sec">
-      <div className="sec-hd">
-        <div>
-          <div className="sec-h">Account settings</div>
-          <div className="sec-s">
-            {session?.email ? <>Signed in as <strong className="mono">{session.email}</strong>.</> : 'Your login.'}
+    <>
+      <div className="sec">
+        <div className="sec-hd">
+          <div>
+            <div className="sec-h">Account settings</div>
+            <div className="sec-s">
+              {session?.email ? <>Signed in as <strong className="mono">{session.email}</strong>.</> : 'Your login.'}
+            </div>
           </div>
+        </div>
+
+        <div className="sec-bd">
+          <form onSubmit={submit}>
+            <div className="fgrid">
+              <div className="field">
+                <label className="label">New password</label>
+                <input
+                  className={`input${errors.password ? ' bad' : ''}`} type="password" value={password}
+                  autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} disabled={busy}
+                />
+                {errors.password ? <span className="err">{errors.password}</span>
+                  : <span className="hint">At least 8 characters.</span>}
+              </div>
+
+              <div className="field">
+                <label className="label">Confirm new password</label>
+                <input
+                  className={`input${errors.confirm ? ' bad' : ''}`} type="password" value={confirm}
+                  autoComplete="new-password" onChange={(e) => setConfirm(e.target.value)} disabled={busy}
+                />
+                {errors.confirm && <span className="err">{errors.confirm}</span>}
+              </div>
+            </div>
+
+            {errors.form && <span className="err" style={{ display: 'block', marginTop: 10 }}>{errors.form}</span>}
+
+            <div className="form-acts">
+              <button className="btn btn-primary" type="submit" disabled={busy}>
+                {busy ? <><Spinner size={14} />Saving…</> : 'Change password'}
+              </button>
+            </div>
+          </form>
         </div>
       </div>
 
-      <div className="sec-bd">
-        <form onSubmit={submit}>
-          <div className="fgrid">
-            <div className="field">
-              <label className="label">New password</label>
-              <input
-                className={`input${errors.password ? ' bad' : ''}`} type="password" value={password}
-                autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} disabled={busy}
-              />
-              {errors.password ? <span className="err">{errors.password}</span>
-                : <span className="hint">At least 8 characters.</span>}
-            </div>
-
-            <div className="field">
-              <label className="label">Confirm new password</label>
-              <input
-                className={`input${errors.confirm ? ' bad' : ''}`} type="password" value={confirm}
-                autoComplete="new-password" onChange={(e) => setConfirm(e.target.value)} disabled={busy}
-              />
-              {errors.confirm && <span className="err">{errors.confirm}</span>}
-            </div>
-          </div>
-
-          {errors.form && <span className="err" style={{ display: 'block', marginTop: 10 }}>{errors.form}</span>}
-
-          <div className="form-acts">
-            <button className="btn btn-primary" type="submit" disabled={busy}>
-              {busy ? <><Spinner size={14} />Saving…</> : 'Change password'}
-            </button>
-          </div>
-        </form>
-
-        {canSelfDelete && (
-          <div className="danger-zone">
+      {/* Its own card. Closing an account for good is not a footnote under
+          "change your password", and sitting in the same box made it read
+          like one more setting. */}
+      {canSelfDelete && (
+        <div className="sec sec-danger">
+          <div className="sec-hd">
             <div>
-              <strong>Delete your account</strong>
-              <p className="hint">
-                Removes your profile and saved cars for good. Past orders stay with the dealerships that made
-                them, just no longer linked to you. This cannot be undone.
-              </p>
+              <div className="sec-h">Close this account</div>
+              <div className="sec-s">There is no way back from this one.</div>
             </div>
+          </div>
+          <div className="sec-bd danger-zone">
+            <p className="hint">
+              Your profile and your saved cars go for good. Orders you have already placed stay with the
+              dealerships that took them, as their own business records, but nothing links them to you
+              afterwards.
+            </p>
             <button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>
               Delete account
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {confirmDelete && (
         <Confirm
@@ -118,6 +129,6 @@ export default function AccountSettings({ session, onDeleted }) {
           onCancel={() => setConfirmDelete(false)}
         />
       )}
-    </div>
+    </>
   );
 }
