@@ -8,12 +8,10 @@ import { date } from '../lib/format';
 
 const WHERE = {
   paystack: { key: 'Paystack → Settings → API Keys & Webhooks', mark: '💳' },
-  stripe: { key: 'Stripe → Developers → API keys', mark: '🌍' },
   flutterwave: { key: 'Flutterwave → Settings → API', mark: '🌊' },
 };
 
 const HOOK = {
-  stripe: { label: 'Webhook signing secret', placeholder: 'whsec_…', where: 'Stripe → Developers → Webhooks, after adding the endpoint' },
   flutterwave: { label: 'Secret hash', placeholder: 'Anything you like, kept secret', where: 'Flutterwave → Settings → Webhooks, the “Secret hash” box' },
 };
 

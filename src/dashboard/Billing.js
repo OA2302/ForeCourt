@@ -1,27 +1,34 @@
 import { useState, useEffect, useCallback } from 'react';
 import { brand } from '../lib/brand';
 import {
-  updateDealership, startPayment, listPayments, paymentsMode, notify, cancelPlan, resumePlan, PLANS,
-  upgradeCredit,
+  startPayment, listPayments, paymentsMode, notify, cancelPlan, resumePlan, PLANS,
+  upgradeCredit, planCard, removePlanCard, listRenewals, switchToFree,
 } from '../backend';
 import { ICheck, ICard, IShield } from '../components/Icons';
 import { toast, Spinner, Empty, Confirm } from '../components/Ui';
 import PaymentSheet from '../components/PaymentSheet';
+import SuccessPanel from '../components/SuccessPanel';
 import { money } from '../lib/money';
 import { date } from '../lib/format';
-import { downgradeConsequences, planChangePatch } from '../lib/plans';
+import { downgradeConsequences, moveDownBlocked, planRank } from '../lib/plans';
 import { planPrice, planMoney, planCurrency, yearlyMonths, yearlySaving } from '../lib/planPricing';
-import { isUpgrade, daysLeft, usableCredit, UPGRADE_MIN_DAYS } from '../lib/upgrade';
+import { isUpgrade, daysLeft, usableCredit } from '../lib/upgrade';
+import { GRACE_DAYS, RETRY_DAYS } from '../lib/subscription';
 
-
-const RANK = { free: 0, starter: 1, growth: 2, scale: 3 };
-const rank = (id) => RANK[id] ?? 0;
+const DAY = 86_400_000;
+const PROVIDER_NAME = { paystack: 'Paystack', flutterwave: 'Flutterwave', simulated: 'test mode' };
+const plus = (iso, days) => new Date(Date.parse(iso) + days * DAY).toISOString();
+const cardExpired = (c) => c?.expYear && c?.expMonth && new Date(c.expYear, c.expMonth) <= new Date();
 
 /**
- * Plan changes go through the same payment path a customer uses. Free is free
- * and applies instantly; anything else opens a checkout, and the plan only
- * moves once that payment settles — which in test mode is a click, and with a
- * provider connected is a real card.
+ * Plan changes go through the same payment path a customer uses. Anything
+ * paid opens a checkout, and the plan only moves once that payment settles:
+ * in test mode a click, with a provider connected a real card or transfer.
+ *
+ * Moving up can happen any time, with the unused part of this period taken
+ * off. Moving down only once the paid time has stopped, by cancelling or by
+ * running out, and only once the stock fits the smaller plan. The database
+ * enforces both; this page explains them before anyone tries.
  */
 export default function Billing({ dealership, vehicles, reload }) {
   const [busy, setBusy] = useState(null);
@@ -32,16 +39,25 @@ export default function Billing({ dealership, vehicles, reload }) {
   const [history, setHistory] = useState([]);
   const [term, setTerm] = useState('month');
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmUncard, setConfirmUncard] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [card, setCard] = useState(null);
+  const [tries, setTries] = useState([]);
+  const [done, setDone] = useState(null);                // what just got paid, for the success screen
   // What the time left on this plan is worth against a bigger one. The same
   // for every plan above this one, so it is asked once, of the biggest.
   const [credit, setCredit] = useState(0);
 
   const current = PLANS[dealership.plan] || PLANS.free;
+  const paidPlan = planPrice(current.id) > 0;
   const cur = { currency: planCurrency() };
   const left = daysLeft(dealership);
-  const paidFor = Boolean(dealership.planReference) && left > 0;
-  const freeMonth = !dealership.planReference && left > 0 && planPrice(dealership.plan) > 0;
+  const freeMonth = !dealership.planReference && left > 0 && paidPlan;
+  const cancelled = dealership.planStatus === 'cancelled';
+  const renewsAt = dealership.planRenewsAt;
+  const used = vehicles.length;
+  const cap = current.listings;
+  const pct = cap === Infinity ? 0 : Math.min(100, Math.round((used / cap) * 100));
 
   useEffect(() => {
     if (dealership.plan === 'scale') { setCredit(0); return undefined; }
@@ -50,7 +66,27 @@ export default function Billing({ dealership, vehicles, reload }) {
     return () => { live = false; };
   }, [dealership.plan, dealership.planRenewsAt, dealership.planReference]);
 
-  /** What moving to `id` costs today, with the time left here taken off an upgrade. */
+  const loadExtras = useCallback(async () => {
+    const [h, c, t] = await Promise.all([
+      listPayments(dealership.id).catch(() => []),
+      planCard(dealership.id).catch(() => null),
+      listRenewals(dealership.id, 20).catch(() => []),
+    ]);
+    setHistory(h);
+    setCard(c);
+    setTries(t);
+  }, [dealership.id]);
+
+  useEffect(() => {
+    paymentsMode().then((m) => setProvider(m.provider)).catch(() => {});
+    loadExtras();
+  }, [loadExtras]);
+
+  // The latest try at this renewal date, if the card has been tried and it did not go through.
+  const lastTry = tries.find((r) => Date.parse(r.periodEnds) === Date.parse(renewsAt || ''));
+  const failed = lastTry && !['paid', 'pending'].includes(lastTry.outcome) ? lastTry : null;
+
+  /** What moving to `id` costs today, with the unused part of this period taken off an upgrade. */
   const priceFor = (id) => {
     const full = planPrice(id, term);
     return isUpgrade(dealership.plan, id) ? full - usableCredit(credit, full) : full;
@@ -65,38 +101,26 @@ export default function Billing({ dealership, vehicles, reload }) {
     const base = `${money(priceFor(plan.id), cur)} for a ${unit} of ${plan.name}`;
     const days = `${left} day${left === 1 ? '' : 's'}`;
     if (plan.id === dealership.plan) {
-      return left > 0 ? `${base}, added on after ${date(dealership.planRenewsAt)}.` : `${base}, starting today.`;
+      return left > 0 ? `${base}, added on after ${date(renewsAt)}.` : `${base}, starting today.`;
     }
     if (!isUpgrade(dealership.plan, plan.id)) {
       return left > 0 ? `${base}. You move to ${plan.name} straight away, and your ${days} left carry over.` : `${base}, starting today.`;
     }
     if (freeMonth) {
-      return `${base}. You are on ${plan.name} from now, and the ${unit} you pay for starts when your free days end on ${date(dealership.planRenewsAt)}.`;
+      return `${base}. You are on ${plan.name} from now, and the ${unit} you pay for starts when your free days end on ${date(renewsAt)}.`;
     }
     const off = usableCredit(credit, planPrice(plan.id, term));
-    if (off > 0) return `${base}, starting today. ${money(off, cur)} comes off for the time left on ${current.name}.`;
-    if (paidFor) return `${base}, starting today. The ${days} left on ${current.name} end now.`;
+    if (off > 0) return `${base}, starting today. ${money(off, cur)} comes off for the part of ${current.name} you have not used.`;
     return `${base}, starting today.`;
   };
 
-  const loadHistory = useCallback(async () => {
-    try { setHistory(await listPayments(dealership.id)); } catch { /* history is a nicety */ }
-  }, [dealership.id]);
-
-  useEffect(() => {
-    paymentsMode().then((m) => setProvider(m.provider)).catch(() => {});
-    loadHistory();
-  }, [loadHistory]);
-
-  // A plan that would turn something off — a feature the current one doesn't
-  // include, or fewer listings than you're using — asks first. Moving to a
-  // bigger plan never loses anything, so it never needs to.
+  // A plan that would turn something off asks first, in its own words. Moving
+  // up never loses anything, and renewing takes nothing away, so neither asks.
   const choose = (plan) => {
-    // The plan they are on can be paid for again, which is how renewing
-    // works; only Free has nothing to pay.
     if (plan.id === dealership.plan && planPrice(plan.id) === 0) return;
-    // Renewing takes nothing away, so it has nothing to warn about.
-    if (plan.id === dealership.plan) { applyChoice(plan); return; }
+    if (plan.id === dealership.plan || isUpgrade(dealership.plan, plan.id)) { applyChoice(plan); return; }
+    const blocked = moveDownBlocked(dealership, vehicles, plan);
+    if (blocked) { toast(blocked, 'error'); return; }
     const consequences = downgradeConsequences(dealership, vehicles, plan);
     if (consequences.length > 0) { setConfirmPlan({ plan, consequences }); return; }
     applyChoice(plan);
@@ -107,9 +131,10 @@ export default function Billing({ dealership, vehicles, reload }) {
     setBusy(plan.id);
     try {
       if (planPrice(plan.id) === 0) {
-        await updateDealership(dealership.id, planChangePatch(dealership, plan));
+        await switchToFree();
         await reload();
-        toast(`Switched to ${plan.name}`, 'success');
+        await loadExtras();
+        setDone({ free: true, plan });
       } else {
         const opened = await startPayment({
           kind: 'plan',
@@ -128,9 +153,9 @@ export default function Billing({ dealership, vehicles, reload }) {
     setBusy(null);
   };
 
-  // Cancelling hides the storefront and keeps everything behind it. Coming
-  // back is free while the time already paid for is still running; past that
-  // it is a payment, which is what the plan cards are for.
+  // Cancelling hides the storefront and keeps everything behind it, and stops
+  // the card being charged. Coming back is free while the time already paid
+  // for is still running; past that it is a payment.
   const stopPlan = async () => {
     setConfirmCancel(false);
     setLeaving(true);
@@ -153,12 +178,19 @@ export default function Billing({ dealership, vehicles, reload }) {
     setLeaving(false);
   };
 
-  const cancelled = dealership.planStatus === 'cancelled';
+  const uncard = async () => {
+    setConfirmUncard(false);
+    setBusy('card');
+    try {
+      await removePlanCard();
+      await loadExtras();
+      toast('Card removed. Your plan will not renew by itself', 'info');
+    } catch (err) { toast(err.message, 'error'); }
+    setBusy(null);
+  };
+
   // Free to switch back on only while the time already paid for is running.
-  const canResume = cancelled && (!dealership.planRenewsAt || new Date(dealership.planRenewsAt) > new Date());
-  const used = vehicles.length;
-  const cap = current.listings;
-  const pct = cap === Infinity ? 0 : Math.min(100, Math.round((used / cap) * 100));
+  const canResume = cancelled && (!renewsAt || new Date(renewsAt) > new Date());
 
   if (payment && pendingPlan) {
     return (
@@ -167,16 +199,17 @@ export default function Billing({ dealership, vehicles, reload }) {
         provider={provider}
         title={`${pendingPlan.name} plan`}
         summary={whatHappens(pendingPlan)}
-        onPaid={async () => {
-          // The payment settling is what moves plan/plan_status server-side;
-          // this follow-up only turns off whatever the new plan doesn't include.
-          await updateDealership(dealership.id, planChangePatch(dealership, pendingPlan));
-          notify({ type: 'plan_paid', dealershipId: dealership.id, reference: payment.reference });
+        renewable
+        onPaid={async (settled) => {
+          // The payment settling is what moved the plan, its date and its
+          // limits, all in the database. This only shows it.
+          const plan = pendingPlan;
+          const renewal = plan.id === dealership.plan;
           setPayment(null);
           setPendingPlan(null);
           await reload();
-          await loadHistory();
-          toast(`You are on ${pendingPlan.name}`, 'success');
+          await loadExtras();
+          setDone({ plan, settled, renewal });
         }}
         onCancel={() => { setPayment(null); setPendingPlan(null); }}
       />
@@ -185,13 +218,43 @@ export default function Billing({ dealership, vehicles, reload }) {
 
   return (
     <>
+      {done && (
+        done.free ? (
+          <SuccessPanel
+            title="Plan changed"
+            headline="You are on Free"
+            message="Your storefront is live, with up to 5 listings and enquiries. Nothing is ever charged on Free."
+            facts={['Taking payments online, hire and the finance calculator are off, since Free does not include them.', 'Upgrade whenever you outgrow it.']}
+            onClose={() => setDone(null)}
+            action="Back to billing"
+          />
+        ) : (
+          <SuccessPanel
+            title="Payment received"
+            headline={done.renewal ? `Your ${done.plan.name} plan is renewed` : `You are on ${done.plan.name}`}
+            amount={money(done.settled.amount, { currency: done.settled.currency })}
+            amountNote={done.settled.detail?.term === 'year' ? 'for a year' : 'for a month'}
+            message={renewsAt ? `It runs until ${date(renewsAt)}.` : undefined}
+            facts={[
+              done.settled.cardKept && card
+                ? `It renews by itself on ${date(renewsAt)}, on ${card.brand} ending ${card.last4}. We email you a week before.`
+                : 'It will not renew by itself. We email you a week before it runs out, so you can pay again.',
+              `A receipt is on its way to ${dealership.email || 'your email'}.`,
+            ]}
+            reference={done.settled.reference}
+            onClose={() => setDone(null)}
+            action="Back to billing"
+          />
+        )
+      )}
+
       <div className="sec">
         <div className="sec-hd">
           <div>
             <div className="sec-h">Your plan</div>
             <div className="sec-s">
               Member since {date(dealership.createdAt)}.
-              {dealership.planRenewsAt && planPrice(current.id) > 0 && ` Renews ${date(dealership.planRenewsAt)}.`}
+              {renewsAt && paidPlan && !cancelled && ` ${card ? 'Renews' : 'Runs until'} ${date(renewsAt)}.`}
             </div>
           </div>
           <span className="pill pill-accent">{current.name}</span>
@@ -210,7 +273,7 @@ export default function Billing({ dealership, vehicles, reload }) {
             <div style={{ textAlign: 'right' }}>
               <div className="stat-k">Billed monthly</div>
               <div style={{ fontSize: 20, fontWeight: 730, letterSpacing: '-0.03em', marginTop: 3 }} className="mono">
-                {planPrice(current.id) === 0 ? 'Free' : planMoney(current.id)}
+                {paidPlan ? planMoney(current.id) : 'Free'}
               </div>
             </div>
           </div>
@@ -227,6 +290,70 @@ export default function Billing({ dealership, vehicles, reload }) {
         </div>
       </div>
 
+      {/* ── Renewing ──────────────────────────────────────────────── */}
+      {paidPlan && !cancelled && (
+        <div className="sec">
+          <div className="sec-hd">
+            <div>
+              <div className="sec-h">{card ? 'Renews automatically' : 'Does not renew by itself'}</div>
+              <div className="sec-s">
+                {card && failed
+                  ? 'The last charge did not go through. We keep trying the card below once a day.'
+                  : card
+                  ? `On ${date(renewsAt)} we charge the card below ${planMoney(current.id)}, and email you a week before.`
+                  : 'Pay by card and tick "Renew automatically" to stop watching the date.'}
+              </div>
+            </div>
+          </div>
+          <div className="sec-bd">
+            {failed && (
+              <div className="renew-fail" role="alert">
+                <strong>
+                  {failed.outcome === 'needs_you'
+                    ? `Your bank wants you to approve this payment yourself.`
+                    : `We couldn't charge ${card ? `${card.brand} ending ${card.last4}` : 'your card'} on ${date(failed.attemptedAt)}.`}
+                </strong>
+                {failed.message && failed.outcome !== 'needs_you' && <span>The bank said: “{failed.message.replace(/[.\s]+$/, '')}”.</span>}
+                <span>
+                  {Date.now() < Date.parse(plus(renewsAt, GRACE_DAYS))
+                    ? `Your storefront stays up until ${date(plus(renewsAt, GRACE_DAYS))}. `
+                    : 'Your storefront is paused until a payment goes through. '}
+                  {card && Date.now() < Date.parse(plus(renewsAt, RETRY_DAYS))
+                    ? `We try again every day until ${date(plus(renewsAt, RETRY_DAYS))}, or pay now with this card or another.`
+                    : 'Pay now to bring it back.'}
+                </span>
+              </div>
+            )}
+
+            {card ? (
+              <div className="renew-card">
+                <span className="renew-card-ic"><ICard /></span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 650 }}>{card.brand} ending {card.last4}</div>
+                  <div className="hint" style={{ marginTop: 2 }}>
+                    {card.expMonth && card.expYear ? `Expires ${String(card.expMonth).padStart(2, '0')}/${String(card.expYear).slice(-2)}. ` : ''}
+                    {cardExpired(card) ? `This card has expired, so it cannot renew your plan. Pay with a new one before ${date(renewsAt)}.` : ''}
+                    {card.provider === 'simulated' ? 'A test-mode card: it only renews while payments are in test mode.' : ''}
+                  </div>
+                </div>
+                <div className="renew-card-acts">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => choose(current)} disabled={Boolean(busy)}>
+                    Use a different card
+                  </button>
+                  <button type="button" className="btn btn-quiet btn-sm" onClick={() => setConfirmUncard(true)} disabled={Boolean(busy)}>
+                    {busy === 'card' ? <Spinner size={13} /> : 'Remove'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={() => choose(current)} disabled={Boolean(busy)}>
+                {busy === current.id ? <Spinner size={14} /> : `Renew now · ${money(priceFor(current.id), cur)}`}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="sec">
         <div className="sec-hd">
           <div>
@@ -234,7 +361,8 @@ export default function Billing({ dealership, vehicles, reload }) {
             <div className="sec-s">
               {provider === 'simulated'
                 ? `${brand()} is in test mode. Checkout runs for real, the card does not.`
-                : `Paid by card through ${provider}. Cancel or change whenever you like.`}
+                : `Paid through ${PROVIDER_NAME[provider] || provider}, by card or bank transfer.`}
+              {' '}Upgrade any time. To move to a smaller plan, cancel this one first.
             </div>
           </div>
         </div>
@@ -256,25 +384,24 @@ export default function Billing({ dealership, vehicles, reload }) {
           </div>
 
           {/* What upgrading does to the time left, before anyone picks. */}
-          {dealership.plan !== 'scale' && (credit > 0 || paidFor || freeMonth) && (
+          {dealership.plan !== 'scale' && (credit > 0 || freeMonth) && (
             <p className="hint" style={{ margin: '0 0 14px' }}>
               {credit > 0
-                ? <>Upgrading now takes <strong>{money(credit, cur)}</strong> off, for the time left on {current.name}. The new plan starts the day you pay.</>
-                : freeMonth
-                  ? <>You are on your free first month. Upgrading keeps the free days you have left.</>
-                  : <>With {left} day{left === 1 ? '' : 's'} left, an upgrade starts today and the rest of {current.name} ends. Upgrade with {UPGRADE_MIN_DAYS} or more days left and half the month comes off.</>}
+                ? <>Upgrading now takes <strong>{money(credit, cur)}</strong> off: the part of this {current.name} period you have not used. The new plan starts the day you pay.</>
+                : <>You are on your free first month. Upgrading keeps the free days you have left.</>}
             </p>
           )}
 
           <div className="plans">
             {Object.values(PLANS).map((p) => {
               const on = p.id === dealership.plan;
-              const tooSmall = p.listings < used;
+              const down = planRank(p.id) < planRank(dealership.plan);
+              const blocked = down ? moveDownBlocked(dealership, vehicles, p) : null;
               return (
                 <div key={p.id} className={`plan${on ? ' on' : ''}`}>
                   <div className="spread">
                     <span className="plan-name">{p.name}</span>
-                    {on && <span className="pill pill-accent">Current</span>}
+                    {on && <span className="pill pill-accent">{cancelled ? 'Cancelled' : 'Current'}</span>}
                   </div>
                   <div className="plan-price mono">
                     {planPrice(p.id) === 0 ? 'Free' : planMoney(p.id, term)}
@@ -285,20 +412,23 @@ export default function Billing({ dealership, vehicles, reload }) {
                       <span className="plan-feat" key={f}><ICheck />{f}</span>
                     ))}
                   </div>
-                  <button
-                    className={`btn btn-block ${on ? 'btn-ghost' : 'btn-primary'}`}
-                    style={{ marginTop: 'auto' }}
-                    disabled={(on && planPrice(p.id) === 0) || busy === p.id || (!on && tooSmall)}
-                    onClick={() => choose(p)}
-                    title={!on && tooSmall ? `You have ${used} listings, more than this plan allows` : undefined}
-                  >
-                    {busy === p.id ? <Spinner size={14} />
-                      : on && planPrice(p.id) === 0 ? 'Current plan'
-                      : on ? `Renew · ${money(priceFor(p.id), cur)}`
-                      : tooSmall ? 'Too small for your inventory'
-                      : planPrice(p.id) === 0 ? 'Move to Free'
-                      : `${rank(p.id) < rank(dealership.plan) ? 'Move to' : 'Upgrade ·'} ${money(priceFor(p.id), cur)}`}
-                  </button>
+                  <div style={{ marginTop: 'auto' }}>
+                    <button
+                      type="button"
+                      className={`btn btn-block ${on || down ? 'btn-ghost' : 'btn-primary'}`}
+                      disabled={(on && planPrice(p.id) === 0) || busy === p.id || Boolean(blocked)}
+                      onClick={() => choose(p)}
+                    >
+                      {busy === p.id ? <Spinner size={14} />
+                        : on && planPrice(p.id) === 0 ? 'Current plan'
+                        : on ? `${cancelled ? 'Subscribe again' : 'Renew'} · ${money(priceFor(p.id), cur)}`
+                        : blocked ? (blocked.startsWith('Cancel') ? 'Cancel your plan first' : 'Too small for your stock')
+                        : planPrice(p.id) === 0 ? 'Move to Free'
+                        : down ? `Move to ${p.name} · ${money(priceFor(p.id), cur)}`
+                        : `Upgrade · ${money(priceFor(p.id), cur)}`}
+                    </button>
+                    {blocked && <p className="hint plan-why">{blocked}</p>}
+                  </div>
                 </div>
               );
             })}
@@ -329,12 +459,14 @@ export default function Billing({ dealership, vehicles, reload }) {
                       <td className="mono" style={{ whiteSpace: 'nowrap' }}>{p.reference}</td>
                       <td>
                         {p.kind === 'plan' ? `${PLANS[p.detail?.plan]?.name || 'Plan'} subscription` : p.detail?.vehicle || p.kind}
+                        {p.detail?.auto && <span className="pill pill-grey" style={{ marginLeft: 6 }}>renewed itself</span>}
                         {p.detail?.intent === 'deposit' && <span className="pill pill-grey" style={{ marginLeft: 6 }}>deposit</span>}
+                        {(p.provider === 'transfer' || p.detail?.method === 'transfer') && <span className="pill pill-grey" style={{ marginLeft: 6 }}>transfer</span>}
                       </td>
                       <td className="mono">{money(p.amount, { currency: p.currency })}</td>
                       <td>
-                        <span className={`pill ${p.status === 'paid' ? 'pill-green' : p.status === 'pending' ? 'pill-amber' : 'pill-grey'}`}>
-                          <span className="pill-dot" />{p.status}
+                        <span className={`pill ${p.status === 'paid' ? 'pill-green' : p.status === 'pending' ? 'pill-amber' : p.status === 'failed' ? 'pill-red' : 'pill-grey'}`}>
+                          <span className="pill-dot" />{p.status === 'failed' ? 'declined' : p.status}
                         </span>
                       </td>
                       <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(p.createdAt)}</td>
@@ -351,7 +483,7 @@ export default function Billing({ dealership, vehicles, reload }) {
             <span>
               {provider === 'simulated'
                 ? 'No card details are stored anywhere. Test mode never sends anything to a bank.'
-                : `Card details never touch ${brand()}; they go straight to the provider.`}
+                : `Card numbers never touch ${brand()}; they go straight to ${PROVIDER_NAME[provider] || 'the provider'}. A card kept for renewing is held as a token only ${PROVIDER_NAME[provider] || 'the provider'} can charge, and we show you its last four digits.`}
             </span>
           </p>
           <p className="hint" style={{ display: 'flex', gap: 7, alignItems: 'flex-start', marginTop: 8 }}>
@@ -361,15 +493,15 @@ export default function Billing({ dealership, vehicles, reload }) {
         </div>
       </div>
 
-      {planPrice(dealership.plan) > 0 && (
+      {paidPlan && (
         <div className="sec">
           <div className="sec-hd">
             <div>
               <div className="sec-h">{cancelled ? 'Your subscription is cancelled' : 'Cancelling'}</div>
               <div className="sec-s">
                 {cancelled
-                  ? 'Your storefront is hidden from customers. Everything behind it is exactly as you left it.'
-                  : 'Stopping hides your storefront. It does not delete anything.'}
+                  ? 'Your storefront is hidden from customers, and nothing is charged. Everything behind it is exactly as you left it.'
+                  : 'Stopping hides your storefront and stops the renewals. It does not delete anything.'}
               </div>
             </div>
           </div>
@@ -378,9 +510,9 @@ export default function Billing({ dealership, vehicles, reload }) {
               <>
                 <p className="hint" style={{ marginBottom: 14 }}>
                   {!canResume
-                    ? 'The time you paid for has run out, so coming back means renewing. Pick a plan above.'
-                    : dealership.planRenewsAt
-                      ? `You have already paid up to ${date(dealership.planRenewsAt)}, so you can switch back on now at no cost.`
+                    ? 'The time you paid for has run out, so coming back means subscribing again. Pick a plan above, a smaller one included if your stock fits it.'
+                    : renewsAt
+                      ? `You have already paid up to ${date(renewsAt)}, so you can switch back on now at no cost, or pick a smaller plan above.`
                       : 'You can switch back on now at no cost.'}
                 </p>
                 {canResume && (
@@ -394,7 +526,7 @@ export default function Billing({ dealership, vehicles, reload }) {
                 <p className="hint" style={{ marginBottom: 14 }}>
                   Your cars, your orders, your photos and your settings all stay. Your dashboard keeps working.
                   Only the public storefront goes quiet, and subscribing again brings it straight back.
-                  {' '}Cancelling is limited to once a month.
+                  {' '}This is also how you move to a smaller plan. Cancelling is limited to once a month.
                 </p>
                 <button type="button" className="btn btn-danger" onClick={() => setConfirmCancel(true)} disabled={leaving}>
                   {leaving ? <Spinner size={14} /> : 'Cancel my subscription'}
@@ -412,11 +544,12 @@ export default function Billing({ dealership, vehicles, reload }) {
             <>
               <strong>/d/{dealership.slug} stops showing your cars.</strong> Customers will see a short notice
               instead, and nobody can place an order or a booking until you come back.
+              {card && <> Your card is not charged again.</>}
               <br /><br />
               Nothing is deleted. Your {used} listing{used !== 1 ? 's' : ''}, your orders and your settings are
               all kept, and your dashboard carries on working.
-              {dealership.planRenewsAt && new Date(dealership.planRenewsAt) > new Date() && (
-                <> You have already paid up to <strong>{date(dealership.planRenewsAt)}</strong>; there is no refund
+              {renewsAt && new Date(renewsAt) > new Date() && (
+                <> You have already paid up to <strong>{date(renewsAt)}</strong>; there is no refund
                 for the rest, but you can switch back on any time before then for nothing.</>
               )}
               <br /><br />
@@ -426,6 +559,23 @@ export default function Billing({ dealership, vehicles, reload }) {
           confirmLabel="Yes, cancel it"
           onConfirm={stopPlan}
           onCancel={() => setConfirmCancel(false)}
+        />
+      )}
+
+      {confirmUncard && card && (
+        <Confirm
+          title="Stop renewing automatically?"
+          message={
+            <>
+              {card.brand} ending {card.last4} comes off your plan, and it will not be charged again.
+              <br /><br />
+              Your {current.name} plan then runs until <strong>{date(renewsAt)}</strong> and stops there. To keep your
+              storefront up past that, pay again before then; we email you a week before.
+            </>
+          }
+          confirmLabel="Remove the card"
+          onConfirm={uncard}
+          onCancel={() => setConfirmUncard(false)}
         />
       )}
 

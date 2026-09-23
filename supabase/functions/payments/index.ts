@@ -25,7 +25,15 @@
  * refunding and trusting a webhook all use that same account's keys.
  *
  * What arrives here:
- *   { action: "checkout", reference, returnUrl }  → a hosted checkout URL
+ *   { action: "methods", reference }              → which ways this one can be paid
+ *   { action: "checkout", reference, returnUrl, method? } → a hosted checkout URL;
+ *                                                   method "card" or "transfer"
+ *                                                   saveCard: keep it for renewing a plan
+ *   …/payments?sweep=<NOTIFY_SWEEP_SECRET>       → the daily renewal run (pg_cron)
+ *   { action: "renew_now" }                       → the same run, on demand (staff)
+ *   { action: "transfer_account", dealershipId, bankCode?, bankName?, accountNumber,
+ *     accountName?, enabled } → where a dealership takes direct bank transfers
+ *   { action: "transfer_account_clear", dealershipId } → stop taking them
  *   { action: "verify", reference }               → settle from the provider's word
  *   { action: "refund", reference }               → refund a settled payment
  *   { action: "payout_banks" }                    → banks a dealer can be paid into
@@ -65,8 +73,16 @@ const VAULT_SECRET = Deno.env.get('PAYMENT_KEYS_SECRET') || SERVICE_KEY;
 // country's currency — Nigeria's, unless Forecourt's Paystack is elsewhere.
 const PAYOUT_CURRENCY = (Deno.env.get('PAYSTACK_CURRENCY') || 'NGN').toUpperCase();
 const PAYSTACK_COUNTRY: Record<string, string> = { NGN: 'nigeria', GHS: 'ghana', KES: 'kenya', ZAR: 'south africa' };
-// Paystack won't take more than this in one payment, in any currency.
+// Paystack won't take more than this in one payment, in any currency, and
+// Pay with Transfer is the same ceiling with a floor of 100.
 const PAYSTACK_MAX = 10_000_000;
+const PAYSTACK_TRANSFER_MIN = 100;
+// Guards the daily renewal run. The same secret the notify function's sweep
+// uses: Supabase gives every function in a project the same secrets, so the
+// database's one stored address works for both, with the function swapped.
+const SWEEP_SECRET = Deno.env.get('NOTIFY_SWEEP_SECRET') ?? '';
+// How long a failed renewal keeps being retried, once a day, before it stops.
+const RETRY_DAYS = 14;
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
@@ -207,6 +223,9 @@ const PROVIDER_NAME: Record<string, string> = { paystack: 'Paystack', stripe: 'S
 const ENV_KEYS: Record<string, string> = { paystack: PAYSTACK_KEY, stripe: STRIPE_KEY, flutterwave: FLUTTERWAVE_KEY };
 const ENV_HOOKS: Record<string, string> = { paystack: PAYSTACK_KEY, stripe: STRIPE_WEBHOOK_SECRET, flutterwave: FLUTTERWAVE_HASH };
 const KEYED_PROVIDERS: Provider[] = ['paystack', 'stripe', 'flutterwave'];
+// What the platform itself can bill through. Stripe is left to dealerships on
+// their own keys: the platform's owner cannot open a Stripe account.
+const PLATFORM_PROVIDERS: Provider[] = ['paystack', 'flutterwave'];
 
 /**
  * The platform's own key for a provider: whatever staff saved in the console,
@@ -227,6 +246,9 @@ async function platformKeys(provider: string) {
 }
 
 async function platformRoute(provider: string): Promise<Route> {
+  if (!PLATFORM_PROVIDERS.includes(provider as Provider)) {
+    throw new Error(`${PROVIDER_NAME[provider] ?? provider} isn't one the platform bills through. Choose Paystack or Flutterwave in the console.`);
+  }
   const { secret } = await platformKeys(provider);
   if (secret) return { provider: provider as Provider, key: secret, collectedBy: 'platform' };
   throw new Error(`The ${PROVIDER_NAME[provider] ?? provider} key isn't set up yet — add it in the platform console under Payments.`);
@@ -257,8 +279,21 @@ async function routeOfPayment(payment: Record<string, any>): Promise<Route> {
   return await platformRoute(payment.provider);
 }
 
+/**
+ * The receipt, from the server, so it goes whether or not the customer ever
+ * comes back to the page they paid from. A bank transfer can confirm minutes
+ * after they have closed it. Sent once per payment however often it is asked.
+ */
+async function sendReceipt(reference: string) {
+  await fetch(`${SUPABASE_URL}/functions/v1/notify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'receipt', reference }),
+  }).catch(() => {});
+}
+
 /** The one write that matters. Idempotent: a replayed webhook changes nothing. */
-async function settle(reference: string, providerRef: string | null) {
+async function settle(reference: string, providerRef: string | null, card: SavedCard | null = null) {
   const payment = await loadPayment(reference);
   if (payment.status === 'paid') return payment;
 
@@ -276,11 +311,30 @@ async function settle(reference: string, providerRef: string | null) {
   const { error: applyError } = await db.rpc('apply_payment', { p_payment: payment.id });
   if (applyError) throw new Error(applyError.message);
 
+  // A plan paid by card, where the dealer asked for it to renew itself:
+  // keep what the provider handed back. Only the last four and the expiry
+  // are readable; the token is sealed.
+  if (payment.kind === 'plan' && payment.detail?.save_card === true && card) {
+    await keepCard(payment.dealership_id, card).catch((e) => console.error('payments: card not kept', e.message));
+  }
+  await sendReceipt(reference);
+
   return { ...payment, status: 'paid' };
 }
 
 /** What the provider says was paid — settled only when it is exactly what was owed. */
-type Confirmed = { id: string; amount: number; currency: string } | null;
+type Confirmed = { id: string; amount: number; currency: string; card?: SavedCard | null } | null;
+
+/** A card the provider says can be charged again, and what may be shown of it. */
+type SavedCard = {
+  provider: Provider;
+  token: string;          // Paystack authorization_code, Flutterwave card token
+  email: string;          // Paystack will only charge the email the card was first used with
+  brand: string;
+  last4: string;
+  expMonth: number | null;
+  expYear: number | null;
+};
 const matches = (payment: Record<string, any>, c: Confirmed) =>
   Boolean(c && c.amount === minor(payment.amount) && c.currency.toUpperCase() === String(payment.currency).toUpperCase());
 
@@ -310,9 +364,13 @@ async function refund(payment: Record<string, any>, route: Route) {
 
   const table = payment.kind === 'order' ? 'orders' : payment.kind === 'booking' ? 'bookings' : null;
   if (table) {
-    // amount_paid back to zero so the balance owed is correct again if the
-    // order stays open rather than being cancelled alongside the refund.
-    const { error: rowErr } = await db.from(table).update({ payment_status: 'refunded', amount_paid: 0 }).eq('id', payment.subject_id);
+    // Take off what went back, not everything: a card deposit refunded on an
+    // order whose balance came by bank transfer still has that balance paid.
+    const { data: row } = await db.from(table).select('*').eq('id', payment.subject_id).maybeSingle();
+    const left = Math.max(0, Number(row?.amount_paid || 0) - Number(payment.amount));
+    const owed = Number(table === 'orders' ? row?.amount : row?.total) || 0;
+    const status = left > 0 && left + 0.5 >= owed ? 'paid' : left > 0.5 ? 'deposit_paid' : 'refunded';
+    const { error: rowErr } = await db.from(table).update({ payment_status: status, amount_paid: left }).eq('id', payment.subject_id);
     if (rowErr) throw new Error(rowErr.message);
   }
 }
@@ -328,7 +386,7 @@ async function paystack(key: string, path: string, init: RequestInit = {}) {
   return body.data;
 }
 
-async function paystackCheckout(payment: Record<string, any>, returnUrl: string, route: Route, commission: number) {
+async function paystackCheckout(payment: Record<string, any>, returnUrl: string, route: Route, commission: number, method: Method) {
   const data = await paystack(route.key, '/transaction/initialize', {
     method: 'POST',
     body: JSON.stringify({
@@ -337,6 +395,9 @@ async function paystackCheckout(payment: Record<string, any>, returnUrl: string,
       currency: payment.currency,
       reference: payment.reference,
       callback_url: returnUrl,
+      // One way at a time, so a card the dealer asked to keep is really a
+      // card, and a transfer is really a transfer.
+      channels: method === 'transfer' ? ['bank_transfer'] : ['card'],
       metadata: { kind: payment.kind, dealership_id: payment.dealership_id, ...payment.detail },
       // Paid into the dealer's bank: Paystack settles to their subaccount, the
       // dealer bears Paystack's fee on their own money, and Forecourt keeps
@@ -357,7 +418,16 @@ async function paystackVerify(reference: string, key: string): Promise<Confirmed
   });
   const body = await res.json();
   const d = body?.data;
-  return d?.status === 'success' ? { id: String(d.id ?? reference), amount: Number(d.amount), currency: String(d.currency) } : null;
+  if (d?.status !== 'success') return null;
+  const a = d.authorization;
+  const card: SavedCard | null = a?.reusable === true && a?.channel === 'card' && a?.authorization_code
+    ? {
+      provider: 'paystack', token: String(a.authorization_code), email: String(d.customer?.email || ''),
+      brand: String(a.brand || a.card_type || 'Card').trim(), last4: String(a.last4 || ''),
+      expMonth: Number(a.exp_month) || null, expYear: Number(a.exp_year) || null,
+    }
+    : null;
+  return { id: String(d.id ?? reference), amount: Number(d.amount), currency: String(d.currency), card };
 }
 
 /** Paystack refunds by transaction reference directly — no lookup needed. */
@@ -433,11 +503,12 @@ async function flutterwave(key: string, path: string, init: RequestInit = {}) {
   return body.data;
 }
 
-async function flutterwaveCheckout(payment: Record<string, any>, returnUrl: string, key: string) {
+async function flutterwaveCheckout(payment: Record<string, any>, returnUrl: string, key: string, method: Method) {
   const data = await flutterwave(key, '/payments', {
     method: 'POST',
     body: JSON.stringify({
       tx_ref: payment.reference,
+      payment_options: method === 'transfer' ? 'banktransfer' : 'card',
       amount: Number(payment.amount),
       currency: String(payment.currency).toUpperCase(),
       redirect_url: returnUrl,
@@ -464,7 +535,16 @@ async function flutterwaveTransaction(reference: string, key: string) {
 async function flutterwaveVerify(reference: string, key: string): Promise<Confirmed> {
   const d = await flutterwaveTransaction(reference, key);
   if (d?.status !== 'successful') return null;
-  return { id: String(d.id ?? reference), amount: minor(Number(d.amount)), currency: String(d.currency) };
+  const c = d.card;
+  const [mm, yy] = String(c?.expiry || '').split('/');
+  const card: SavedCard | null = d.payment_type === 'card' && c?.token
+    ? {
+      provider: 'flutterwave', token: String(c.token), email: String(d.customer?.email || ''),
+      brand: String(c.type || 'Card'), last4: String(c.last_4digits || ''),
+      expMonth: Number(mm) || null, expYear: yy ? 2000 + (Number(yy) % 100) : null,
+    }
+    : null;
+  return { id: String(d.id ?? reference), amount: minor(Number(d.amount)), currency: String(d.currency), card };
 }
 
 async function flutterwaveRefund(reference: string, key: string) {
@@ -611,7 +691,7 @@ async function clearPlatformKeys(provider: string) {
 async function platformKeyStatus() {
   const { data } = await db.from('platform_payment_keys').select('*');
   const saved = new Map((data || []).map((r) => [r.provider, r]));
-  return KEYED_PROVIDERS.map((provider) => {
+  return PLATFORM_PROVIDERS.map((provider) => {
     const row = saved.get(provider);
     if (row) return { provider, source: 'console', hint: row.key_hint, live: row.live, hasWebhook: row.has_webhook, updatedAt: row.updated_at };
     const envKey = ENV_KEYS[provider];
@@ -650,6 +730,224 @@ async function clearPayout(dealershipId: string) {
   await db.from('dealer_payouts').delete().eq('dealership_id', dealershipId);
 }
 
+// ── Ways to pay ─────────────────────────────────────────────────────────────
+type Method = 'card' | 'transfer';
+
+/**
+ * Which ways this payment can go through the account it would be taken by.
+ * Pay with Transfer is Paystack's and Flutterwave's, in naira (and cedis for
+ * Paystack), and Paystack's has the same 10,000,000 ceiling a card does.
+ */
+function methodsFor(route: Route, payment: Record<string, any>) {
+  const amount = Number(payment.amount);
+  const currency = String(payment.currency).toUpperCase();
+  const card = route.provider !== 'paystack' || amount <= PAYSTACK_MAX;
+  const transfer = route.provider === 'paystack'
+    ? ['NGN', 'GHS'].includes(currency) && amount >= PAYSTACK_TRANSFER_MIN && amount <= PAYSTACK_MAX
+    : route.provider === 'flutterwave' ? currency === 'NGN' : false;
+  return { card, transfer, provider: route.provider, max: route.provider === 'paystack' ? PAYSTACK_MAX : null };
+}
+
+// ── Cards kept for renewing ─────────────────────────────────────────────────
+async function keepCard(dealershipId: string, card: SavedCard) {
+  const { error: secretErr } = await db.from('plan_card_secrets').upsert({
+    dealership_id: dealershipId,
+    secret: await seal(JSON.stringify({ provider: card.provider, token: card.token, email: card.email })),
+    updated_at: new Date().toISOString(),
+  });
+  if (secretErr) throw new Error(secretErr.message);
+  const { error } = await db.from('plan_cards').upsert({
+    dealership_id: dealershipId, provider: card.provider, brand: card.brand, last4: card.last4,
+    exp_month: card.expMonth, exp_year: card.expYear, saved_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(error.message);
+}
+
+/** The card behind a renewal, unsealed only at the moment it is charged. */
+async function cardFor(dealershipId: string) {
+  const { data } = await db.from('plan_card_secrets').select('secret').eq('dealership_id', dealershipId).maybeSingle();
+  if (!data?.secret) return null;
+  if (data.secret.startsWith('sim:')) return { provider: 'simulated', token: '', email: '', last4: data.secret.slice(4) };
+  return JSON.parse(await unseal(data.secret)) as { provider: Provider; token: string; email: string; last4?: string };
+}
+
+type Charged = { outcome: 'paid' | 'declined' | 'needs_you' | 'pending' | 'error'; message: string; card?: string };
+
+/** Paystack: charge the authorization it gave us, for the payment row's own reference. */
+async function paystackCharge(key: string, token: string, email: string, payment: Record<string, any>): Promise<Charged> {
+  const res = await fetch('https://api.paystack.co/transaction/charge_authorization', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      authorization_code: token, email, amount: minor(payment.amount), currency: payment.currency,
+      reference: payment.reference, metadata: { kind: 'plan', auto: true, dealership_id: payment.dealership_id },
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  const d = body?.data;
+  if (!body?.status) return { outcome: 'declined', message: String(body?.message || `Paystack refused (${res.status})`) };
+  if (d?.status === 'success') return { outcome: 'paid', message: '' };
+  // The bank wants the cardholder to approve it themselves. Not a decline,
+  // but nothing a job running at 7am can do: the dealer pays by hand.
+  if (d?.paused || d?.status === 'send_otp' || d?.status === 'open_url') {
+    return { outcome: 'needs_you', message: 'Your bank wants you to approve this payment yourself.' };
+  }
+  if (d?.status === 'pending' || d?.status === 'ongoing') return { outcome: 'pending', message: 'Still processing at the bank.' };
+  return { outcome: 'declined', message: String(d?.gateway_response || d?.message || 'Declined by the bank') };
+}
+
+/** Flutterwave: a tokenized charge, then verified by our reference like any other. */
+async function flutterwaveCharge(key: string, token: string, email: string, payment: Record<string, any>): Promise<Charged> {
+  const res = await fetch('https://api.flutterwave.com/v3/tokenized-charges', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token, email, amount: Number(payment.amount), currency: String(payment.currency).toUpperCase(),
+      country: String(payment.currency).toUpperCase() === 'NGN' ? 'NG' : undefined,
+      tx_ref: payment.reference, narration: 'Plan renewal',
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  const d = body?.data;
+  // Flutterwave may hand back a fresh token after a charge; keep using the
+  // newest one it gave.
+  const fresh = d?.card?.token && d.card.token !== token ? String(d.card.token) : undefined;
+  if (body?.status !== 'success') return { outcome: 'declined', message: String(body?.message || `Flutterwave refused (${res.status})`) };
+  if (d?.status === 'successful') return { outcome: 'paid', message: '', card: fresh };
+  if (d?.status === 'pending') return { outcome: 'pending', message: 'Still processing at the bank.', card: fresh };
+  return { outcome: 'declined', message: String(d?.processor_response || 'Declined by the bank'), card: fresh };
+}
+
+/**
+ * One try at renewing one dealership. A payment row of its own, like any
+ * other plan payment, so start_payment prices it and apply_payment moves the
+ * date; charged with the kept card; settled only once the provider confirms
+ * the amount; and written down either way, which is what spaces the retries
+ * a day apart and tells the emails what happened.
+ */
+async function renewOne(row: Record<string, any>, platformProvider: string) {
+  const record = async (outcome: string, message: string, payment: Record<string, any> | null) => {
+    await db.from('plan_renewals').insert({
+      dealership_id: row.dealership_id, period_ends: row.period_ends, outcome, message: message.slice(0, 300),
+      reference: payment?.reference ?? null, amount: row.amount, currency: row.currency,
+    });
+    if (payment && outcome !== 'paid' && outcome !== 'pending') {
+      await db.from('payments').update({ status: 'failed' }).eq('id', payment.id).eq('status', 'pending');
+    }
+    return outcome;
+  };
+
+  const card = await cardFor(row.dealership_id).catch(() => null);
+  if (!card) return record('error', 'No card to charge', null);
+
+  const { data: opened, error } = await db.rpc('start_payment', {
+    p_kind: 'plan', p_dealership: row.dealership_id, p_subject: null,
+    p_amount: row.amount, p_currency: row.currency, p_email: card.email || '',
+    p_detail: { plan: row.plan, term: row.term, auto: true, dealership: row.name },
+  });
+  const payment = Array.isArray(opened) ? opened[0] : opened;
+  if (error || !payment) return record('error', error?.message || 'Could not open the payment', null);
+
+  if (card.provider === 'simulated') {
+    // Test mode. The card numbers every provider uses for "declined" end in
+    // 0002, so that one fails, which is how a failed renewal can be tried.
+    if (platformProvider !== 'simulated') return record('error', 'A test-mode card cannot pay once payments are live', payment);
+    if (card.last4 === '0002') return record('declined', 'Your card was declined (test card ending 0002).', payment);
+    await db.from('payments').update({ provider: 'simulated', collected_by: 'platform' }).eq('id', payment.id);
+    await settle(payment.reference, null);
+    return record('paid', '', payment);
+  }
+
+  let route: Route;
+  try { route = await platformRoute(card.provider); } catch (e) { return record('error', (e as Error).message, payment); }
+  await db.from('payments').update({ provider: route.provider, collected_by: 'platform' }).eq('id', payment.id);
+
+  const charged = card.provider === 'paystack'
+    ? await paystackCharge(route.key, card.token, card.email, payment)
+    : await flutterwaveCharge(route.key, card.token, card.email, payment);
+  if (charged.card) {
+    await db.from('plan_card_secrets').update({
+      secret: await seal(JSON.stringify({ ...card, token: charged.card })), updated_at: new Date().toISOString(),
+    }).eq('dealership_id', row.dealership_id);
+  }
+  if (charged.outcome !== 'paid') return record(charged.outcome, charged.message, payment);
+
+  // Charged, by the provider's word on the charge. Settle on its word on the
+  // payment, the same check every other payment gets.
+  const c = await confirm(payment, route);
+  if (!c) return record('pending', 'Charged, waiting for the provider to confirm.', payment);
+  await settle(payment.reference, c.id);
+  return record('paid', '', payment);
+}
+
+/** Everyone due today, one at a time, then the emails that go with it. */
+async function runRenewals() {
+  const { data: due, error } = await db.rpc('plan_renewals_due');
+  if (error) throw new Error(error.message);
+  const { provider } = await platformSettings();
+  const tally: Record<string, number> = {};
+  for (const row of due ?? []) {
+    const outcome = await renewOne(row, provider).catch(async (e) => {
+      console.error('payments: renewal failed', row.dealership_id, (e as Error).message);
+      await db.from('plan_renewals').insert({
+        dealership_id: row.dealership_id, period_ends: row.period_ends, outcome: 'error',
+        message: String((e as Error).message).slice(0, 300), amount: row.amount, currency: row.currency,
+      });
+      return 'error';
+    });
+    tally[outcome] = (tally[outcome] || 0) + 1;
+  }
+  // The renewal emails come out of what was just written down.
+  if (SWEEP_SECRET) {
+    await fetch(`${SUPABASE_URL}/functions/v1/notify?sweep=${encodeURIComponent(SWEEP_SECRET)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    }).catch(() => {});
+  }
+  return { tried: (due ?? []).length, ...tally, retryDays: RETRY_DAYS };
+}
+
+// ── Where a dealership takes direct bank transfers ─────────────────────────
+/**
+ * Checked with the bank through the platform's Paystack when it can be: the
+ * account name then comes from the bank, not from whoever typed it, which is
+ * what a buyer checks before sending millions. Without Paystack it is kept
+ * as typed and shown to buyers as unconfirmed.
+ */
+async function saveTransferAccount(dealershipId: string, p: Record<string, any>) {
+  const accountNumber = String(p.accountNumber || '').replace(/\s+/g, '');
+  if (!/^\d{6,20}$/.test(accountNumber)) throw new Error('That account number looks wrong. Digits only.');
+  const bankCode = String(p.bankCode || '').trim();
+  let bankName = String(p.bankName || '').trim();
+  let accountName = String(p.accountName || '').trim();
+  let verified = false;
+
+  const { secret } = await platformKeys('paystack');
+  if (secret && bankCode) {
+    accountName = await resolveAccount(bankCode, accountNumber);
+    verified = Boolean(accountName);
+    const banks = await payoutBanks().catch(() => []);
+    bankName = banks.find((b: { code: string }) => b.code === bankCode)?.name || bankName;
+  }
+  if (!bankName) throw new Error('Which bank is it with?');
+  if (!accountName) throw new Error('What name is the account in?');
+
+  const row = {
+    dealership_id: dealershipId, bank_name: bankName, bank_code: bankCode || null,
+    account_number: accountNumber, account_name: accountName, verified,
+    enabled: p.enabled !== false, updated_at: new Date().toISOString(),
+  };
+  const { error } = await db.from('dealer_transfer_accounts').upsert(row);
+  if (error) throw new Error(error.message);
+
+  // A change of bank details is how a stolen login steals money, so the
+  // dealership hears about every one, at the address on file.
+  await fetch(`${SUPABASE_URL}/functions/v1/notify`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'transfer_changed', dealershipId }),
+  }).catch(() => {});
+  return row;
+}
+
 // ── Entry ──────────────────────────────────────────────────────────────────
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -660,6 +958,15 @@ Deno.serve(async (req) => {
     const rawBody = await req.text();
     let payload: any = {};
     try { payload = JSON.parse(rawBody || '{}'); } catch { payload = {}; }
+
+    // The daily renewal run, poked by pg_cron with the sweep secret in the
+    // address. Checked before the webhook branch below, which would otherwise
+    // take a body with no action for a provider's and refuse it.
+    const sweepKey = new URL(req.url).searchParams.get('sweep');
+    if (sweepKey !== null) {
+      if (!SWEEP_SECRET || !sameSecret(sweepKey, SWEEP_SECRET)) return json({ error: 'Not for you' }, 403);
+      return json(await runRenewals());
+    }
 
     // A provider webhook: no action field, but an event shape we recognise.
     // This is the one request nobody asked us to expect, so it is the one we
@@ -720,7 +1027,7 @@ Deno.serve(async (req) => {
           // Belt and braces even with a verified signature: ask the provider
           // directly, and settle only for the amount and currency owed.
           const c = await confirm(payment, { provider, key, collectedBy: dealerId ? 'dealer' : 'platform' });
-          if (c) await settle(reference, c.id);
+          if (c) await settle(reference, c.id, c.card ?? null);
         }
       }
       return json({ received: true });
@@ -740,11 +1047,26 @@ Deno.serve(async (req) => {
       if (!(await isStaff(req))) return json({ error: 'Only platform staff can change these.' }, 403);
       if (action === 'platform_keys') return json({ keys: await platformKeyStatus() });
       if (action === 'platform_keys_save') {
+        if (!PLATFORM_PROVIDERS.includes(payload.provider)) return json({ error: 'The platform bills through Paystack or Flutterwave.' }, 400);
         await savePlatformKeys(String(payload.provider || ''), payload.secretKey, payload.webhookSecret);
         return json({ keys: await platformKeyStatus() });
       }
       await clearPlatformKeys(String(payload.provider || ''));
       return json({ keys: await platformKeyStatus() });
+    }
+
+    // Staff can run today's renewals now rather than wait for the morning.
+    if (action === 'renew_now') {
+      if (!(await isStaff(req))) return json({ error: 'Only platform staff can run renewals.' }, 403);
+      return json(await runRenewals());
+    }
+
+    if (['transfer_account', 'transfer_account_clear'].includes(action)) {
+      const dealershipId = String(payload.dealershipId || '');
+      if (!dealershipId || !(await mayManage(req, dealershipId))) return json({ error: 'Only this dealership can change its bank details.' }, 403);
+      if (action === 'transfer_account') return json({ account: await saveTransferAccount(dealershipId, payload) });
+      await db.from('dealer_transfer_accounts').delete().eq('dealership_id', dealershipId);
+      return json({ account: null });
     }
 
     if (['payout_bank', 'payout_keys', 'payout_clear'].includes(action)) {
@@ -768,25 +1090,40 @@ Deno.serve(async (req) => {
     const { reference, returnUrl } = payload;
     if (!reference) return json({ error: 'A reference is required' }, 400);
 
+    if (action === 'methods') {
+      const payment = await loadPayment(reference);
+      return json(methodsFor(await routeFor(payment, settings.provider), payment));
+    }
+
     if (action === 'checkout') {
       const payment = await loadPayment(reference);
       if (payment.status === 'paid') return json({ error: 'That payment is already settled' }, 409);
+      const method: Method = payload.method === 'transfer' ? 'transfer' : 'card';
 
       const route = await routeFor(payment, settings.provider);
-      if (route.provider === 'paystack' && Number(payment.amount) > PAYSTACK_MAX) {
+      const can = methodsFor(route, payment);
+      if (!can[method]) {
         return json({
-          error: `Paystack can't take more than ${PAYSTACK_MAX.toLocaleString('en-US')} in one payment. Ask the dealership about paying this by bank transfer.`,
+          error: method === 'transfer'
+            ? `Bank transfer isn't available for this payment through ${PROVIDER_NAME[route.provider]}. Pay by card, or ask the dealership for their account details.`
+            : `${PROVIDER_NAME[route.provider]} can't take more than ${PAYSTACK_MAX.toLocaleString('en-US')} in one payment. Pay the dealership directly by bank transfer instead.`,
         }, 400);
       }
 
       const back = returnUrl ?? `${req.headers.get('origin') ?? ''}/pay/return?reference=${reference}`;
       const url = route.provider === 'paystack'
-        ? await paystackCheckout(payment, back, route, settings.commission)
+        ? await paystackCheckout(payment, back, route, settings.commission, method)
         : route.provider === 'flutterwave'
-          ? await flutterwaveCheckout(payment, back, route.key)
+          ? await flutterwaveCheckout(payment, back, route.key, method)
           : await stripeCheckout(payment, back, route.key);
 
-      await db.from('payments').update({ provider: route.provider, collected_by: route.collectedBy }).eq('id', payment.id);
+      // Keeping the card is the dealer's choice, made on the payment screen,
+      // and only means anything for a plan paid by card.
+      const saveCard = payment.kind === 'plan' && method === 'card' && payload.saveCard === true;
+      await db.from('payments').update({
+        provider: route.provider, collected_by: route.collectedBy,
+        detail: { ...(payment.detail ?? {}), method, save_card: saveCard },
+      }).eq('id', payment.id);
       return json({ url, provider: route.provider });
     }
 
@@ -794,13 +1131,16 @@ Deno.serve(async (req) => {
       const payment = await loadPayment(reference);
       if (payment.status === 'paid') return json({ status: 'paid', reference });
       const c = await confirm(payment, await routeOfPayment(payment));
-      if (c) await settle(reference, c.id);
+      if (c) await settle(reference, c.id, c.card ?? null);
       return json({ status: c ? 'paid' : 'pending', reference });
     }
 
     if (action === 'refund') {
       const payment = await loadPayment(reference);
       if (payment.status !== 'paid') return json({ error: 'Only a settled payment can be refunded' }, 409);
+      if (payment.provider === 'transfer') {
+        return json({ error: 'That was a bank transfer to you. Send it back from your bank, then mark it refunded.' }, 409);
+      }
       if (!payment.dealership_id || !(await mayManage(req, payment.dealership_id))) return json({ error: 'Not your payment to refund' }, 403);
 
       await refund(payment, await routeOfPayment(payment));

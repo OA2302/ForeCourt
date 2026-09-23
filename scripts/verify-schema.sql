@@ -19,7 +19,14 @@ t as (
     ('table: platform_payment_secrets','public.platform_payment_secrets','Pasting a platform payment key in the console will fail.'),
     ('table: dealer_knowledge',        'public.dealer_knowledge',        'The assistant page cannot save what you teach it.'),
     ('table: assistant_gaps',          'public.assistant_gaps',          'Questions the assistant could not answer are not recorded.'),
-    ('table: dealer_payouts',          'public.dealer_payouts',          'Dealerships cannot set up how they get paid.')
+    ('table: dealer_payouts',          'public.dealer_payouts',          'Dealerships cannot set up how they get paid.'),
+    ('table: plan_cards',              'public.plan_cards',              'Plans cannot renew by themselves.'),
+    ('table: plan_card_secrets',       'public.plan_card_secrets',       'A card cannot be kept for renewals.'),
+    ('table: plan_renewals',           'public.plan_renewals',           'Renewal tries are not recorded, so retries and their emails cannot work.'),
+    ('table: dealer_transfer_accounts','public.dealer_transfer_accounts','Dealerships cannot take direct bank transfers.'),
+    ('table: storefront_visits',       'public.storefront_visits',       'Visitors are not counted.'),
+    ('table: storefront_visit_marks',  'public.storefront_visit_marks',  'Visitors are not counted.'),
+    ('table: platform_private',        'public.platform_private',        'Visitors are not counted.')
   ) as v(thing, ident, detail)
 ),
 -- Does a column exist on a table?
@@ -34,7 +41,9 @@ c as (
     ('column: dealerships.plan_renews_at',      'dealerships',       'plan_renews_at','Subscriptions never expire.'),
     ('column: payments.collected_by',           'payments',          'collected_by',  'Refunds may go through the wrong account.'),
     ('column: dealerships.is_demo',             'dealerships',       'is_demo',       'The landing page cannot label the sample showrooms.'),
-    ('column: payments.applied_at',             'payments',          'applied_at',    'One payment can be applied twice: a plan given two months, a hire paid twice over.')
+    ('column: payments.applied_at',             'payments',          'applied_at',    'One payment can be applied twice: a plan given two months, a hire paid twice over.'),
+    ('column: orders.transfer_sent_at',         'orders',            'transfer_sent_at', 'A buyer cannot say they have sent a transfer.'),
+    ('column: bookings.transfer_sent_at',       'bookings',          'transfer_sent_at', 'A buyer cannot say they have sent a transfer.')
   ) as v(thing, tbl, col, detail)
 ),
 -- Does a function exist? By full signature, parsed by Postgres itself.
@@ -58,7 +67,19 @@ f as (
     ('function: set_commission(numeric)',   'public.set_commission(numeric)',                   'The commission cannot be changed.'),
     ('function: set_payment_options(...)',  'public.set_payment_options(text[])',               'Payment options cannot be narrowed.'),
     ('function: upgrade_credit_for(...)',   'public.upgrade_credit_for(uuid, text)',            'Upgrades get nothing off, and apply_payment may fail.'),
-    ('function: upgrade_credit(text)',      'public.upgrade_credit(text)',                      'Billing cannot show what an upgrade costs.')
+    ('function: upgrade_credit(text)',      'public.upgrade_credit(text)',                      'Billing cannot show what an upgrade costs.'),
+    ('function: settle_payment(text, jsonb)', 'public.settle_payment(text, jsonb)',             'Test-mode payments cannot settle. This version of schema.sql has not run.'),
+    ('function: switch_to_free()',          'public.switch_to_free()',                          'Nobody can move to Free.'),
+    ('function: move_down_blocked(...)',    'public.move_down_blocked(uuid, text)',             'Moving to a smaller plan will fail.'),
+    ('function: fit_to_plan(uuid)',         'public.fit_to_plan(uuid)',                         'Plan payments will fail to apply.'),
+    ('function: plan_renewals_due()',       'public.plan_renewals_due()',                       'Nothing renews by itself.'),
+    ('function: has_renewal_card(uuid)',    'public.has_renewal_card(uuid)',                    'Renewal emails cannot be worked out.'),
+    ('function: remove_plan_card()',        'public.remove_plan_card()',                        'A dealer cannot take their card off.'),
+    ('function: receipts_due()',            'public.receipts_due()',                            'A receipt that failed to send is never retried.'),
+    ('function: transfer_details_for(...)', 'public.transfer_details_for(text, uuid)',          'Buyers cannot see where to send a transfer.'),
+    ('function: mark_transfer_sent(...)',   'public.mark_transfer_sent(text, uuid)',            'Buyers cannot say they have sent a transfer.'),
+    ('function: record_transfer(...)',      'public.record_transfer(text, uuid, numeric)',      'Dealers cannot record a transfer that arrived.'),
+    ('function: record_visit(uuid)',        'public.record_visit(uuid)',                        'Visitors are not counted.')
   ) as v(thing, sig, detail)
 ),
 results as (
@@ -95,6 +116,14 @@ results as (
   select 'a free plan never lapses',
          not public.plan_lapsed('free', now() - interval '900 days', 'active'),
          'Free storefronts would be hidden. This is wrong.'
+  union all
+  select 'two days of grace after a plan runs out',
+         not public.plan_lapsed('scale', now() - interval '47 hours', 'active')
+         and public.plan_lapsed('scale', now() - interval '49 hours', 'active'),
+         'The grace period is not two days. Re-run schema.sql.'
+  union all
+  select 'a smaller plan has the right number of listings', public.plan_cap('free') = 5 and public.plan_cap('starter') = 25,
+         'Plan limits in the database disagree with the app. Re-run schema.sql.'
   union all
   select 'a paid plan with no renewal date never lapses',
          not public.plan_lapsed('scale', null, 'active'),
@@ -181,6 +210,19 @@ order by ok, thing;
 -- To see the address itself, including the secret in it:
 --
 --   select decrypted_secret from vault.decrypted_secrets where name = 'forecourt_notify_url';
+--
+-- ── Is the daily renewal job there? ───────────────────────────────────────
+--
+--   select jobname, schedule, active from cron.job where jobname = 'forecourt-plan-renewals';
+--
+-- One row, active = true, schedule = '0 7 * * *'. It posts to the payments
+-- function, an hour before the email job posts to notify.
+--
+-- ── What renewals have been tried lately? ─────────────────────────────────
+--
+--   select d.name, r.period_ends::date, r.attempted_at, r.outcome, r.message
+--     from public.plan_renewals r join public.dealerships d on d.id = r.dealership_id
+--    order by r.attempted_at desc limit 20;
 --
 -- ── Which showrooms are samples, and on what plan? ────────────────────────
 -- Not part of the report above, because a database with no samples in it is

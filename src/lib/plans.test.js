@@ -1,4 +1,4 @@
-import { planFor, visibleIds, overflowCount, downgradeConsequences, planChangePatch } from './plans';
+import { planFor, visibleIds, overflowCount, downgradeConsequences, planChangePatch, moveDownBlocked } from './plans';
 
 const vehicle = (id, extra = {}) => ({ id, featured: false, createdAt: '2026-01-01', ...extra });
 
@@ -124,5 +124,39 @@ describe('planChangePatch', () => {
     expect(planChangePatch(dealership, planFor({ plan: 'starter' }))).toEqual({
       plan: 'starter', financeEnabled: false,
     });
+  });
+});
+
+
+describe('planChangePatch for a rent-only storefront', () => {
+  it('goes back to selling rather than showing nothing', () => {
+    const dealership = { plan: 'growth', modes: { sale: false, rent: true } };
+    expect(planChangePatch(dealership, planFor({ plan: 'starter' })).modes).toEqual({ sale: true, rent: false });
+  });
+});
+
+describe('moveDownBlocked', () => {
+  const NOW = Date.parse('2026-09-23T12:00:00Z');
+  const cars = (n) => Array.from({ length: n }, (_, i) => ({ id: `v${i}` }));
+  const growth = (over = {}) => ({ plan: 'growth', planStatus: 'active', planRenewsAt: new Date(NOW + 10 * 86_400_000).toISOString(), ...over });
+
+  it('asks for a cancel first while paid time is running', () => {
+    expect(moveDownBlocked(growth(), cars(3), planFor({ plan: 'starter' }), NOW))
+      .toBe('Cancel your Growth plan first, then choose a smaller one.');
+  });
+
+  it('asks for the stock to fit once cancelled', () => {
+    expect(moveDownBlocked(growth({ planStatus: 'cancelled' }), cars(30), planFor({ plan: 'starter' }), NOW))
+      .toBe('You have 30 cars in your inventory and Starter allows 25. Remove 5 first.');
+  });
+
+  it('allows it once cancelled and the stock fits, or once the time has run out', () => {
+    expect(moveDownBlocked(growth({ planStatus: 'cancelled' }), cars(25), planFor({ plan: 'starter' }), NOW)).toBeNull();
+    expect(moveDownBlocked(growth({ planRenewsAt: new Date(NOW - 86_400_000).toISOString() }), cars(4), planFor({ plan: 'free' }), NOW)).toBeNull();
+  });
+
+  it('never blocks moving up or staying put', () => {
+    expect(moveDownBlocked(growth(), cars(999), planFor({ plan: 'scale' }), NOW)).toBeNull();
+    expect(moveDownBlocked(growth(), cars(999), planFor({ plan: 'growth' }), NOW)).toBeNull();
   });
 });

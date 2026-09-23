@@ -226,7 +226,7 @@ export default function Landing({ anchor, session }) {
           <div className="mk-sec-hd">
             <div className="eyebrow">Pricing</div>
             <h2 className="sec-title" style={{ marginTop: 8 }}>Pay for the size of your lot</h2>
-            <p className="sec-sub">Every plan includes the storefront, the dashboard and unlimited orders. Start free, then change or cancel whenever you want.</p>
+            <p className="sec-sub">Every plan includes the storefront, the dashboard and unlimited orders. Start free, and upgrade whenever you need more.</p>
           </div>
 
           <div className="price-grid">

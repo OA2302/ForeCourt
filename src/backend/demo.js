@@ -7,6 +7,8 @@ import { addDays, today } from '../lib/format';
 import { keyProblem } from '../lib/payouts';
 import { planPrice, planCurrency } from '../lib/planPricing';
 import { upgradeCredit as creditRule, planPeriod, usableCredit } from '../lib/upgrade';
+import { moveDownBlocked, planRank } from '../lib/plans';
+import { PLANS } from './seed';
 
 /**
  * Demo backend — localStorage-backed, same async surface as the Supabase
@@ -39,6 +41,32 @@ function fresh() {
 // so the store can be persisted wholesale.
 let cache = null;
 
+/**
+ * Sixty days of made-up visitors for the demo showrooms: busier at weekends
+ * and in the evening, the same every time so a screenshot can be repeated.
+ * Demo mode only; the live database counts real people.
+ */
+function demoVisits(dealerships) {
+  let seed = 7;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const out = [];
+  const today = new Date(); today.setMinutes(0, 0, 0);
+  dealerships.forEach((d, i) => {
+    const size = [22, 14, 9, 6, 4][i % 5];
+    for (let day = 59; day >= 0; day -= 1) {
+      const weekend = [0, 6].includes(new Date(Date.now() - day * 86_400_000).getDay());
+      for (const hour of [9, 12, 17, 20]) {
+        const t = new Date(today.getTime() - day * 86_400_000);
+        t.setHours(hour);
+        if (t.getTime() > Date.now()) continue;
+        const n = Math.round(size * (weekend ? 1.4 : 1) * (hour >= 17 ? 1.3 : 0.8) * (0.5 + rand()) / 4);
+        if (n > 0) out.push({ dealershipId: d.id, hour: t.toISOString(), visitors: n });
+      }
+    }
+  });
+  return out;
+}
+
 function db() {
   if (cache) return cache;
   try {
@@ -54,9 +82,17 @@ function db() {
   if (!Array.isArray(cache.saved)) cache.saved = [];
   if (!Array.isArray(cache.blocks)) cache.blocks = [];
   if (!Array.isArray(cache.feedback)) cache.feedback = [];
+  if (!cache.planCards) cache.planCards = {};
+  if (!Array.isArray(cache.renewals)) cache.renewals = [];
+  if (!cache.transferAccounts) cache.transferAccounts = {};
+  if (!cache.visitMarks) cache.visitMarks = {};
+  if (!Array.isArray(cache.visits)) cache.visits = demoVisits(cache.dealerships || []);
   // Demo is local and free, so the assistant is simply on — the kill switch
   // exists for the real, per-message AI bill.
   if (!cache.settings) cache.settings = { assistantEnabled: true };
+  // Kept from the first visit, not only from the first change, so the made-up
+  // history and the seeded dates stay put across reloads.
+  save();
   return cache;
 }
 
@@ -753,7 +789,7 @@ export async function listPlatformKeys() {
   await delay(80);
   const set = db().settings;
   if (!set.platformKeys) set.platformKeys = {};
-  return ['paystack', 'stripe', 'flutterwave'].map((provider) => set.platformKeys[provider]
+  return ['paystack', 'flutterwave'].map((provider) => set.platformKeys[provider]
     || { provider, source: null, hint: null, live: null, hasWebhook: false, updatedAt: null });
 }
 
@@ -955,6 +991,8 @@ export async function startPayment({ kind, dealershipId, subjectId, amount, curr
   // about a credit is replaced by what the rule works out.
   if (kind === 'plan') {
     const dealer = db().dealerships.find((x) => x.id === dealershipId);
+    const blocked = dealer && moveDownBlocked(dealer, db().vehicles.filter((v) => v.dealershipId === dealer.id), PLANS[detail?.plan] || PLANS.free);
+    if (blocked) throw new Error(blocked);
     const price = planPrice(detail?.plan, detail?.term || 'month');
     const credit = usableCredit(creditFor(dealer, detail?.plan), price);
     if (Number(amount) + credit < price) {
@@ -974,30 +1012,34 @@ export async function startPayment({ kind, dealershipId, subjectId, amount, curr
   return clone(payment);
 }
 
-export async function settlePayment(reference) {
-  await delay(700);                                   // the wait a card takes
-  const d = db();
-  const p = d.payments.find((x) => x.reference === reference && x.status === 'pending');
-  if (!p) throw new Error('No pending payment with that reference');
-  p.status = 'paid';
-  p.settledAt = new Date().toISOString();
+/** What the plan does not include is switched off: fit_to_plan() in schema.sql. */
+function fitToPlan(dealer) {
+  const r = planRank(dealer.plan);
+  if (r < 2) {
+    if (dealer.modes?.rent) dealer.modes = { sale: true, rent: false };
+    dealer.financeEnabled = false;
+  }
+  if (r < 1) { dealer.acceptDeposit = false; dealer.acceptFull = false; }
+}
 
-  const paidInFull = p.detail?.intent === 'full';
-  const settle = (row) => {
-    row.paymentStatus = paidInFull ? 'paid' : 'deposit_paid';
+/** One settled payment moving its order, hire or plan along: apply_payment(). */
+function applyPayment(store, p) {
+  const onRow = (row, owed) => {
     row.amountPaid = Number(row.amountPaid || 0) + p.amount;
+    // Paid once the whole price has arrived, a deposit otherwise, whatever
+    // the payment was started as.
+    row.paymentStatus = row.amountPaid + 0.5 >= owed ? 'paid' : 'deposit_paid';
     row.paymentRef = p.reference;
     row.paymentProvider = p.provider;
     if (row.status === 'pending') row.status = 'confirmed';
   };
-
-  if (p.kind === 'order') { const o = d.orders.find((x) => x.id === p.subjectId); if (o) settle(o); }
-  if (p.kind === 'booking') { const b = d.bookings.find((x) => x.id === p.subjectId); if (b) settle(b); }
+  if (p.kind === 'order') { const o = store.orders.find((x) => x.id === p.subjectId); if (o) onRow(o, Number(o.amount)); }
+  if (p.kind === 'booking') { const b = store.bookings.find((x) => x.id === p.subjectId); if (b) onRow(b, Number(b.total)); }
   if (p.kind === 'plan') {
-    const dealer = d.dealerships.find((x) => x.id === p.dealershipId);
-    // Matches apply_payment() in schema.sql, through the same rule: a paid
-    // upgrade starts today, anything else adds on to what is left, and a
-    // credit that was already spent buys only the days its money covers.
+    const dealer = store.dealerships.find((x) => x.id === p.dealershipId);
+    // Through the same rule as the database: a paid upgrade starts today,
+    // anything else adds on to what is left, and a credit that was already
+    // spent buys only the days its money covers.
     const bought = dealer && p.detail?.plan
       ? planPeriod({ dealership: dealer, payment: p, price: planPrice(p.detail.plan, p.detail.term || 'month') })
       : null;
@@ -1007,9 +1049,28 @@ export async function settlePayment(reference) {
       dealer.planStatus = 'active';
       dealer.planRenewsAt = new Date(bought.from + bought.days * 86_400_000).toISOString();
       dealer.planReference = p.reference;
+      fitToPlan(dealer);
     }
   }
+}
 
+export async function settlePayment(reference, card = null) {
+  await delay(700);                                   // the wait a card takes
+  const d = db();
+  const p = d.payments.find((x) => x.reference === reference && x.status === 'pending');
+  if (!p) throw new Error('No pending payment with that reference');
+  p.status = 'paid';
+  p.settledAt = new Date().toISOString();
+  applyPayment(d, p);
+  // A test card to renew the plan on: what to show of it, and nothing else.
+  if (card && p.kind === 'plan' && p.dealershipId) {
+    d.planCards[p.dealershipId] = {
+      provider: 'simulated', brand: String(card.brand || 'Card').slice(0, 20),
+      last4: String(card.last4 || '').replace(/\D/g, '').slice(-4),
+      expMonth: Number(card.exp_month) || null, expYear: Number(card.exp_year) || null,
+      savedAt: new Date().toISOString(),
+    };
+  }
   save();
   return clone(p);
 }
@@ -1018,14 +1079,20 @@ export async function settlePayment(reference) {
 export async function refundPayment({ kind, subjectId }) {
   await delay(500);
   const d = db();
-  const payment = d.payments.find((x) => x.kind === kind && x.subjectId === subjectId && x.status === 'paid');
-  if (!payment) throw new Error('No settled payment found to refund.');
+  const payment = d.payments.find((x) => x.kind === kind && x.subjectId === subjectId && x.status === 'paid' && x.provider !== 'transfer');
+  if (!payment) throw new Error('No settled card payment found to refund.');
   payment.status = 'refunded';
   payment.refundedAt = new Date().toISOString();
 
   const table = kind === 'order' ? d.orders : kind === 'booking' ? d.bookings : null;
   const row = table?.find((x) => x.id === subjectId);
-  if (row) { row.paymentStatus = 'refunded'; row.amountPaid = 0; }
+  if (row) {
+    // Take off what went back, not everything, the same as refund_payment().
+    const left = Math.max(0, Number(row.amountPaid || 0) - Number(payment.amount));
+    const owed = Number(kind === 'order' ? row.amount : row.total) || 0;
+    row.amountPaid = left;
+    row.paymentStatus = left > 0 && left + 0.5 >= owed ? 'paid' : left > 0.5 ? 'deposit_paid' : 'refunded';
+  }
 
   save();
   return { refunded: true };
@@ -1036,6 +1103,214 @@ export async function notify() { /* no-op */ }
 
 export async function checkoutUrl() {
   throw new Error('Demo mode has no hosted checkout. Payments are simulated in the app.');
+}
+
+/** Test mode takes either, the way Paystack would for a naira payment. */
+export async function paymentMethods() {
+  await delay(60);
+  return { card: true, transfer: true, provider: 'simulated', max: null };
+}
+
+// ── Renewing a plan by itself ──────────────────────────────────────────────
+const myDealer = () => {
+  const s = getSession();
+  return db().dealerships.find((x) => x.id === s?.dealershipId) || null;
+};
+
+export async function planCard(dealershipId) {
+  await delay(60);
+  const c = db().planCards[dealershipId];
+  return c ? clone(c) : null;
+}
+
+export async function removePlanCard() {
+  await delay(160);
+  const d = myDealer();
+  if (!d) throw new Error('You do not run a dealership');
+  delete db().planCards[d.id];
+  save();
+}
+
+export async function listRenewals(dealershipId = null, limit = 50) {
+  await delay(60);
+  return clone(db().renewals.filter((r) => !dealershipId || r.dealershipId === dealershipId).slice(0, limit));
+}
+
+/**
+ * The daily run, on demand: plan_renewals_due() and the payments function's
+ * renewOne() in one. A test card ending 0002 is declined, the number every
+ * provider uses for "declined", which is how a failed renewal can be tried.
+ */
+export async function runRenewalsNow() {
+  await delay(500);
+  if (getSession()?.role !== 'platform') throw new Error('Only platform staff can run renewals.');
+  const store = db();
+  const now = Date.now();
+  const tally = { tried: 0 };
+  for (const d of store.dealerships) {
+    const card = store.planCards[d.id];
+    const ends = Date.parse(d.planRenewsAt || '');
+    if (!card || d.status !== 'active' || d.planStatus === 'cancelled' || planPrice(d.plan) <= 0 || !ends) continue;
+    if (!(ends < now + 86_400_000 && ends > now - 14 * 86_400_000)) continue;
+    const periodEnds = d.planRenewsAt;
+    if (store.renewals.some((r) => r.dealershipId === d.id && r.periodEnds === periodEnds && Date.parse(r.attemptedAt) > now - 20 * 3_600_000)) continue;
+
+    tally.tried += 1;
+    const last = store.payments.find((x) => x.reference === d.planReference);
+    const term = last?.detail?.term === 'year' ? 'year' : 'month';
+    const amount = planPrice(d.plan, term);
+    const payment = {
+      id: uid('pay'), dealershipId: d.id, kind: 'plan', subjectId: null, provider: 'simulated',
+      reference: `FC-${Math.random().toString(36).slice(2, 10).toUpperCase()}`,
+      amount, currency: planCurrency(), status: 'pending', email: d.email || '',
+      detail: { plan: d.plan, term, auto: true, dealership: d.name }, createdAt: new Date().toISOString(), settledAt: null,
+    };
+    store.payments.unshift(payment);
+    let outcome = 'paid';
+    let message = '';
+    if (card.last4 === '0002') {
+      payment.status = 'failed';
+      outcome = 'declined';
+      message = 'Your card was declined (test card ending 0002).';
+    } else {
+      payment.status = 'paid';
+      payment.settledAt = new Date().toISOString();
+      applyPayment(store, payment);
+    }
+    store.renewals.unshift({
+      id: uid('rn'), dealershipId: d.id, periodEnds, attemptedAt: new Date().toISOString(),
+      outcome, message, reference: payment.reference, amount, currency: payment.currency,
+    });
+    tally[outcome] = (tally[outcome] || 0) + 1;
+  }
+  save();
+  return tally;
+}
+
+export async function switchToFree() {
+  await delay(260);
+  const d = myDealer();
+  if (!d) throw new Error('You do not run a dealership');
+  const blocked = moveDownBlocked(d, db().vehicles.filter((v) => v.dealershipId === d.id), PLANS.free);
+  if (blocked) throw new Error(blocked);
+  d.plan = 'free';
+  d.planStatus = 'active';
+  d.planRenewsAt = null;
+  fitToPlan(d);
+  delete db().planCards[d.id];
+  save();
+  return clone(d);
+}
+
+// ── Direct bank transfers ──────────────────────────────────────────────────
+export async function transferAccount(dealershipId) {
+  await delay(80);
+  const a = db().transferAccounts[dealershipId];
+  return a ? clone(a) : null;
+}
+
+export async function saveTransferAccount({ dealershipId, bankCode, bankName, accountNumber, accountName, enabled }) {
+  await delay(400);
+  const number = String(accountNumber || '').replace(/\s+/g, '');
+  if (!/^\d{6,20}$/.test(number)) throw new Error('That account number looks wrong. Digits only.');
+  const bank = DEMO_BANKS.find((b) => b.code === bankCode);
+  // Demo mode "checks with the bank" the way the live function does through
+  // Paystack: a known bank gives back a name, and that counts as confirmed.
+  const verified = Boolean(bank);
+  const row = {
+    bankName: bank?.name || String(bankName || '').trim(), bankCode: bank?.code || '',
+    accountNumber: number, accountName: verified ? 'DEMO ACCOUNT HOLDER' : String(accountName || '').trim(),
+    verified, enabled: enabled !== false, updatedAt: new Date().toISOString(),
+  };
+  if (!row.bankName) throw new Error('Which bank is it with?');
+  if (!row.accountName) throw new Error('What name is the account in?');
+  db().transferAccounts[dealershipId] = row;
+  save();
+  return clone(row);
+}
+
+export async function clearTransferAccount(dealershipId) {
+  await delay(160);
+  delete db().transferAccounts[dealershipId];
+  save();
+  return null;
+}
+
+const openRow = (kind, subjectId) => {
+  const rows = kind === 'order' ? db().orders : kind === 'booking' ? db().bookings : [];
+  return rows.find((r) => r.id === subjectId) || null;
+};
+
+export async function transferDetailsFor(kind, subjectId) {
+  await delay(120);
+  const me = getSession();
+  const row = openRow(kind, subjectId);
+  if (!me?.userId || !row || row.customerId !== me.userId) return null;
+  if (!['pending', 'confirmed'].includes(row.status) || row.paymentStatus === 'paid') return null;
+  const a = db().transferAccounts[row.dealershipId];
+  if (!a?.enabled) return null;
+  return { bankName: a.bankName, accountNumber: a.accountNumber, accountName: a.accountName, verified: a.verified, reference: row.id.toUpperCase().slice(-8) };
+}
+
+export async function markTransferSent(kind, subjectId) {
+  await delay(200);
+  const me = getSession();
+  const row = openRow(kind, subjectId);
+  if (!me?.userId || !row || row.customerId !== me.userId || !['pending', 'confirmed'].includes(row.status) || row.paymentStatus === 'paid') {
+    throw new Error('That is not an open order of yours');
+  }
+  row.transferSentAt = new Date().toISOString();
+  save();
+  return row.transferSentAt;
+}
+
+export async function recordTransfer(kind, subjectId, amount) {
+  await delay(300);
+  const me = getSession();
+  const row = openRow(kind, subjectId);
+  if (!row) throw new Error('No open order or booking with that id');
+  if (!(me?.role === 'platform' || me?.dealershipId === row.dealershipId)) {
+    throw new Error('Only the dealership that took this can record its payments');
+  }
+  const value = Number(amount);
+  if (!(value > 0)) throw new Error('How much arrived?');
+  const owed = (kind === 'order' ? Number(row.amount) : Number(row.total) + Number(row.depositDue || 0)) - Number(row.amountPaid || 0);
+  if (value > owed + 0.5) throw new Error(`That is more than the ${row.currency} ${Math.round(owed).toLocaleString('en-US')} still owed`);
+  const store = db();
+  const payment = {
+    id: uid('pay'), dealershipId: row.dealershipId, kind, subjectId, provider: 'transfer',
+    reference: `TR-${Math.random().toString(36).slice(2, 12).toUpperCase()}`,
+    amount: value, currency: row.currency, status: 'paid', email: row.customerEmail || '',
+    detail: { method: 'direct' }, createdAt: new Date().toISOString(), settledAt: new Date().toISOString(),
+  };
+  store.payments.unshift(payment);
+  applyPayment(store, payment);
+  row.transferSentAt = null;
+  save();
+  return clone(payment);
+}
+
+// ── Storefront visitors ────────────────────────────────────────────────────
+/** One visitor per browser per day, and never the dealership's own team. */
+export async function recordVisit(dealershipId) {
+  const me = getSession();
+  if (!dealershipId || me?.dealershipId === dealershipId || me?.role === 'platform') return;
+  const store = db();
+  const mark = `${dealershipId}:${new Date().toISOString().slice(0, 10)}`;
+  if (store.visitMarks[mark]) return;
+  store.visitMarks[mark] = true;
+  const hour = new Date(); hour.setMinutes(0, 0, 0);
+  const at = hour.toISOString();
+  const row = store.visits.find((v) => v.dealershipId === dealershipId && v.hour === at);
+  if (row) row.visitors += 1;
+  else store.visits.push({ dealershipId, hour: at, visitors: 1 });
+  save();
+}
+
+export async function listVisits(sinceIso, dealershipId = null) {
+  await delay(60);
+  const since = Date.parse(sinceIso);
+  return clone(db().visits.filter((v) => Date.parse(v.hour) >= since && (!dealershipId || v.dealershipId === dealershipId)));
 }
 
 export async function verifyPayment(reference) {

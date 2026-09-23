@@ -118,6 +118,26 @@ export const settlePayment       = (...a) => api.settlePayment(...a);
 export const refundPayment       = (...a) => api.refundPayment(...a);
 export const notify              = (...a) => api.notify(...a);
 export const checkoutUrl         = (...a) => api.checkoutUrl(...a);
+export const paymentMethods      = (...a) => api.paymentMethods(...a);
+
+// Renewing a plan by itself, and moving down.
+export const planCard            = (...a) => api.planCard(...a);
+export const removePlanCard       = (...a) => api.removePlanCard(...a);
+export const listRenewals        = (...a) => api.listRenewals(...a);
+export const runRenewalsNow      = (...a) => api.runRenewalsNow(...a);
+export const switchToFree        = (...a) => api.switchToFree(...a);
+
+// Direct bank transfers to a dealership.
+export const transferAccount     = (...a) => api.transferAccount(...a);
+export const saveTransferAccount = (...a) => api.saveTransferAccount(...a);
+export const clearTransferAccount = (...a) => api.clearTransferAccount(...a);
+export const transferDetailsFor  = (...a) => api.transferDetailsFor(...a);
+export const markTransferSent    = (...a) => api.markTransferSent(...a);
+export const recordTransfer      = (...a) => api.recordTransfer(...a);
+
+// Storefront visitors.
+export const recordVisit         = (...a) => api.recordVisit(...a);
+export const listVisits          = (...a) => api.listVisits(...a);
 export const verifyPayment       = (...a) => api.verifyPayment(...a);
 export const getPayment          = (...a) => api.getPayment(...a);
 export const listPayments        = (...a) => api.listPayments(...a);

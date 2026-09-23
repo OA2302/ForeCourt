@@ -2,9 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { brand } from '../lib/brand';
 import {
   LIVE, getPayout, listPayoutBanks, resolvePayoutAccount, payIntoBank, saveOwnPaymentKeys, clearPayout,
-  payoutWebhookUrl, paymentsMode,
+  payoutWebhookUrl, paymentsMode, transferAccount, saveTransferAccount, clearTransferAccount,
 } from '../backend';
-import { ICheck, IShield } from '../components/Icons';
+import { ICheck, IShield, IBank } from '../components/Icons';
 import { toast, Spinner, Confirm } from '../components/Ui';
 import { canPayIntoBank, keyProblem, payoutSummary, needsWebhookSecret, PROVIDER_NAMES, ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 import { planFor } from '../lib/plans';
@@ -211,6 +211,8 @@ export default function Payouts({ dealership }) {
         </div>
       </div>
 
+      <TransferSection dealership={dealership} />
+
       {confirmStop && (
         <Confirm
           title="Stop paying into this account?"
@@ -379,5 +381,196 @@ function KeysForm({ dealership, providers, current, onSaved }) {
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Where buyers send a direct bank transfer, for payments too big for a card
+ * or an online transfer. Checked with the bank where the platform's Paystack
+ * can do it, so the name a buyer is shown is the bank's, not a typed one.
+ *
+ * Shown to a buyer only on their own open order, never on the storefront,
+ * and every change is emailed to the dealership: changing these details is
+ * how a stolen login would steal money, so it is never silent.
+ */
+function TransferSection({ dealership }) {
+  const [account, setAccount] = useState(undefined);
+  const [editing, setEditing] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
+
+  const load = useCallback(async () => {
+    setAccount(await transferAccount(dealership.id).catch(() => null));
+  }, [dealership.id]);
+  useEffect(() => { load(); }, [load]);
+
+  const off = async () => {
+    try { await clearTransferAccount(dealership.id); setAccount(null); toast('Buyers can no longer pay you by direct transfer', 'info'); }
+    catch (e) { toast(e.message, 'error'); }
+    setConfirmOff(false);
+  };
+
+  if (account === undefined) return null;
+
+  return (
+    <div className="sec">
+      <div className="sec-hd">
+        <div>
+          <div className="sec-h">Direct bank transfers</div>
+          <div className="sec-s">
+            For payments too big for a card: {dealership.currency === 'NGN' ? 'Paystack stops at ₦10,000,000 in one go.' : 'most providers cap one payment.'}
+            {' '}Buyers send it from their bank to yours, and you record it here once it arrives.
+          </div>
+        </div>
+        <span className={`pill ${account ? 'pill-green' : 'pill-grey'}`}>{account ? 'On' : 'Off'}</span>
+      </div>
+      <div className="sec-bd">
+        {account && !editing ? (
+          <>
+            <div className="renew-card">
+              <span className="renew-card-ic"><IBank /></span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 650 }}>{account.bankName} · <span className="mono">{account.accountNumber}</span></div>
+                <div className="hint" style={{ marginTop: 2 }}>
+                  {account.accountName}{account.verified ? ', confirmed with the bank.' : '. Not confirmed with the bank, so buyers are told to check the name before they send.'}
+                </div>
+              </div>
+              <div className="renew-card-acts">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>Change</button>
+                <button type="button" className="btn btn-quiet btn-sm" onClick={() => setConfirmOff(true)}>Turn off</button>
+              </div>
+            </div>
+            <p className="hint" style={{ marginTop: 12, display: 'flex', gap: 7, alignItems: 'flex-start' }}>
+              <IShield />
+              <span>
+                Buyers only see these details on their own open order, never on your storefront. When one says they have
+                paid, you get an email; look for the money in your banking app, then open the order and choose Record a
+                bank transfer. Nothing is marked paid until you do.
+              </span>
+            </p>
+          </>
+        ) : (
+          <TransferForm
+            dealership={dealership}
+            current={account}
+            onCancel={account ? () => setEditing(false) : null}
+            onSaved={(a) => { setAccount(a); setEditing(false); toast('Saved. We have emailed you to confirm the change', 'success'); }}
+          />
+        )}
+      </div>
+
+      {confirmOff && (
+        <Confirm
+          title="Stop taking direct transfers?"
+          message="Buyers will no longer be shown your account details. Anyone part-way through paying you by transfer should be told first. Card and online transfer payments carry on as they are."
+          confirmLabel="Turn off"
+          onConfirm={off}
+          onCancel={() => setConfirmOff(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function TransferForm({ dealership, current, onSaved, onCancel }) {
+  const [banks, setBanks] = useState(null);         // null while loading, [] when the bank list is not available
+  const [bankCode, setBankCode] = useState(current?.bankCode || '');
+  const [bankName, setBankName] = useState(current?.bankName || '');
+  const [number, setNumber] = useState(current?.accountNumber || '');
+  const [name, setName] = useState(current?.verified ? '' : current?.accountName || '');
+  const [checked, setChecked] = useState('');       // the name the bank gave back
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let gone = false;
+    listPayoutBanks()
+      .then((b) => { if (!gone) setBanks([...b].sort((x, y) => x.name.localeCompare(y.name))); })
+      .catch(() => { if (!gone) setBanks([]); });
+    return () => { gone = true; };
+  }, []);
+
+  // A different bank or number means the checked name no longer belongs to it.
+  useEffect(() => { setChecked(''); }, [bankCode, number]);
+
+  const canCheck = banks?.length > 0;
+  const check = async () => {
+    if (!bankCode) { toast('Pick the bank', 'error'); return; }
+    setBusy(true);
+    try { setChecked(await resolvePayoutAccount({ bankCode, accountNumber: number })); }
+    catch (e) { toast(e.message, 'error'); }
+    setBusy(false);
+  };
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      onSaved(await saveTransferAccount({
+        dealershipId: dealership.id, bankCode: canCheck ? bankCode : '', bankName,
+        accountNumber: number, accountName: canCheck ? checked : name, enabled: true,
+      }));
+    } catch (e) { toast(e.message, 'error'); }
+    setBusy(false);
+  };
+
+  if (banks === null) return <div style={{ padding: 24, display: 'grid', placeItems: 'center' }}><Spinner /></div>;
+
+  return (
+    <div style={{ display: 'grid', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+        <div className="field">
+          <label className="label" htmlFor="tx-bank">Bank</label>
+          {canCheck ? (
+            <select id="tx-bank" className="input" value={bankCode} onChange={(e) => setBankCode(e.target.value)} disabled={busy}>
+              <option value="">Choose…</option>
+              {banks.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+            </select>
+          ) : (
+            <input id="tx-bank" className="input" placeholder="Guaranty Trust Bank" value={bankName}
+              onChange={(e) => setBankName(e.target.value)} disabled={busy} />
+          )}
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="tx-number">Account number</label>
+          <input id="tx-number" className="input mono" inputMode="numeric" maxLength={20} placeholder="0123456789"
+            value={number} onChange={(e) => setNumber(e.target.value.replace(/\D/g, '').slice(0, 20))} disabled={busy} />
+        </div>
+        {!canCheck && (
+          <div className="field">
+            <label className="label" htmlFor="tx-name">Name on the account</label>
+            <input id="tx-name" className="input" placeholder={dealership.name.toUpperCase()} value={name}
+              onChange={(e) => setName(e.target.value)} disabled={busy} />
+          </div>
+        )}
+      </div>
+
+      {canCheck && checked ? (
+        <div className="notice quiet" style={{ margin: 0, display: 'flex' }}>
+          <ICheck />
+          <span>The bank says this account is in the name of <strong>{checked}</strong>. Is that your business?</span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={busy}>
+            {busy ? <Spinner size={13} /> : 'Yes, show buyers this account'}
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {canCheck ? (
+            <button type="button" className="btn btn-primary" onClick={check} disabled={busy || !bankCode || number.length < 10}>
+              {busy ? <Spinner size={14} /> : 'Check the account'}
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !bankName.trim() || number.length < 6 || !name.trim()}>
+              {busy ? <Spinner size={14} /> : 'Save these details'}
+            </button>
+          )}
+          {onCancel && <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Cancel</button>}
+        </div>
+      )}
+
+      <p className="hint">
+        {canCheck
+          ? 'We check the number with the bank, and buyers are shown the name the bank gives back.'
+          : 'The platform cannot check account names with the bank yet, so buyers are told to confirm the name in their banking app before they send.'}
+        {' '}Use an account in your business’s name. {LIVE ? '' : 'Demo mode: no real bank is checked.'}
+      </p>
+    </div>
   );
 }

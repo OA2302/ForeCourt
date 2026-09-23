@@ -492,7 +492,9 @@ begin
   if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
     raise exception 'Only platform staff can change the payments provider' using errcode = '42501';
   end if;
-  if p_provider not in ('simulated', 'paystack', 'stripe', 'flutterwave') then
+  -- Stripe stays available to a dealership on its own keys, but the
+  -- platform itself bills through Paystack or Flutterwave.
+  if p_provider not in ('simulated', 'paystack', 'flutterwave') then
     raise exception 'Unknown provider: %', p_provider;
   end if;
   update public.platform_settings set payments_provider = p_provider, updated_at = now() where id = 1;
@@ -737,7 +739,7 @@ as $$
   select p_plan_status in ('lapsed', 'cancelled')
       or (public.plan_price(p_plan) > 0
           and p_renews_at is not null
-          and now() > p_renews_at + interval '1 day');
+          and now() > p_renews_at + interval '2 days');
 $$;
 
 -- ── Cancelling, and coming back ───────────────────────────────────────────
@@ -808,12 +810,12 @@ end;
 $$;
 
 -- ── Upgrading part-way through a paid period ────────────────────────────
--- The platform's rule: moving up with at least 15 days left on a monthly
--- plan takes half of what that month cost off the new plan. Under 15 days,
--- nothing comes off. A yearly plan gets back the share of the year it has
--- not used, since half a year's price for a fortnight left would be wrong
--- both ways. The new plan's period then starts on the day it is paid for
--- (see apply_payment), so the credit and the leftover days never both count.
+-- Moving up takes the unused share of the period already paid for off the
+-- new plan: ten days left of a 31-day month at 49 is 15 off. A year works the
+-- same way over 365 days. The new plan's period then starts on the day it is
+-- paid for (see apply_payment), so the credit and the leftover days never
+-- both count. It used to be a flat half off with 15 or more days left, which
+-- gave nothing at 14 days and too little at 30.
 --
 -- Only money really taken counts. A dealership on its free first month has
 -- paid nothing, gets nothing off, and keeps its free days on the new plan.
@@ -852,12 +854,12 @@ begin
   worth := last.amount + case when coalesce((last.detail->>'credit_void')::boolean, false) then 0
                               else coalesce((last.detail->>'credit')::numeric, 0) end;
 
-  if coalesce(last.detail->>'term', 'month') = 'year' then
-    return floor(least(worth, worth * left_d / 365.0));
-  end if;
-  if left_d < 15 then return 0; end if;
-  -- Whole units, rounded down, the way every price on the site is shown.
-  return floor(worth * 0.5);
+  -- Only the latest payment counts. It covers the last stretch of whatever
+  -- time is left, so its unused share is exact; an earlier early renewal is
+  -- left out rather than guessed at. Whole units, rounded down, the way every
+  -- price on the site is shown.
+  return floor(least(worth, worth * left_d
+    / case when coalesce(last.detail->>'term', 'month') = 'year' then 365.0 else 31.0 end));
 end;
 $$;
 
@@ -890,6 +892,7 @@ declare
   owed           numeric;
   cur            public.dealerships;
   v_credit       numeric := 0;
+  v_block        text;
 begin
   if p_kind not in ('plan', 'order', 'booking') then
     raise exception 'Unknown payment kind: %', p_kind;
@@ -907,6 +910,10 @@ begin
     end if;
     if coalesce(p_detail->>'term', 'month') not in ('month', 'year') then
       raise exception 'A plan is billed by the month or by the year';
+    end if;
+    v_block := public.move_down_blocked(p_dealership, p_detail->>'plan');
+    if v_block is not null then
+      raise exception '%', v_block using errcode = '22023';
     end if;
     -- An upgrade part-way through a paid month can have something taken off.
     -- The database works that out, and whatever the browser wrote in detail
@@ -999,7 +1006,13 @@ $$;
 -- Marks a payment settled and applies what it bought. Refuses outright once a
 -- real provider is connected: from then on only the webhook (service role,
 -- which bypasses RLS and this guard) may say that money arrived.
-create or replace function public.settle_payment(p_reference text)
+--
+-- p_card is the test-mode card a dealer asked to renew their plan on. There
+-- is no real card behind it, only what to show: brand, last four, expiry.
+-- The old one-argument version goes first, or a call with one argument would
+-- match both and fail as ambiguous.
+drop function if exists public.settle_payment(text);
+create or replace function public.settle_payment(p_reference text, p_card jsonb default null)
 returns public.payments
 language plpgsql
 security definer
@@ -1015,7 +1028,15 @@ begin
   end if;
 
   update public.payments
-     set status = 'paid', settled_at = now()
+     set status = 'paid', settled_at = now(),
+         detail = case
+           when p_card is not null and kind = 'plan' then coalesce(detail, '{}'::jsonb) || jsonb_build_object(
+             'save_card', true,
+             'card_brand', left(coalesce(p_card->>'brand', 'Card'), 20),
+             'card_last4', right(regexp_replace(coalesce(p_card->>'last4', ''), '[^0-9]', '', 'g'), 4),
+             'card_exp_month', p_card->>'exp_month',
+             'card_exp_year', p_card->>'exp_year')
+           else detail end
    where reference = p_reference and status = 'pending'
   returning * into pay;
 
@@ -1045,6 +1066,7 @@ declare
   provider text;
   dealer   uuid;
   n        int;
+  back     numeric;
 begin
   select payments_provider into provider from public.platform_settings where id = 1;
   if provider <> 'simulated' then
@@ -1057,21 +1079,44 @@ begin
   if p_kind = 'order' then select dealership_id into dealer from public.orders where id = p_subject;
   else select dealership_id into dealer from public.bookings where id = p_subject;
   end if;
-  if dealer is null or not (dealer = public.my_dealership() or public.is_platform_staff()) then
+  -- coalesce, because a caller with no dealership makes the comparison null,
+  -- and `not (null or false)` is null, which IF treats as false: the refusal
+  -- never fired, and anyone signed in could refund any dealership's payment.
+  if dealer is null or not (coalesce(dealer = public.my_dealership(), false) or public.is_platform_staff()) then
     raise exception 'Not your order' using errcode = '42501';
   end if;
 
-  update public.payments
-     set status = 'refunded', refunded_at = now()
-   where kind = p_kind and subject_id = p_subject and status = 'paid';
-  get diagnostics n = row_count;
+  -- A direct bank transfer was never taken online, so it is not given back
+  -- here either: the dealer sends it back from their bank and marks it.
+  with gone as (
+    update public.payments pm
+       set status = 'refunded', refunded_at = now()
+     where pm.kind = p_kind and pm.subject_id = p_subject and pm.status = 'paid' and pm.provider <> 'transfer'
+    returning pm.amount
+  )
+  select count(*), coalesce(sum(amount), 0) into n, back from gone;
 
   if n > 0 then
-    -- amount_paid back to zero, not left showing what was refunded, so the
-    -- balance owed is correct again if the order stays open rather than
-    -- being cancelled alongside the refund.
-    if p_kind = 'order' then update public.orders set payment_status = 'refunded', amount_paid = 0 where id = p_subject;
-    else update public.bookings set payment_status = 'refunded', amount_paid = 0 where id = p_subject;
+    -- Take off what went back, not everything: a card deposit refunded on an
+    -- order whose balance came by transfer still has that balance paid.
+    if p_kind = 'order' then
+      update public.orders
+         set amount_paid    = greatest(coalesce(amount_paid, 0) - back, 0),
+             payment_status = case
+               when greatest(coalesce(amount_paid, 0) - back, 0) + 0.5 >= amount
+                    and greatest(coalesce(amount_paid, 0) - back, 0) > 0 then 'paid'
+               when greatest(coalesce(amount_paid, 0) - back, 0) > 0.5 then 'deposit_paid'
+               else 'refunded' end
+       where id = p_subject;
+    else
+      update public.bookings
+         set amount_paid    = greatest(coalesce(amount_paid, 0) - back, 0),
+             payment_status = case
+               when greatest(coalesce(amount_paid, 0) - back, 0) + 0.5 >= total
+                    and greatest(coalesce(amount_paid, 0) - back, 0) > 0 then 'paid'
+               when greatest(coalesce(amount_paid, 0) - back, 0) > 0.5 then 'deposit_paid'
+               else 'refunded' end
+       where id = p_subject;
     end if;
   end if;
 
@@ -1218,6 +1263,27 @@ begin
                           + interval '1 day' * n_days,
            plan_reference = p.reference
      where id = p.dealership_id;
+
+    -- What the plan does not include is switched off here, not by the
+    -- browser: a hosted checkout never comes back to the page that used to.
+    perform public.fit_to_plan(p.dealership_id);
+
+    -- Test mode keeps the card it was asked to, as a marker only: there is
+    -- no real card behind a simulated payment. Live cards are kept by the
+    -- payments function, which is the only thing that sees them.
+    if p.provider = 'simulated' and coalesce((p.detail->>'save_card')::boolean, false) then
+      insert into public.plan_cards (dealership_id, provider, brand, last4, exp_month, exp_year, saved_at)
+      values (p.dealership_id, 'simulated', coalesce(p.detail->>'card_brand', 'Card'),
+              right(coalesce(p.detail->>'card_last4', ''), 4),
+              case when p.detail->>'card_exp_month' ~ '^[0-9]{1,2}$' then (p.detail->>'card_exp_month')::int end,
+              case when p.detail->>'card_exp_year' ~ '^[0-9]{2,4}$' then (p.detail->>'card_exp_year')::int end, now())
+      on conflict (dealership_id) do update
+        set provider = excluded.provider, brand = excluded.brand, last4 = excluded.last4,
+            exp_month = excluded.exp_month, exp_year = excluded.exp_year, saved_at = excluded.saved_at;
+      insert into public.plan_card_secrets (dealership_id, secret, updated_at)
+      values (p.dealership_id, 'sim:' || right(coalesce(p.detail->>'card_last4', ''), 4), now())
+      on conflict (dealership_id) do update set secret = excluded.secret, updated_at = excluded.updated_at;
+    end if;
   end if;
 end;
 $$;
@@ -1561,6 +1627,112 @@ create table if not exists public.dealer_payment_secrets (
 alter table public.dealer_payment_secrets enable row level security;
 revoke all on public.dealer_payment_secrets from anon, authenticated;
 
+-- ── Cards kept for renewing a plan ────────────────────────────────────────
+-- What a dealer may see about the card their plan renews on: never more than
+-- the brand, the last four and the expiry. The token that can actually be
+-- charged lives in plan_card_secrets, sealed by the payments function, in a
+-- table no browser can read.
+create table if not exists public.plan_cards (
+  dealership_id uuid primary key references public.dealerships(id) on delete cascade,
+  provider      text not null,                 -- paystack | flutterwave | simulated
+  brand         text not null default '',
+  last4         text not null default '',
+  exp_month     int,
+  exp_year      int,
+  saved_at      timestamptz not null default now()
+);
+alter table public.plan_cards enable row level security;
+drop policy if exists plan_cards_read on public.plan_cards;
+create policy plan_cards_read on public.plan_cards
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+create table if not exists public.plan_card_secrets (
+  dealership_id uuid primary key references public.dealerships(id) on delete cascade,
+  secret        text not null,
+  updated_at    timestamptz not null default now()
+);
+alter table public.plan_card_secrets enable row level security;
+revoke all on public.plan_card_secrets from anon, authenticated;
+
+-- ── Every attempt at renewing a plan by itself ────────────────────────────
+-- One row per try, so the dealer can see what the bank said, the retries can
+-- be spaced a day apart, and the emails know whether a renewal failed.
+create table if not exists public.plan_renewals (
+  id            uuid primary key default gen_random_uuid(),
+  dealership_id uuid not null references public.dealerships(id) on delete cascade,
+  period_ends   timestamptz not null,          -- the renewal date this try was for
+  attempted_at  timestamptz not null default now(),
+  outcome       text not null,                 -- paid | declined | needs_you | pending | error
+  message       text not null default '',
+  reference     text,
+  amount        numeric,
+  currency      text
+);
+create index if not exists plan_renewals_by_dealership on public.plan_renewals (dealership_id, period_ends desc, attempted_at desc);
+alter table public.plan_renewals enable row level security;
+drop policy if exists plan_renewals_read on public.plan_renewals;
+create policy plan_renewals_read on public.plan_renewals
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+-- ── Paying a dealership by direct bank transfer ───────────────────────────
+-- For amounts no card or online transfer can carry: the buyer sends it from
+-- their own bank to the dealership's, and the dealership records it once the
+-- money is in. Nothing a buyer does can mark anything paid. The details are
+-- shown only to a buyer with an open order there, through
+-- transfer_details_for(), never to the public.
+create table if not exists public.dealer_transfer_accounts (
+  dealership_id  uuid primary key references public.dealerships(id) on delete cascade,
+  bank_name      text not null,
+  bank_code      text,
+  account_number text not null,
+  account_name   text not null,
+  verified       boolean not null default false,   -- the name came back from the bank itself
+  enabled        boolean not null default true,
+  updated_at     timestamptz not null default now()
+);
+alter table public.dealer_transfer_accounts enable row level security;
+drop policy if exists dealer_transfer_accounts_read on public.dealer_transfer_accounts;
+create policy dealer_transfer_accounts_read on public.dealer_transfer_accounts
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+-- When the buyer said they had sent it. Only ever a note for the dealer: the
+-- order is not paid until the dealer records the money arriving.
+alter table public.orders   add column if not exists transfer_sent_at timestamptz;
+alter table public.bookings add column if not exists transfer_sent_at timestamptz;
+
+-- ── Storefront visitors ───────────────────────────────────────────────────
+-- A count per dealership per hour, of people rather than page loads: each
+-- visitor is counted once a day. Telling them apart uses a scrambled form of
+-- their connection and browser, salted with a value only this database holds
+-- and thrown away after two days. No address is ever stored.
+create table if not exists public.platform_private (
+  id         int primary key default 1 check (id = 1),
+  visit_salt text not null default gen_random_uuid()::text
+);
+insert into public.platform_private (id) values (1) on conflict (id) do nothing;
+alter table public.platform_private enable row level security;
+revoke all on public.platform_private from anon, authenticated;
+
+create table if not exists public.storefront_visit_marks (
+  dealership_id uuid not null references public.dealerships(id) on delete cascade,
+  day           date not null,
+  visitor       text not null,
+  primary key (dealership_id, day, visitor)
+);
+alter table public.storefront_visit_marks enable row level security;
+revoke all on public.storefront_visit_marks from anon, authenticated;
+
+create table if not exists public.storefront_visits (
+  dealership_id uuid not null references public.dealerships(id) on delete cascade,
+  hour          timestamptz not null,
+  visitors      int not null default 0,
+  primary key (dealership_id, hour)
+);
+alter table public.storefront_visits enable row level security;
+drop policy if exists storefront_visits_read on public.storefront_visits;
+create policy storefront_visits_read on public.storefront_visits
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
 -- ── Emails that were already sent ─────────────────────────────────────────
 -- The nightly sweep asks the same question every night, so "renews in 7 days"
 -- would go out on the 24th, the 25th and the 26th without this. The key is
@@ -1583,32 +1755,82 @@ create policy sent_emails_read on public.sent_emails
 -- Who needs telling tonight. One row per dealership that has crossed into a
 -- stage it has not been emailed about, which is the whole of the nightly job's
 -- thinking — the function just sends what this returns.
+--
+-- With a card on file the ladder is: a week's notice that it will be charged,
+-- then, only if the charge fails, "it didn't go through, we'll keep trying";
+-- after two days "your storefront is paused, we're still trying"; after 14
+-- "we've stopped", which platform staff hear about too. Without a card it is
+-- the old ladder: a week's notice, "it ran out today", then offline.
 create or replace function public.plan_emails_due()
 returns table (dealership_id uuid, kind text, key text)
-language sql
+language plpgsql
+stable
 security definer
 set search_path = public
 as $$
-  select d.id, x.kind, to_char(d.plan_renews_at, 'YYYY-MM-DD')
-    from public.dealerships d
+begin
+  return query
+  with base as (
+    select d.id, d.plan_renews_at,
+           public.has_renewal_card(d.id) as has_card,
+           exists (select 1 from public.plan_renewals r
+                    where r.dealership_id = d.id and r.period_ends = d.plan_renews_at
+                      and r.outcome not in ('paid', 'pending')) as failed
+      from public.dealerships d
+     where d.status = 'active'
+       and d.plan_status <> 'cancelled'
+       and d.plan_renews_at is not null
+       and public.plan_price(d.plan) > 0
+  )
+  select b.id, x.kind, to_char(b.plan_renews_at, 'YYYY-MM-DD')
+    from base b
     cross join lateral (
       select case
-        when d.plan_status = 'cancelled'                                   then null
-        when now() > d.plan_renews_at + interval '1 day'                   then 'plan_offline'
-        when now() > d.plan_renews_at                                      then 'plan_expired'
-        when now() > d.plan_renews_at - interval '7 days'                  then 'plan_due'
+        when now() > b.plan_renews_at + interval '14 days' and b.has_card and b.failed then 'plan_renew_stopped'
+        when now() > b.plan_renews_at + interval '2 days'                           then 'plan_offline'
+        when b.failed                                                               then 'plan_renew_failed'
+        when now() > b.plan_renews_at and not b.has_card                            then 'plan_expired'
+        when now() > b.plan_renews_at - interval '7 days' and now() <= b.plan_renews_at then 'plan_due'
       end as kind
     ) x
-   where d.status = 'active'
-     and d.plan_renews_at is not null
-     and public.plan_price(d.plan) > 0
-     and x.kind is not null
+   where x.kind is not null
      and not exists (
        select 1 from public.sent_emails e
-        where e.dealership_id = d.id and e.kind = x.kind
-          and e.key = to_char(d.plan_renews_at, 'YYYY-MM-DD')
+        where e.dealership_id = b.id and e.kind = x.kind
+          and e.key = to_char(b.plan_renews_at, 'YYYY-MM-DD')
      );
+end;
 $$;
+
+-- Every settled payment gets one receipt. The payments function asks for it
+-- the moment a payment settles; this is the catch-up for any that did not go,
+-- a bank transfer that confirmed after the buyer closed the page included.
+create or replace function public.receipts_due()
+returns table (reference text)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  return query
+  select p.reference from public.payments p
+   where p.status = 'paid'
+     and p.dealership_id is not null
+     and p.settled_at > now() - interval '3 days'
+     and not exists (select 1 from public.sent_emails e
+                      where e.dealership_id = p.dealership_id and e.kind = 'receipt' and e.key = p.reference);
+end;
+$$;
+revoke all on function public.receipts_due() from public;
+
+-- Payments settled before receipts were sent this way are already done; the
+-- sweep must not suddenly mail every one of them.
+insert into public.sent_emails (dealership_id, kind, key)
+select p.dealership_id, 'receipt', p.reference from public.payments p
+ where p.status in ('paid', 'refunded') and p.dealership_id is not null
+   and p.settled_at < now() - interval '10 minutes'
+on conflict do nothing;
 revoke all on function public.plan_emails_due() from public;
 
 -- ── The platform's own payment keys ───────────────────────────────────────
@@ -1823,6 +2045,11 @@ begin
     if public.plan_rank(new.plan) > public.plan_rank(old.plan) then
       raise exception 'Moving to a bigger plan goes through checkout' using errcode = '42501';
     end if;
+    -- Moving down is a decision about money too: it goes through checkout,
+    -- or switch_to_free(), both of which check the paid time and the stock.
+    if public.plan_rank(new.plan) < public.plan_rank(old.plan) then
+      raise exception 'Moving to a smaller plan goes through Plan & billing' using errcode = '42501';
+    end if;
   end if;
   return new;
 end;
@@ -1833,6 +2060,356 @@ create trigger dealership_billing_guard
   before update on public.dealerships
   for each row execute function public.guard_dealership_billing();
 
+-- ── What each plan allows, for checks the database has to make ────────────
+-- Mirrors PLANS in src/backend/seed.js. Null means no limit.
+create or replace function public.plan_cap(p_plan text)
+returns int
+language sql
+immutable
+as $$
+  select case p_plan when 'free' then 5 when 'starter' then 25 when 'growth' then 150 else null end;
+$$;
+
+-- Switches off what a dealership's plan does not include: taking money
+-- online from Starter up, hire and finance from Growth up. A storefront that
+-- only rented and loses hire goes back to selling, rather than showing
+-- nothing at all.
+create or replace function public.fit_to_plan(p_dealership uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  r int;
+begin
+  select public.plan_rank(plan) into r from public.dealerships where id = p_dealership;
+  if r is null then return; end if;
+  update public.dealerships
+     set sells           = case when r < 2 and rents then true else sells end,
+         rents           = case when r < 2 then false else rents end,
+         finance_enabled = case when r < 2 then false else finance_enabled end,
+         accept_deposit  = case when r < 1 then false else accept_deposit end,
+         accept_full     = case when r < 1 then false else accept_full end
+   where id = p_dealership;
+end;
+$$;
+
+-- Why a dealership may not move down to p_plan right now, or null if it may.
+-- The platform's rule: a smaller plan only once the paid time has stopped,
+-- by cancelling or by running out, and only if the stock fits it. Moving
+-- down part-way through a paid month would be a refund by another name.
+create or replace function public.move_down_blocked(p_dealership uuid, p_plan text)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  d    public.dealerships;
+  cars int;
+  cap  int;
+begin
+  select * into d from public.dealerships where id = p_dealership;
+  if not found or public.plan_rank(p_plan) >= public.plan_rank(d.plan) then return null; end if;
+  if not (d.plan_status = 'cancelled' or d.plan_renews_at is null or d.plan_renews_at < now()) then
+    return format('Cancel your %s plan first, then choose a smaller one.', initcap(d.plan));
+  end if;
+  cap := public.plan_cap(p_plan);
+  select count(*) into cars from public.vehicles where dealership_id = d.id;
+  if cap is not null and cars > cap then
+    return format('You have %s cars in your inventory and %s allows %s. Remove %s first.',
+                  cars, initcap(p_plan), cap, cars - cap);
+  end if;
+  return null;
+end;
+$$;
+
+-- Free costs nothing, so there is no payment to carry the move. The same
+-- rule as any other move down, then the plan's limits, and the card goes:
+-- nothing on Free will ever be charged, so there is no reason to hold it.
+create or replace function public.switch_to_free()
+returns public.dealerships
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d       public.dealerships;
+  v_block text;
+begin
+  select * into d from public.dealerships where id = public.my_dealership();
+  if not found then
+    raise exception 'You do not run a dealership' using errcode = '42501';
+  end if;
+  if d.plan = 'free' then return d; end if;
+  v_block := public.move_down_blocked(d.id, 'free');
+  if v_block is not null then
+    raise exception '%', v_block using errcode = '22023';
+  end if;
+  update public.dealerships
+     set plan = 'free', plan_status = 'active', plan_renews_at = null
+   where id = d.id;
+  perform public.fit_to_plan(d.id);
+  delete from public.plan_card_secrets where dealership_id = d.id;
+  delete from public.plan_cards where dealership_id = d.id;
+  select * into d from public.dealerships where id = d.id;
+  return d;
+end;
+$$;
+
+-- ── Renewing by itself ────────────────────────────────────────────────────
+-- A card the renewal job can actually use: a test-mode card only while the
+-- platform is in test mode, a real one only while it is live. Switching test
+-- mode off must never let a pretend card keep renewing for free.
+create or replace function public.has_renewal_card(p_dealership uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.plan_cards c, public.platform_settings s
+     where c.dealership_id = p_dealership and s.id = 1
+       and (c.provider = 'simulated') = (s.payments_provider = 'simulated')
+  );
+$$;
+
+-- Who to charge now. On the renewal day or up to 14 days after it, with a
+-- usable card, not cancelled or suspended, and not tried in the last 20 hours
+-- for this same renewal date, so a daily job tries once a day. Charging a
+-- few hours early loses nothing: the new month is added to the old date.
+create or replace function public.plan_renewals_due()
+returns table (dealership_id uuid, name text, plan text, term text, amount numeric,
+               currency text, card_provider text, period_ends timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  return query
+  select d.id, d.name, d.plan, t.term, public.plan_price(d.plan, t.term), public.plan_currency(),
+         c.provider, d.plan_renews_at
+    from public.dealerships d
+    join public.plan_cards c on c.dealership_id = d.id
+    left join public.payments last on last.reference = d.plan_reference
+    cross join lateral (select coalesce(nullif(last.detail->>'term', ''), 'month') as term) t
+   where d.status = 'active'
+     and d.plan_status = 'active'
+     and public.plan_price(d.plan) > 0
+     and d.plan_renews_at is not null
+     and d.plan_renews_at < now() + interval '1 day'
+     and d.plan_renews_at > now() - interval '14 days'
+     and public.has_renewal_card(d.id)
+     and not exists (select 1 from public.plan_renewals r
+                      where r.dealership_id = d.id and r.period_ends = d.plan_renews_at
+                        and r.attempted_at > now() - interval '20 hours')
+     -- A charge still processing at the bank may yet go through; charging
+     -- again on top of it could take the money twice.
+     and not exists (select 1 from public.payments p
+                      where p.dealership_id = d.id and p.kind = 'plan' and p.status = 'pending'
+                        and p.detail->>'auto' = 'true' and p.created_at > now() - interval '3 days');
+end;
+$$;
+
+-- A dealer taking their card off. Renewing stops; paying by hand still works.
+create or replace function public.remove_plan_card()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me uuid := public.my_dealership();
+begin
+  if me is null then
+    raise exception 'You do not run a dealership' using errcode = '42501';
+  end if;
+  delete from public.plan_card_secrets where dealership_id = me;
+  delete from public.plan_cards where dealership_id = me;
+end;
+$$;
+
+-- ── Direct bank transfers ─────────────────────────────────────────────────
+-- The buyer's side: the dealership's account, for their own open order and
+-- nobody else's. Returns nothing at all otherwise, so it cannot be used to
+-- read a dealership's details by guessing ids.
+create or replace function public.transfer_details_for(p_kind text, p_subject uuid)
+returns table (bank_name text, account_number text, account_name text, verified boolean, reference text)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  dealer uuid;
+begin
+  if auth.uid() is null or p_kind not in ('order', 'booking') then return; end if;
+  if p_kind = 'order' then
+    select o.dealership_id into dealer from public.orders o
+     where o.id = p_subject and o.customer_id = auth.uid() and o.status in ('pending', 'confirmed')
+       and o.payment_status <> 'paid';
+  else
+    select b.dealership_id into dealer from public.bookings b
+     where b.id = p_subject and b.customer_id = auth.uid() and b.status in ('pending', 'confirmed')
+       and b.payment_status <> 'paid';
+  end if;
+  if dealer is null then return; end if;
+  return query
+  select a.bank_name, a.account_number, a.account_name, a.verified, upper(right(p_subject::text, 8))
+    from public.dealer_transfer_accounts a
+   where a.dealership_id = dealer and a.enabled;
+end;
+$$;
+
+-- The buyer saying they have sent it. A note for the dealership and nothing
+-- more: it cannot change what is owed, what is paid or what is confirmed.
+create or replace function public.mark_transfer_sent(p_kind text, p_subject uuid)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_at timestamptz;
+begin
+  if auth.uid() is null then
+    raise exception 'Sign in first' using errcode = '42501';
+  end if;
+  if p_kind = 'order' then
+    update public.orders set transfer_sent_at = now()
+     where id = p_subject and customer_id = auth.uid() and status in ('pending', 'confirmed')
+       and payment_status <> 'paid'
+    returning transfer_sent_at into v_at;
+  elsif p_kind = 'booking' then
+    update public.bookings set transfer_sent_at = now()
+     where id = p_subject and customer_id = auth.uid() and status in ('pending', 'confirmed')
+       and payment_status <> 'paid'
+    returning transfer_sent_at into v_at;
+  end if;
+  if v_at is null then
+    raise exception 'That is not an open order of yours' using errcode = '42501';
+  end if;
+  return v_at;
+end;
+$$;
+
+-- The dealership's side: the money is in their account, so they record it.
+-- It becomes a payment like any other, through apply_payment, so the order
+-- is confirmed and the balance goes down exactly as a card payment would.
+-- Only the dealership that owns the order, or platform staff, and never more
+-- than is still owed.
+create or replace function public.record_transfer(p_kind text, p_subject uuid, p_amount numeric)
+returns public.payments
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  dealer   uuid;
+  owed     numeric;
+  cur      text;
+  email    text;
+  pay      public.payments;
+begin
+  if coalesce(p_amount, 0) <= 0 then
+    raise exception 'How much arrived?' using errcode = '22023';
+  end if;
+  if p_kind = 'order' then
+    select o.dealership_id, o.amount - coalesce(o.amount_paid, 0), o.currency, o.customer_email
+      into dealer, owed, cur, email
+      from public.orders o where o.id = p_subject and o.status in ('pending', 'confirmed', 'completed');
+  elsif p_kind = 'booking' then
+    select b.dealership_id, b.total + coalesce(b.deposit_due, 0) - coalesce(b.amount_paid, 0), b.currency, b.customer_email
+      into dealer, owed, cur, email
+      from public.bookings b where b.id = p_subject and b.status in ('pending', 'confirmed', 'active', 'returned');
+  end if;
+  if dealer is null then
+    raise exception 'No open order or booking with that id';
+  end if;
+  -- coalesce: a buyer has no dealership, the comparison is null, and without
+  -- this a buyer could record their own order as paid.
+  if not (coalesce(dealer = public.my_dealership(), false) or public.is_platform_staff()) then
+    raise exception 'Only the dealership that took this can record its payments' using errcode = '42501';
+  end if;
+  if p_amount > owed + 0.5 then
+    raise exception 'That is more than the % % still owed', cur, to_char(round(owed), 'FM999,999,999,999') using errcode = '22023';
+  end if;
+
+  insert into public.payments (dealership_id, kind, subject_id, provider, reference, amount, currency,
+                               email, status, settled_at, collected_by, detail)
+  values (dealer, p_kind, p_subject, 'transfer',
+          'TR-' || upper(left(replace(gen_random_uuid()::text, '-', ''), 14)),
+          p_amount, cur, coalesce(email, ''), 'paid', now(), 'dealer',
+          jsonb_build_object('method', 'direct', 'recorded_by', auth.uid()))
+  returning * into pay;
+
+  perform public.apply_payment(pay.id);
+  if p_kind = 'order' then
+    update public.orders set transfer_sent_at = null where id = p_subject;
+  else
+    update public.bookings set transfer_sent_at = null where id = p_subject;
+  end if;
+  perform public.log_action('transfer.recorded', pay.reference,
+                            jsonb_build_object('kind', p_kind, 'amount', p_amount, 'currency', cur));
+  select * into pay from public.payments where id = pay.id;
+  return pay;
+end;
+$$;
+
+-- ── Counting a storefront visit ───────────────────────────────────────────
+-- Once per visitor per dealership per day. The dealership's own team and
+-- platform staff are not counted, nor is anything that says it is a bot.
+create or replace function public.record_visit(p_dealership uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  hdrs json;
+  ip   text;
+  ua   text;
+  salt text;
+  who  text;
+begin
+  if p_dealership is null then return; end if;
+  if public.my_dealership() = p_dealership or public.is_platform_staff() then return; end if;
+  if not exists (select 1 from public.dealerships where id = p_dealership and status = 'active') then return; end if;
+
+  begin
+    hdrs := nullif(current_setting('request.headers', true), '')::json;
+  exception when others then
+    hdrs := null;
+  end;
+  ip := trim(split_part(coalesce(hdrs->>'x-forwarded-for', hdrs->>'cf-connecting-ip', ''), ',', 1));
+  ua := coalesce(hdrs->>'user-agent', '');
+  if ip = '' then return; end if;
+  if ua ~* '(bot|crawl|spider|slurp|preview|headless|lighthouse)' then return; end if;
+
+  select visit_salt into salt from public.platform_private where id = 1;
+  who := encode(sha256(convert_to(coalesce(salt, '') || '|' || current_date::text || '|' || ip || '|' || ua, 'UTF8')), 'hex');
+
+  insert into public.storefront_visit_marks (dealership_id, day, visitor)
+  values (p_dealership, current_date, who)
+  on conflict do nothing;
+  if not found then return; end if;
+
+  insert into public.storefront_visits as v (dealership_id, hour, visitors)
+  values (p_dealership, date_trunc('hour', now()), 1)
+  on conflict (dealership_id, hour) do update set visitors = v.visitors + 1;
+
+  -- Yesterday's marks are the only ones still needed; clear older ones now
+  -- and then rather than on a schedule.
+  if random() < 0.02 then
+    delete from public.storefront_visit_marks where day < current_date - 1;
+  end if;
+end;
+$$;
+
 -- Postgres grants EXECUTE to PUBLIC by default, which includes anon. These
 -- functions are security definer, so hand them out deliberately instead:
 -- revoke the blanket grant first, then give it back to signed-in users only.
@@ -1841,7 +2418,7 @@ create trigger dealership_billing_guard
 revoke all on function public.new_dealership_for(uuid, jsonb)  from public;
 revoke all on function public.apply_payment(uuid)              from public;
 revoke all on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) from public;
-revoke all on function public.settle_payment(text)             from public;
+revoke all on function public.settle_payment(text, jsonb)      from public;
 revoke all on function public.refund_payment(text, uuid)       from public;
 revoke all on function public.cancel_mine(text, uuid)          from public;
 revoke all on function public.set_payments_provider(text)      from public;
@@ -1851,6 +2428,16 @@ revoke all on function public.cancel_plan()                    from public;
 -- The inner one takes any dealership's id, so it stays uncallable from outside.
 revoke all on function public.upgrade_credit_for(uuid, text)    from public;
 revoke all on function public.upgrade_credit(text)              from public;
+revoke all on function public.fit_to_plan(uuid)                 from public;
+revoke all on function public.move_down_blocked(uuid, text)     from public;
+revoke all on function public.switch_to_free()                  from public;
+revoke all on function public.has_renewal_card(uuid)            from public;
+revoke all on function public.plan_renewals_due()               from public;
+revoke all on function public.remove_plan_card()                from public;
+revoke all on function public.transfer_details_for(text, uuid)  from public;
+revoke all on function public.mark_transfer_sent(text, uuid)    from public;
+revoke all on function public.record_transfer(text, uuid, numeric) from public;
+revoke all on function public.record_visit(uuid)                from public;
 revoke all on function public.resume_plan()                    from public;
 revoke all on function public.set_brand_name(text)             from public;
 revoke all on function public.set_legal(text, text)             from public;
@@ -1884,6 +2471,20 @@ grant execute on function public.set_payment_options(text[])   to authenticated;
 grant execute on function public.set_plan_pricing(jsonb, text, int) to authenticated;
 grant execute on function public.cancel_plan()                 to authenticated;
 grant execute on function public.upgrade_credit(text)          to authenticated;
+grant execute on function public.switch_to_free()              to authenticated;
+grant execute on function public.remove_plan_card()            to authenticated;
+grant execute on function public.transfer_details_for(text, uuid) to authenticated;
+grant execute on function public.mark_transfer_sent(text, uuid) to authenticated;
+grant execute on function public.record_transfer(text, uuid, numeric) to authenticated;
+-- Anyone looking at a storefront counts, signed in or not.
+grant execute on function public.record_visit(uuid)            to anon, authenticated;
+-- The edge functions run as the service role. Supabase normally grants it
+-- everything, but these say so outright rather than rely on that.
+grant execute on function public.apply_payment(uuid)           to service_role;
+grant execute on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) to service_role;
+grant execute on function public.plan_emails_due()             to service_role;
+grant execute on function public.receipts_due()                to service_role;
+grant execute on function public.plan_renewals_due()           to service_role;
 grant execute on function public.resume_plan()                 to authenticated;
 grant execute on function public.set_brand_name(text)          to authenticated;
 grant execute on function public.set_legal(text, text)         to authenticated;
@@ -1893,7 +2494,7 @@ grant execute on function public.set_commission(numeric)      to authenticated;
 -- can invent money: start_payment only opens a pending row, and settle_payment
 -- refuses the moment a real provider is connected.
 grant execute on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) to anon, authenticated;
-grant execute on function public.settle_payment(text)         to anon, authenticated;
+grant execute on function public.settle_payment(text, jsonb)  to anon, authenticated;
 -- Refunding is a dealer/platform action, never a shopper one — anon excluded
 -- on purpose, and the function itself still checks ownership before doing anything.
 grant execute on function public.refund_payment(text, uuid)   to authenticated;
@@ -2328,4 +2929,15 @@ begin
     'select net.http_post(url := %L, headers := ''{"Content-Type": "application/json"}''::jsonb, body := ''{}''::jsonb)',
     url));
   raise notice 'Nightly subscription emails scheduled for 08:00 UTC.';
+
+  -- Renewals an hour before the emails, so a card that fails at 07:00 is in
+  -- the 08:00 email the same morning. Same address, same secret, the other
+  -- function: the payments one holds the keys that can charge a card.
+  if exists (select 1 from cron.job where jobname = 'forecourt-plan-renewals') then
+    perform cron.unschedule('forecourt-plan-renewals');
+  end if;
+  perform cron.schedule('forecourt-plan-renewals', '0 7 * * *', format(
+    'select net.http_post(url := %L, headers := ''{"Content-Type": "application/json"}''::jsonb, body := ''{}''::jsonb)',
+    replace(url, '/notify?', '/payments?')));
+  raise notice 'Daily plan renewals scheduled for 07:00 UTC.';
 end $$;

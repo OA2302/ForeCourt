@@ -5,7 +5,7 @@ import {
   updateDealership, deleteDealership, signOut, PLANS,
   listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
   paymentsMode, setPaymentsProvider, setCommission, setPaymentOptions, listPayments, listAuditLog,
-  assistantEnabled, setAssistantEnabled,
+  assistantEnabled, setAssistantEnabled, listRenewals, runRenewalsNow, listVisits,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Confirm, Spinner, toast } from '../components/Ui';
@@ -25,12 +25,17 @@ import { downgradeConsequences, planChangePatch } from '../lib/plans';
 import { ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 import { planPrice, planCurrency } from '../lib/planPricing';
 
-/** Who collects for Forecourt itself: plan subscriptions, and any dealership that hasn't set its own up. */
+/**
+ * Who collects for the platform itself: plan subscriptions, and any
+ * dealership that hasn't set its own up. Stripe is not one of them: it stays
+ * available to a dealership on its own keys, but the platform bills through
+ * Paystack or Flutterwave.
+ */
 const PROVIDERS = [
-  { id: 'paystack', name: 'Paystack', mark: '💳', note: 'Cards, transfer and USSD. Naira-first.', env: 'PAYSTACK_SECRET_KEY' },
-  { id: 'flutterwave', name: 'Flutterwave', mark: '🌊', note: 'Cards, transfer and USSD across Africa.', env: 'FLUTTERWAVE_SECRET_KEY' },
-  { id: 'stripe', name: 'Stripe', mark: '🌍', note: 'Global cards and subscriptions.', env: 'STRIPE_SECRET_KEY' },
+  { id: 'paystack', name: 'Paystack', mark: '💳', note: 'Cards and Pay with Transfer, and renews plans on a kept card. Naira-first.', env: 'PAYSTACK_SECRET_KEY' },
+  { id: 'flutterwave', name: 'Flutterwave', mark: '🌊', note: 'Cards and bank transfer across Africa, and renews plans on a kept card.', env: 'FLUTTERWAVE_SECRET_KEY' },
 ];
+const DAY = 86_400_000;
 
 /** What a dealership may pick from on its own "Getting paid" page. */
 const OPTIONS = [
@@ -76,6 +81,8 @@ export default function Platform({ session, onSignOut }) {
   const [payments, setPayments] = useState([]);
   const [deals, setDeals] = useState({ orders: [], bookings: [] });
   const [auditLog, setAuditLog] = useState([]);
+  const [renewals, setRenewals] = useState([]);
+  const [visits, setVisits] = useState([]);
 
   const load = useCallback(async () => {
     const [dealers, vehicles, orders, bookings] = await Promise.all([
@@ -119,6 +126,13 @@ export default function Platform({ session, onSignOut }) {
 
     try { setAuditLog(await listAuditLog(50)); }
     catch (err) { console.warn('listAuditLog:', err.message); }
+
+    const [tries, seen] = await Promise.all([
+      listRenewals(null, 300).catch(() => []),
+      listVisits(new Date(Date.now() - 366 * DAY).toISOString()).catch(() => []),
+    ]);
+    setRenewals(tries);
+    setVisits(seen);
 
     setLoading(false);
   }, []);
@@ -259,6 +273,18 @@ export default function Platform({ session, onSignOut }) {
 
   const leave = async () => { await signOut(); onSignOut(); navigate('/'); };
 
+  const renewNow = async () => {
+    setBusy('renewals');
+    try {
+      const r = await runRenewalsNow();
+      await load();
+      toast(r.tried === 0
+        ? 'Nothing was due. Every plan with a card is either paid up or already tried today'
+        : `Tried ${r.tried}: ${r.paid || 0} renewed, ${(r.tried || 0) - (r.paid || 0)} did not go through`, 'success');
+    } catch (err) { toast(err.message, 'error'); }
+    setBusy(null);
+  };
+
   if (loading) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Loading the platform…" /></div>;
 
   const active = rows.filter((d) => d.status === 'active');
@@ -274,6 +300,26 @@ export default function Platform({ session, onSignOut }) {
   const [topCurrency, topVolume] = Object.entries(pots).sort((a, b) => b[1] - a[1])[0] || ['USD', 0];
   const otherPots = Math.max(0, Object.keys(pots).length - 1);
   const shown = rows.filter((d) => !q || d.name.toLowerCase().includes(q.toLowerCase()) || d.slug.includes(q.toLowerCase()));
+
+  // Visitors in the last 30 days, per dealership.
+  const monthAgo = Date.now() - 30 * DAY;
+  const seen30 = visits.reduce((acc, v) => {
+    if (Date.parse(v.hour) >= monthAgo) acc[v.dealershipId] = (acc[v.dealershipId] || 0) + v.visitors;
+    return acc;
+  }, {});
+
+  // Renewals that did not go through, one row per dealership: the latest try
+  // at the date they are due now. Paid ones drop off by themselves, because
+  // paying moves the date.
+  const struggling = rows.map((d) => {
+    const at = Date.parse(d.planRenewsAt || '');
+    const last = renewals.find((r) => r.dealershipId === d.id && Date.parse(r.periodEnds) === at);
+    if (!last || ['paid', 'pending'].includes(last.outcome)) return null;
+    const tries = renewals.filter((r) => r.dealershipId === d.id && Date.parse(r.periodEnds) === at).length;
+    const stage = Date.now() > at + 14 * DAY ? 'stopped' : Date.now() > at + 2 * DAY ? 'paused' : 'grace';
+    return { d, last, tries, stage };
+  }).filter(Boolean);
+  const renewedLately = renewals.filter((r) => r.outcome === 'paid' && Date.parse(r.attemptedAt) >= monthAgo).length;
   const paid = payments.filter((p) => p.status === 'paid');
   const pending = payments.filter((p) => p.status === 'pending');
   const settled = paid.reduce((sum, p) => sum + Number(p.amount || 0), 0);
@@ -303,7 +349,56 @@ export default function Platform({ session, onSignOut }) {
               note={`${rows.reduce((s, d) => s + d.deals, 0)} orders and bookings${otherPots ? ` · ${otherPots} other currenc${otherPots === 1 ? 'y' : 'ies'} not counted` : ''}`} />
           </div>
 
-          <Activity dealerships={rows} orders={deals.orders} bookings={deals.bookings} />
+          <Activity dealerships={rows} orders={deals.orders} bookings={deals.bookings} visits={visits} />
+
+          {/* ── Renewals ──────────────────────────────────────────── */}
+          <div className="sec">
+            <div className="sec-hd">
+              <div>
+                <div className="sec-h">Renewals</div>
+                <div className="sec-s">
+                  Plans with a card renew by themselves at 08:00 Lagos time on their renewal day. A card that does not go
+                  through is tried once a day for 14 days; the storefront stays up for the first two.
+                  {renewedLately > 0 && ` ${renewedLately} renewed by themselves in the last 30 days.`}
+                </div>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={renewNow} disabled={busy === 'renewals'}>
+                {busy === 'renewals' ? <Spinner size={13} /> : 'Run renewals now'}
+              </button>
+            </div>
+            {struggling.length === 0 ? (
+              <div className="sec-bd"><p className="hint" style={{ margin: 0 }}>Nothing needs you. Every renewal due has gone through, or has not come round yet.</p></div>
+            ) : (
+              <div className="sec-bd flush">
+                <div className="tbl-wrap" style={{ border: 'none', borderRadius: 0 }}>
+                  <table className="tbl stack">
+                    <thead>
+                      <tr><th>Dealership</th><th>Plan</th><th>Was due</th><th>Last tried</th><th>What the bank said</th><th>Where it stands</th></tr>
+                    </thead>
+                    <tbody>
+                      {struggling.map(({ d, last, tries, stage }) => (
+                        <tr key={d.id}>
+                          <td className="wide" data-label="Dealership"><strong>{d.name}</strong><div style={{ fontSize: 12, color: 'var(--muted)' }}>/d/{d.slug}</div></td>
+                          <td data-label="Plan">{PLANS[d.plan]?.name || d.plan}</td>
+                          <td data-label="Was due" style={{ whiteSpace: 'nowrap' }}>{date(d.planRenewsAt)}</td>
+                          <td data-label="Last tried" style={{ whiteSpace: 'nowrap' }}>{date(last.attemptedAt)} · {tries} tr{tries === 1 ? 'y' : 'ies'}</td>
+                          <td data-label="What the bank said" style={{ fontSize: 12.5 }}>
+                            {last.outcome === 'needs_you' ? 'The bank wants the dealer to approve it themselves.' : last.message || 'No reason given.'}
+                          </td>
+                          <td data-label="Where it stands">
+                            <span className={`pill ${stage === 'grace' ? 'pill-amber' : 'pill-red'}`}>
+                              <span className="pill-dot" />
+                              {stage === 'grace' ? 'Retrying, still live' : stage === 'paused' ? 'Retrying, paused' : 'Stopped trying'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="sec">
             <div className="sec-hd">
@@ -328,7 +423,7 @@ export default function Platform({ session, onSignOut }) {
                   <table className="tbl stack">
                     <thead>
                       <tr>
-                        <th>Dealership</th><th>Listings</th>
+                        <th>Dealership</th><th>Listings</th><th>Visitors</th>
                         <th>Volume</th><th>Plan</th><th className="hide-md">Joined</th><th>Status</th><th />
                       </tr>
                     </thead>
@@ -352,6 +447,9 @@ export default function Platform({ session, onSignOut }) {
                             </div>
                           </td>
                           <td className="mono" data-label="Listings">{d.live} / {d.listings}</td>
+                          <td className="mono" data-label="Visitors (30 days)" title="People in the last 30 days, each counted once a day">
+                            {(seen30[d.id] || 0).toLocaleString('en-US')}
+                          </td>
                           <td className="mono" data-label="Volume" style={{ fontWeight: 650 }}>
                             {compactMoney(d.gmv, d.currency)}
                             {d.pending ? <span className="pill pill-amber" style={{ marginLeft: 6 }}>{d.pending} pending</span> : null}

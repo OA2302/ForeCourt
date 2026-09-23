@@ -120,7 +120,7 @@ page. The money is never held by the platform.
 | Route | How it works |
 |---|---|
 | **Straight into their bank** | The platform's Paystack takes the payment into a subaccount and settles to their account, usually next working day. Naira storefronts only — it is the platform's own Paystack, which settles in one country's currency. Nothing for the dealer to sign up for. |
-| **Their own Paystack / Flutterwave / Stripe** | They paste their secret key. It is checked with the provider, sealed with AES-GCM, and read back only at the moment a payment needs it — never shown again, not even to them. Money lands in their own account and shows in their own dashboard. |
+| **Their own Paystack / Flutterwave / Stripe** | They paste their secret key. (Stripe is only ever a dealership's own account; the platform itself bills through Paystack or Flutterwave.) It is checked with the provider, sealed with AES-GCM, and read back only at the moment a payment needs it — never shown again, not even to them. Money lands in their own account and shows in their own dashboard. |
 | **Nothing set up** | The platform collects and pays out by hand. |
 
 The route is decided **server-side on every checkout**, from what the
@@ -149,7 +149,6 @@ existing deployments use:
 
 ```bash
 supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…
-supabase secrets set STRIPE_SECRET_KEY=sk_live_… STRIPE_WEBHOOK_SECRET=whsec_…
 supabase secrets set FLUTTERWAVE_SECRET_KEY=FLWSECK-… FLUTTERWAVE_WEBHOOK_HASH=…
 ```
 
@@ -180,9 +179,64 @@ only dealerships paid into their bank through the platform's own Paystack can
 be charged one. A dealership on its own keys is paid directly by its provider
 and is never charged.
 
-Paystack will not take more than 10,000,000 in one payment, in any currency. A
-naira storefront selling a car above that needs a flat deposit rather than a
-percentage, or a bank transfer arranged off the platform.
+### Bank transfers
+
+Two kinds, for two sizes of payment.
+
+**Pay with Transfer, confirmed by the provider.** At checkout a buyer picks
+Card or Bank transfer. Transfer opens Paystack's (or Flutterwave's) own page
+with a one-time account number; the buyer sends exactly the amount from their
+banking app, and the provider confirms it through the same verified webhook a
+card uses. Nothing to confirm by hand, nothing to fake. Paystack's limits are
+the same as a card's, 100 to 10,000,000 per payment, in naira or cedis;
+Flutterwave's start much lower, from around 200,000 to 500,000 naira until
+raised. The `methods` action works out what a payment can use from the account
+it would go into, never from the browser.
+
+**Direct transfer to the dealership, confirmed by the dealership.** For what no
+provider can carry: a ₦51,000,000 deposit on a ₦510,000,000 car. A dealership
+adds its account on Getting paid, checked with the bank through the platform's
+Paystack where it can be, so buyers see the name the bank gives back. A buyer
+with an open order sees those details there, and only there, through
+`transfer_details_for()`, with the order's reference to put in the narration
+and a warning never to pay details given any other way. "I've sent it" is only
+a note for the dealer: nothing a buyer does can mark anything paid. The dealer
+checks their own bank, then chooses **Record a bank transfer** on the order;
+`record_transfer()` turns it into a payment like any other, capped at what is
+still owed, and the buyer gets a receipt. Every change to the account details
+is emailed to the dealership, because changing them is how a stolen login would
+steal money. Monnify reserved accounts and Paystack dedicated accounts were
+considered and left for later: both need extra sign-up and KYC per dealer, and
+the money would land in the platform's account rather than the dealer's.
+
+### Plans that renew themselves
+
+Paying for a plan by card offers "Renew automatically with this card". The
+provider hands back a token (Paystack's `authorization_code`, Flutterwave's
+card token); the payments function seals it in `plan_card_secrets`, which no
+browser can read, and keeps the brand, last four and expiry in `plan_cards`
+for the dealer to see. At **07:00 UTC** pg_cron posts to
+`payments?sweep=<secret>` (the notify address with the function swapped), which
+charges every plan due that day, confirms the amount with the provider, and
+records each try in `plan_renewals`. A decline is tried again once a day for
+**14 days**. The storefront stays up for **2 days** after the renewal date, then
+pauses until something goes through; after 14 days the tries stop and platform
+staff are emailed. Staff can run the same thing from the console with **Run
+renewals now**. In test mode a card ending `0002` is declined, to see the failure
+path; a test-mode card is never charged once payments are live.
+
+**Moving between plans.** Up any time, with the unused share of the period
+already paid for taken off the price, and the new period starting that day.
+Down only once the paid time has stopped, by cancelling or by running out, and
+only if the inventory fits the smaller plan. `start_payment()`,
+`switch_to_free()` and the billing trigger all enforce it; Billing explains it
+before anyone tries.
+
+**Visitors.** Each storefront counts people, once per visitor per day, with the
+dealership's own team and anything that calls itself a bot left out.
+`record_visit()` tells visitors apart by a salted hash of their connection and
+browser, thrown away after two days; only hourly counts are kept. The console
+shows them per dealership, beside what share went on to order or book.
 
 The client cannot fake a payment once that switch moves: `settle_payment()`
 refuses outright when a real provider is configured, and only the edge function
@@ -400,8 +454,9 @@ supabase secrets set SITE_URL=https://yourdomain.com     # so the emails can lin
 Uses Resend's plain HTTP API rather than SMTP — if you set up Resend for the
 step above, this is the same account, one more key. Until `RESEND_API_KEY` is
 set the function quietly does nothing rather than erroring, so a checkout is
-never blocked by a receipt failing to send. Four emails, fired by the client
-right after the thing they describe actually happens, fire-and-forget:
+never blocked by a receipt failing to send. Receipts are sent by the server the moment a
+payment settles, however it was paid, and once only; a sweep catches any that
+did not go:
 
 | When | Customer gets | Dealer gets |
 |---|---|---|
@@ -414,7 +469,12 @@ right after the thing they describe actually happens, fire-and-forget:
 A second set, about the dealership's account rather than one customer's order:
 a **welcome** when they first reach their dashboard, a **receipt** when they pay
 for a plan, a note when they **cancel**, and the three that matter most —
-**renews in a week**, **ran out today**, **storefront is offline**.
+**renews in a week**, **ran out today**, **storefront is paused**. With a card on
+the plan the ladder is **renews in a week** (and which card), **the renewal didn't
+go through**, **paused, still trying**, and **we've stopped trying**, which also
+goes to platform staff. A change to a dealership's transfer details is always
+emailed to it, and a buyer saying they have sent a transfer is emailed to the
+dealer with a reminder to check their bank first.
 
 Those last three cannot come from the app. The dealership drifting toward a
 lapse is exactly the one that has stopped opening its dashboard, so on day 24
@@ -441,13 +501,14 @@ not allowed to set a database parameter. That setting is still read as a
 fallback for anyone self-hosting with the rights to use it.
 
 Turn on **pg_cron** and **pg_net** in Database → Extensions and re-run
-`schema.sql`. It schedules a daily 08:00 UTC poke and says so; if either
+`schema.sql`. It schedules the 07:00 UTC renewal run and the 08:00 UTC email
+sweep, and says so; if either
 extension is off or no address is stored it raises a notice and skips, so the
 file stays safe to re-run either way.
 
 [`scripts/verify-schema.sql`](scripts/verify-schema.sql) checks all of this
-afterwards — every table, column and function, plus seven behavioural checks —
-and is read-only.
+afterwards — every table, column and function, plus behavioural and security
+checks — and is read-only.
 
 `plan_emails_due()` is the whole of the job's thinking — it returns who has
 crossed into a stage nobody has emailed them about. `sent_emails` is what makes

@@ -1,7 +1,33 @@
-import { PLANS } from '../backend';
+// From the seed directly rather than the backend facade, so the demo backend
+// can use these rules too without importing itself in a circle.
+import { PLANS } from '../backend/seed';
 
 /** The plan a dealership is actually on, falling back to Free for a bad or missing value. */
 export const planFor = (dealership) => PLANS[dealership?.plan] || PLANS.free;
+
+const RANK = { free: 0, starter: 1, growth: 2, scale: 3 };
+export const planRank = (id) => RANK[id] ?? 0;
+
+/**
+ * Why a dealership may not move down to `plan` right now, or null if it may.
+ * Mirrors move_down_blocked() in schema.sql, which is what enforces it: a
+ * smaller plan only once the paid time has stopped, by cancelling or by
+ * running out, and only once the stock fits it. Moving down part-way through
+ * a paid month would be a refund by another name.
+ */
+export function moveDownBlocked(dealership, vehicles, plan, now = Date.now()) {
+  const current = planFor(dealership);
+  if (planRank(plan.id) >= planRank(current.id)) return null;
+  const renews = Date.parse(dealership?.planRenewsAt || '');
+  if (dealership?.planStatus !== 'cancelled' && renews > now) {
+    return `Cancel your ${current.name} plan first, then choose a smaller one.`;
+  }
+  const cars = vehicles.length;
+  if (plan.listings !== Infinity && cars > plan.listings) {
+    return `You have ${cars} cars in your inventory and ${plan.name} allows ${plan.listings}. Remove ${cars - plan.listings} first.`;
+  }
+  return null;
+}
 
 /**
  * Order a plan's listing cap would keep, if only some of a dealership's
@@ -60,7 +86,9 @@ export function planChangePatch(dealership, plan) {
     patch.acceptDeposit = false;
     patch.acceptFull = false;
   }
-  if (!plan.rentals && dealership.modes?.rent) patch.modes = { ...dealership.modes, rent: false };
+  // A storefront that only rented goes back to selling rather than showing
+  // nothing at all, the same as fit_to_plan() in schema.sql.
+  if (!plan.rentals && dealership.modes?.rent) patch.modes = { sale: true, rent: false };
   if (!plan.finance && dealership.financeEnabled) patch.financeEnabled = false;
   return patch;
 }

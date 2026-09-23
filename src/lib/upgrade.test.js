@@ -14,14 +14,15 @@ const paidStarter = (left, over = {}) => ({
 });
 
 describe('what comes off an upgrade', () => {
-  it('takes half the month off with 15 or more days left', () => {
-    expect(upgradeCredit(paidStarter(15))).toBe(24);   // half of 49, in whole units
-    expect(upgradeCredit(paidStarter(30))).toBe(24);
+  it('takes the unused share of the month off, in whole units', () => {
+    expect(upgradeCredit(paidStarter(31))).toBe(49);   // none of it used
+    expect(upgradeCredit(paidStarter(15))).toBe(23);   // 49 × 15 / 31
+    expect(upgradeCredit(paidStarter(14))).toBe(22);   // no cliff at 15 days any more
+    expect(upgradeCredit(paidStarter(3))).toBe(4);
   });
 
-  it('takes nothing off with fewer than 15 days left', () => {
-    expect(upgradeCredit(paidStarter(14.9))).toBe(0);
-    expect(upgradeCredit(paidStarter(3))).toBe(0);
+  it('never gives back more than the month cost', () => {
+    expect(upgradeCredit(paidStarter(60))).toBe(49);   // renewed early: only the latest month counts
   });
 
   it('gives nothing on the free first month, because nothing was paid', () => {
@@ -62,9 +63,9 @@ describe('what comes off an upgrade', () => {
     c.dealership.plan = 'growth';
     c.lastPayment.amount = 125;
     c.lastPayment.detail = { plan: 'growth', term: 'month', credit: 24 };
-    expect(upgradeCredit(c)).toBe(74);
+    expect(upgradeCredit(c)).toBe(96);               // 149 × 20 / 31
     c.lastPayment.detail.credit_void = true;
-    expect(upgradeCredit(c)).toBe(62);
+    expect(upgradeCredit(c)).toBe(80);               // 125 × 20 / 31
   });
 
   it('gives a yearly plan back the share of the year it has not used', () => {

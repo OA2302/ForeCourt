@@ -664,6 +664,11 @@ body.has-assistant .store-foot-bar{padding-bottom:92px}
   font-size:12.5px;line-height:1.55;color:var(--ink-2);
 }
 .success-facts svg{width:14px;height:14px;color:var(--green);flex-shrink:0;margin-top:2px}
+/* Sent, not yet seen arriving: a bank transfer the dealership confirms. Amber,
+   and a clock rather than a tick, so it can never be read as "paid". */
+.success.waiting .success-mark{color:var(--amber);background:var(--amber-soft)}
+.success.waiting .success-facts svg{color:var(--amber)}
+.success-ref{margin-top:16px}
 
 /* ── Payment sheet ───────────────────────────────────────────── */
 .pay-test{
@@ -672,6 +677,69 @@ body.has-assistant .store-foot-bar{padding-bottom:92px}
   background:var(--amber-soft);border:1px solid var(--amber-line);color:var(--amber);
 }
 .pay-test svg{width:15px;height:15px;flex-shrink:0;margin-top:1px}
+/* What is owed, stated once at the top of every step. */
+.pay-owed{
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  padding:12px 14px;margin-bottom:14px;border-radius:var(--r-sm);
+  background:var(--surface-2);border:1px solid var(--border);
+}
+.pay-owed span{font-size:12.5px;color:var(--muted)}
+.pay-owed strong{font-size:20px;font-weight:760;letter-spacing:-0.025em}
+.pay-lede{font-size:13.5px;line-height:1.6;color:var(--ink-2);margin:0 0 12px}
+
+/* How to pay: one card per way, the whole card is the button. */
+.pay-ways{display:flex;flex-direction:column;gap:9px}
+.pay-way{
+  display:flex;gap:12px;align-items:flex-start;text-align:left;width:100%;
+  padding:13px 14px;border-radius:var(--r-sm);cursor:pointer;
+  background:var(--surface);border:1px solid var(--border);color:var(--ink);
+  font:inherit;transition:border-color .15s ease, box-shadow .15s ease;
+}
+.pay-way:hover,.pay-way:focus-visible{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-soft);outline:none}
+.pay-way-ic{
+  width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex-shrink:0;
+  background:var(--accent-soft);color:var(--accent);
+}
+.pay-way-ic svg{width:17px;height:17px}
+.pay-way-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pay-way-txt strong{font-size:14px;font-weight:680}
+.pay-way-txt span{font-size:12.5px;line-height:1.5;color:var(--muted)}
+
+/* Where a transfer goes: every value on its own line, copyable. */
+.xfer{border:1px solid var(--border);border-radius:var(--r-sm);padding:4px 14px;background:var(--surface)}
+.xfer-row{
+  display:flex;align-items:center;gap:10px;padding:10px 0;
+  border-top:1px solid var(--border);font-size:13.5px;
+}
+.xfer-row:first-child{border-top:none}
+.xfer-row > span{color:var(--muted);min-width:118px;font-size:12.5px}
+.xfer-row > strong{font-weight:650;flex:1;min-width:0;overflow-wrap:anywhere}
+.xfer-row .mini{flex-shrink:0}
+.xfer-check{
+  display:flex;gap:7px;align-items:flex-start;margin:0;padding:10px 0 12px;
+  border-top:1px solid var(--border);font-size:12.5px;line-height:1.55;color:var(--amber);
+}
+.xfer-check.ok{color:var(--green)}
+.xfer-check svg{width:14px;height:14px;flex-shrink:0;margin-top:2px}
+
+/* A plain warning or explanation inside the sheet. */
+.pay-note{
+  display:flex;gap:9px;align-items:flex-start;margin-top:14px;
+  padding:11px 13px;border-radius:var(--r-sm);font-size:12.5px;line-height:1.55;
+  background:var(--surface-2);border:1px solid var(--border);color:var(--ink-2);
+}
+.pay-note svg{width:15px;height:15px;flex-shrink:0;margin-top:1px;color:var(--muted)}
+
+/* Keep this card for renewing: a checkbox that says what it means. */
+.pay-renew{
+  display:flex;gap:10px;align-items:flex-start;margin-top:4px;padding:12px 13px;cursor:pointer;
+  border-radius:var(--r-sm);border:1px solid var(--accent-line);background:var(--accent-soft);
+}
+.pay-renew input{margin-top:3px;accent-color:var(--accent);width:16px;height:16px;flex-shrink:0}
+.pay-renew > span{display:flex;flex-direction:column;gap:3px}
+.pay-renew strong{font-size:13.5px;font-weight:680}
+.pay-renew > span > span{font-size:12.5px;line-height:1.5;color:var(--ink-2)}
+@media(max-width:480px){.xfer-row > span{min-width:96px}}
 
 .card-visual{
   border-radius:var(--r);padding:18px 20px;margin-bottom:14px;color:#fff;

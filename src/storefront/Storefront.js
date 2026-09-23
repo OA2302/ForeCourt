@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { brand } from '../lib/brand';
 import {
   getDealership, listVehicles, listSavedVehicles, saveVehicle, unsaveVehicle, dealershipAvailability,
-  myBookings, assistantEnabled,
+  myBookings, assistantEnabled, recordVisit,
 } from '../backend';
 import { Link } from '../lib/router';
 import { Loading, Empty, Modal, toast } from '../components/Ui';
@@ -83,6 +83,18 @@ export default function Storefront({ slug, session, onSession }) {
   }, [slug]);
 
   useEffect(() => { load(); }, [load]);
+
+  // One visitor, counted once a day per storefront. The database decides who
+  // counts and ignores the dealership's own team; this only saves it being
+  // asked on every page load, and never counts a browser driven by a script.
+  const dealerId = dealership?.id;
+  useEffect(() => {
+    if (!dealerId || navigator.webdriver) return;
+    const key = `forecourt.visit.${dealerId}`;
+    const today = new Date().toISOString().slice(0, 10);
+    try { if (localStorage.getItem(key) === today) return; localStorage.setItem(key, today); } catch { /* private mode: count anyway */ }
+    recordVisit(dealerId);
+  }, [dealerId]);
 
   // The platform's own on/off switch for the assistant — it costs real money
   // per message, so it can be off for everyone regardless of plan.

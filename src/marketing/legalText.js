@@ -43,9 +43,15 @@ ${name} may suspend a storefront that lists something illegal, misrepresents a v
 
 ## 3. Plans, billing and what happens if you stop paying
 
-Plans and pricing are shown at sign-up and in your dashboard's Plan & billing section. A subscription runs for 31 days at a time. Changing plan takes effect immediately; we do not pro-rate a downgrade mid-cycle unless the law where you operate requires it.
+Plans and pricing are shown at sign-up and in your dashboard's Plan & billing section. A subscription runs for 31 days at a time, or a year if you pay yearly. Paid plans start with 31 days free.
 
-If a subscription is not renewed, your dashboard warns you a week before it runs out and again on the day. You then have one day's grace, after which your storefront stops being public: customers see a short notice instead of your cars, and no new orders or bookings can be placed. **Nothing is deleted.** Your inventory, your orders and your settings stay exactly as they were, your dashboard stays open, and renewing puts the storefront back straight away. Only ${name} staff can delete a dealership, by hand, and only after contacting you.
+**Automatic renewal.** When you pay for a plan by card and tick "Renew automatically", that card is charged the plan's price on each renewal date, and we email you a week before each charge. You can take the card off, or cancel, at any time in Plan & billing; nothing is charged after that. A plan paid by bank transfer, or with the box unticked, does not renew by itself.
+
+**If a renewal does not go through.** We email you on the day, and keep trying the card once a day for 14 days. Your storefront stays public for the first two days after the renewal date. After that it is paused: customers see a short notice instead of your cars, and no new orders or bookings can be placed. The moment a payment goes through, by that card or any other, it is back. After 14 days we stop trying and tell you so. A plan with no card follows the same two days of grace. **Nothing is deleted.** Your inventory, your orders and your settings stay exactly as they were, your dashboard stays open, and paying puts the storefront back straight away. Only ${name} staff can delete a dealership, by hand, and only after contacting you.
+
+**Changing plan.** Moving to a bigger plan takes effect when it is paid for, and the unused part of the period you had already paid for comes off its price. Moving to a smaller plan is only possible once the paid time has stopped, by cancelling or by running out, and once your inventory fits the smaller plan's listing limit. There are no refunds for part of a period, unless the law where you operate requires one.
+
+**Cancelling** hides your storefront straight away and stops any renewal. It can be done once every 30 days. While time you have already paid for is still running, you can switch the storefront back on for nothing.
 
 ## 4. Customer accounts
 
@@ -59,9 +65,11 @@ A storefront may let you enquire about a vehicle (no payment, no obligation on e
 
 ## 6. Payments and refunds
 
-Card and transfer payments are processed by a licensed payment provider: Paystack, Flutterwave or Stripe, depending on the dealership's own setup. **${name} does not store your card details and never holds your money.** Payment goes to the dealership's own account, or into their bank through the provider, without passing through an account ${name} controls.
+Card and bank transfer payments are processed by a licensed payment provider: Paystack or Flutterwave, or a dealership's own Stripe. **${name} does not store your card number and never holds your money.** Payment goes to the dealership's own account, or into their bank through the provider, without passing through an account ${name} controls.
 
-A refund, when one is due, is issued back through the same provider to the same card or account, and is started by the dealership from their dashboard. ${name} keeps a record of every payment and refund attempt for reconciliation and dispute purposes, whether or not it succeeds.
+**Direct bank transfers.** Some payments are too large for a card or an online transfer; Paystack, for one, stops at 10,000,000 in a single payment. A dealership can take these by transfer straight to its own bank account. You are shown its account details on your own order, and only there. A direct transfer counts as paid once the dealership has seen it arrive and recorded it, not when you send it, and you are emailed when they do. Only send to the account shown on your order in ${name}. If anyone gives you different details, by phone, WhatsApp or email, do not pay, and contact the dealership on the number on its storefront. ${name} cannot recover a transfer sent to the wrong account.
+
+A refund, when one is due, is issued back through the same provider to the same card or account, and is started by the dealership from their dashboard. A direct transfer is refunded by the dealership from its own bank. ${name} keeps a record of every payment and refund attempt for reconciliation and dispute purposes, whether or not it succeeds.
 
 Where the platform is still running in test mode, no real card is charged and no real money moves. The checkout looks and behaves the same, but nothing you enter reaches a bank.
 
@@ -108,9 +116,13 @@ If you want something corrected or deleted and it concerns one specific order, t
 
 **If you sign up as a customer:** your email, and whatever you choose to add to your profile, meaning your name and phone number, which is filled in for you at checkout so you only type it once. If you enquire, reserve or pay without those saved, we collect the name, email and phone number you enter for that specific order.
 
-**If you open a dealership storefront:** your business's name, contact details, address, and whatever branding, vehicle listings and descriptions you add. If you connect your own payment account, we keep the last four characters of the key and nothing else. The key itself is encrypted and can only be read by the payment function at the moment a payment needs it. Bank details for payouts are held by the payment provider, not by us; we keep the bank's name and the last four digits so you can recognise the account.
+**If you open a dealership storefront:** your business's name, contact details, address, and whatever branding, vehicle listings and descriptions you add. If you connect your own payment account, we keep the last four characters of the key and nothing else. The key itself is encrypted and can only be read by the payment function at the moment a payment needs it. Bank details for payouts are held by the payment provider, not by us; we keep the bank's name and the last four digits so you can recognise the account. If you take direct bank transfers, we keep the account details you give us for that, and show them only to a buyer with an open order with you.
+
+If your plan renews automatically, the card number stays with Paystack or Flutterwave. We keep the token they give us for charging it again, encrypted in the same way as a payment key, and the card's brand, last four digits and expiry so you can recognise it. Taking the card off in Plan & billing, or moving to the Free plan, deletes all of that.
 
 **Just browsing:** almost nothing. Saving a vehicle, ordering, booking and enquiring all need an account; until you sign in, a storefront only remembers which dealership you last visited, in your own browser, so your account page can look like theirs.
+
+We count how many people visit each storefront, once per person per day, so the dealership and ${name} can see how busy it is. To tell one visitor from another for that day, we keep a scrambled form of your connection and browser, made with a secret only our database holds and thrown away after two days. It cannot be turned back into your IP address, and it is never linked to your account or to anything you do. What we keep afterwards is only a number per hour.
 
 **If you use a dealership's chat assistant:** the messages you type, sent to generate a reply. We do not keep a copy on our servers. The conversation is kept in your browser for up to 24 hours, so you can pick it back up if you return, and you can clear it yourself at any time with the assistant's "New conversation" button. We keep only a count of how many messages were sent, so the service can't be abused; if you are signed out that count is tied to a scrambled form of your connection, never your actual IP address. If the assistant offers to pass feedback on and you press Send, that message, and any contact details you add, are kept for the dealership.
 
@@ -127,7 +139,7 @@ We do not sell your data, and we do not use it for advertising anywhere off this
 
 A dealership sees only the orders and bookings placed with *them*, never your history with any other dealership on ${name}.
 
-Payment providers (Paystack, Flutterwave, Stripe) receive what they need to process a transaction, under their own privacy policies. Our database and hosting run on Supabase, secured by row-level rules enforced by the database itself, not only by the app on top of it. Messages you send to a dealership's chat assistant are processed by Groq, which runs the AI model that writes the reply, along with that dealership's public listings and, if you are signed in, your own orders with them, under Groq's own terms and privacy policy.
+Payment providers (Paystack, Flutterwave, and Stripe for a dealership using its own) receive what they need to process a transaction, under their own privacy policies. Our database and hosting run on Supabase, secured by row-level rules enforced by the database itself, not only by the app on top of it. Messages you send to a dealership's chat assistant are processed by Groq, which runs the AI model that writes the reply, along with that dealership's public listings and, if you are signed in, your own orders with them, under Groq's own terms and privacy policy.
 
 We do not share data with anyone else.
 
@@ -141,7 +153,7 @@ A customer profile and saved vehicles are kept until you delete your account, at
 
 A dealership's record of a completed order is kept as their own business record even after the buyer's account is deleted, because the sale itself is the dealership's, not just data about you. It is no longer linked back to any account once that account is gone. A dealership's own account and listing data are kept while their storefront is active, and for a reasonable period after closure for accounting purposes.
 
-Chat assistant conversations are not kept at all; message counts are deleted within three days; feedback you chose to send stays with that dealership until they delete it, or until your account is deleted, when it is no longer linked to you.
+Chat assistant conversations are not kept at all; message counts are deleted within three days; feedback you chose to send stays with that dealership until they delete it, or until your account is deleted, when it is no longer linked to you. The scrambled marks used to count visitors are deleted after two days; the hourly counts are kept. A card kept for renewing a plan is deleted when it is taken off or the dealership moves to Free.
 
 ## 7. Your rights
 
@@ -153,7 +165,7 @@ If you are in Nigeria and you are not satisfied with how we have handled a reque
 
 ## 8. Cookies and local storage
 
-${name} uses your browser's local storage to keep you signed in and to remember small preferences: which vehicles you saved before creating an account, which dealership you last visited, an unsent chat message. We do not use third-party advertising or tracking cookies.
+${name} uses your browser's local storage to keep you signed in and to remember small preferences: which vehicles you saved before creating an account, which dealership you last visited, an unsent chat message, and the day you last visited a storefront, so you are not counted twice. We do not use third-party advertising or tracking cookies.
 
 ## 9. Children
 

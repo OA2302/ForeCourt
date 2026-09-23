@@ -131,7 +131,14 @@ export default function OrderDetail({ row, kind, dealership, onBack, onNote, chi
             <Row k="Taken so far" v={<strong className="mono">{money(paidSoFar)}</strong>} />
             <Row k="Still to settle" v={<span className="mono">{money(Math.max(0, (fin ? fin.deposit : total) - paidSoFar))}</span>} />
             <Row k="Reference" v={row.paymentRef ? <span className="mono">{row.paymentRef}</span> : null} />
-            <Row k="Through" v={row.paymentProvider || null} />
+            <Row k="Through" v={row.paymentProvider === 'transfer' ? 'bank transfer, recorded by you' : row.paymentProvider || null} />
+            {row.transferSentAt && row.paymentStatus !== 'paid' && (
+              <p className="od-note od-warn">
+                <strong>{row.customerName} says they sent a bank transfer on {dateTime(row.transferSentAt)}.</strong>{' '}
+                Look for it in your bank account, with <span className="mono">{row.id.toUpperCase().slice(-8)}</span> in
+                the narration. When it is there, choose Record a bank transfer below.
+              </p>
+            )}
           </div>
         </div>
 

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { brand } from '../lib/brand';
 import {
   updateOrderStatus, updateBookingStatus, refundPayment, setDealerNote,
-  markRefundedOffline, paymentsMode, notify,
+  markRefundedOffline, paymentsMode, notify, recordTransfer,
 } from '../backend';
 import { Empty, Confirm, Modal, Spinner, toast } from '../components/Ui';
 import { date, shortDate, dateTime } from '../lib/format';
@@ -37,6 +37,9 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
   const [refundTarget, setRefundTarget] = useState(null);
   const [pendingCancel, setPendingCancel] = useState(null);
   const [offline, setOffline] = useState(null);   // refunded outside Forecourt
+  const [receiving, setReceiving] = useState(null); // a bank transfer being recorded
+  const [receivedAmount, setReceivedAmount] = useState('');
+  const [recording, setRecording] = useState(false);
   const [noteTarget, setNoteTarget] = useState(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [noteSaving, setNoteSaving] = useState(false);
@@ -94,13 +97,47 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
     setOffline(null);
   };
 
+  /** What is still owed, the way the order's own page works it out. */
+  const stillOwed = (r) => {
+    const financed = !rent && r.financeWanted && Number(r.financeDeposit) > 0;
+    const total = financed ? Number(r.financeDeposit) : Number(rent ? r.total : r.amount) || 0;
+    return Math.max(0, total - Number(r.amountPaid || 0));
+  };
+
+  const openReceive = (r) => { setReceivedAmount(String(Math.round(stillOwed(r)) || '')); setReceiving(r); };
+
+  /**
+   * Money that reached the dealer's own account by transfer. Recorded by the
+   * dealer, because only the dealer can see their bank; it then counts like
+   * any other payment, confirms the order, and emails the buyer a receipt.
+   */
+  const doReceive = async () => {
+    const r = receiving;
+    const amount = Number(String(receivedAmount).replace(/[^\d.]/g, ''));
+    if (!(amount > 0)) { toast('How much arrived?', 'error'); return; }
+    setRecording(true);
+    try {
+      const paid = await recordTransfer(rent ? 'booking' : 'order', r.id, amount);
+      notify({ type: 'receipt', reference: paid.reference });
+      await reload();
+      toast(`${money(amount, { currency: r.currency })} recorded. ${r.customerName} has been emailed a receipt`, 'success');
+      setReceiving(null);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    setRecording(false);
+  };
+
+  /** A transfer the dealer received is given back by the dealer, from their bank. */
+  const askRefund = (r) => (r.paymentProvider === 'transfer' ? setOffline(r) : setRefundTarget(r));
+
   const doRefund = async () => {
     const r = refundTarget;
     setBusy(r.id);
     try {
       const kind = rent ? 'booking' : 'order';
       await refundPayment({ kind, subjectId: r.id, reference: r.paymentRef, provider });
-      notify({ type: 'refunded', kind, subjectId: r.id, amount: r.amountPaid });
+      notify({ type: 'refunded', kind, subjectId: r.id });
       await reload();
       toast('Refunded', 'success');
     } catch (err) {
@@ -155,11 +192,39 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
         />
       )}
 
+      {receiving && (
+        <Confirm
+          title="Record a bank transfer"
+          message={
+            <>
+              <strong>Only do this once the money is in your bank account.</strong> Open your banking app and find it
+              there. A screenshot, a forwarded SMS alert or a &ldquo;transfer successful&rdquo; page is not proof: all three
+              are easy to fake.
+              {receiving.transferSentAt && <> {receiving.customerName} said they sent it on {dateTime(receiving.transferSentAt)}.</>}
+              <label className="label" style={{ display: 'block', marginTop: 14 }}>How much arrived</label>
+              <input
+                className="input mono" inputMode="decimal" value={receivedAmount} autoFocus disabled={recording}
+                onChange={(e) => setReceivedAmount(e.target.value.replace(/[^\d.,]/g, ''))}
+              />
+              <span className="hint" style={{ display: 'block', marginTop: 6 }}>
+                {money(stillOwed(receiving), { currency: receiving.currency })} is still owed. Recording it
+                {receiving.status === 'pending' ? ` confirms this ${rent ? 'booking' : 'order'},` : ''} brings
+                the balance down, and emails {receiving.customerName} a receipt. It cannot be undone from here.
+              </span>
+            </>
+          }
+          confirmLabel="Yes, it is in my account"
+          confirmDisabled={!(Number(String(receivedAmount).replace(/[^\d.]/g, '')) > 0)}
+          onConfirm={doReceive}
+          onCancel={() => { if (!recording) setReceiving(null); }}
+        />
+      )}
+
       {offline && (
         <Confirm
           title="Mark this as refunded?"
           message={PAID_STATES.includes(offline.paymentStatus)
-            ? `This records that you have already given ${money(offline.amountPaid, { currency: offline.currency })} back to ${offline.customerName} some other way: a transfer, cash, or your own provider. ${brand()} does not move any money here, it only updates the record.`
+            ? `This records that you have already given ${money(offline.amountPaid, { currency: offline.currency })} back to ${offline.customerName} some other way: a transfer, cash, or your own provider. ${brand()} does not move any money here, it only updates the record.${offline.paymentProvider === 'transfer' ? ' Their payment came by bank transfer, so send it back from your bank first.' : ''}`
             : `Nothing was taken through ${brand()} for this one, so this just marks it refunded on the record for ${offline.customerName}.`}
           confirmLabel="Yes, it is refunded"
           onConfirm={doOfflineRefund}
@@ -234,9 +299,15 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
             {flow.map((s) => <option key={s} value={s} style={{ textTransform: 'capitalize' }}>{s}</option>)}
           </select>
 
+          {stillOwed(one) > 0 && !['cancelled', 'refunded'].includes(one.status) && (
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy === one.id} onClick={() => openReceive(one)}>
+              Record a bank transfer
+            </button>
+          )}
+
           {PAID_STATES.includes(one.paymentStatus) && !CLOSED.includes(one.status) && (
             <button type="button" className="btn btn-danger btn-sm" style={{ marginLeft: 'auto' }}
-              disabled={busy === one.id} onClick={() => setRefundTarget(one)}>
+              disabled={busy === one.id} onClick={() => askRefund(one)}>
               Refund {money(one.amountPaid, { currency: one.currency })}
             </button>
           )}
@@ -359,12 +430,19 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
                       ) : (
                         <span className="pill pill-grey">enquiry</span>
                       )}
+                      {r.transferSentAt && r.paymentStatus !== 'paid' && (
+                        <button type="button" className="pill pill-amber" style={{ marginLeft: 4, cursor: 'pointer' }}
+                          title={`Says they sent a transfer on ${dateTime(r.transferSentAt)}. Check your bank, then record it.`}
+                          onClick={() => navigate(`${listPath}/${r.id}`)}>
+                          <span className="pill-dot" />says they paid
+                        </button>
+                      )}
                       {PAID_STATES.includes(r.paymentStatus) && (
                         CLOSED.includes(r.status)
                           ? <span className="row-note">{rent ? 'hire closed' : 'sale closed'}</span>
                           : (
                             <button type="button" className="row-note link" disabled={busy === r.id}
-                              onClick={() => setRefundTarget(r)}>
+                              onClick={() => askRefund(r)}>
                               refund
                             </button>
                           )

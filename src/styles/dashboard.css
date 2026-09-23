@@ -574,6 +574,12 @@
 .act-bar.sale{background:var(--chart-1);border-radius:0}
 .act-stack .act-bar.sale:first-child{border-radius:3px 3px 0 0}
 .act-bar.hire{background:var(--chart-2)}
+.act-bar.seen{background:var(--chart-3)}
+/* The visitors chart sits under the orders one: its own scale, its own title. */
+.act-sub{margin-top:34px}
+.act-sub-h{font-size:13px;font-weight:650;margin-bottom:2px}
+.act-sub-s{font-size:12px;color:var(--muted);margin-bottom:6px}
+.act-chart.small{height:120px;margin-bottom:26px}
 .act-col.on .act-bar{opacity:.82}
 .act-x{
   position:absolute;top:100%;left:50%;transform:translateX(-50%);
@@ -694,3 +700,29 @@
 .sec-danger .sec-h{color:var(--red)}
 .sec-bd.danger-zone{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .sec-bd.danger-zone .hint{margin:0;max-width:52ch}
+
+/* ── Renewing a plan ─────────────────────────────────────────── */
+.renew-card{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:13px 14px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);
+}
+.renew-card-ic{
+  width:36px;height:36px;border-radius:9px;display:grid;place-items:center;flex-shrink:0;
+  background:var(--accent-soft);color:var(--accent);
+}
+.renew-card-ic svg{width:18px;height:18px}
+.renew-card > div:nth-child(2){flex:1}
+.renew-card-acts{display:flex;gap:6px;margin-left:auto}
+.renew-fail{
+  display:flex;flex-direction:column;gap:4px;margin-bottom:14px;padding:12px 14px;
+  border-radius:var(--r-sm);background:var(--red-soft);border:1px solid var(--red-line);
+  font-size:13px;line-height:1.55;color:var(--ink-2);
+}
+.renew-fail strong{color:var(--red);font-weight:680}
+.plan-why{margin:8px 0 0;font-size:12px;line-height:1.5}
+@media(max-width:560px){.renew-card-acts{margin-left:0;width:100%}.renew-card-acts .btn{flex:1}}
+.od-note.od-warn{
+  margin-top:10px;padding:10px 12px;border-radius:var(--r-sm);
+  background:var(--amber-soft);border:1px solid var(--amber-line);color:var(--ink-2);
+}
+.od-note.od-warn strong{color:var(--amber)}

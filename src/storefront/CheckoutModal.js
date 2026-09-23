@@ -4,6 +4,7 @@ import PaymentSheet from '../components/PaymentSheet';
 import DateRangePicker from '../components/DateRangePicker';
 import { stockFor } from '../lib/offer';
 import { ICheck, ITag, IKey, ICard } from '../components/Icons';
+import SuccessPanel from '../components/SuccessPanel';
 import { daysBetween, today, addDays, shortDate } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { rentalQuote, financeQuote, depositDue, payOptions, saleActions } from '../lib/pricing';
@@ -37,6 +38,7 @@ export default function CheckoutModal({
   const [provider, setProvider] = useState('simulated');
   const [payment, setPayment] = useState(null);
   const [settled, setSettled] = useState(null);
+  const [sentTransfer, setSentTransfer] = useState(null); // sent straight to the dealer, not seen arriving yet
   const [placed, setPlaced] = useState(null);
 
   const [name, setName] = useState('');
@@ -270,11 +272,17 @@ export default function CheckoutModal({
         summary={intent === 'deposit'
           ? `A ${money(deposit)} deposit holds it. The balance is settled with ${dealership.name}.`
           : `Paying ${dealership.name} in full.`}
+        direct={{ kind: rent ? 'booking' : 'order', subjectId: placed.id, dealerName: dealership.name }}
         onPaid={(paidRow) => {
+          // The receipt is the payment screen's to ask for, once per payment.
           setSettled(paidRow);
           setStep('done');
           onDone?.();
-          notify({ type: 'paid', kind: rent ? 'booking' : 'order', subjectId: placed.id });
+        }}
+        onTransferSent={(info) => {
+          setSentTransfer(info);
+          setStep('done');
+          onDone?.();
         }}
         onCancel={() => setStep('done')}
       />
@@ -285,10 +293,14 @@ export default function CheckoutModal({
   if (step === 'done') {
     // Cancelled at the card step? The order still stands, it just is not paid.
     const paid = Boolean(settled);
+    // Sent by transfer is not paid until the dealer sees it arrive, and the
+    // screen says so, in a different colour, rather than "reserved".
+    const sent = !paid && Boolean(sentTransfer);
 
     // The headline says what actually happened — bought, reserved, hired or
     // asked — so the dealer's own message underneath can be about them.
-    const headline = testDrive ? 'Test drive booked in'
+    const headline = sent ? 'Your transfer is on its way'
+      : testDrive ? 'Test drive booked in'
       : paid && rent && intent === 'full' ? 'Your hire is confirmed'
       : paid && rent ? 'Your dates are held'
       : paid && intent === 'full' ? `The ${vehicle.name} is yours`
@@ -297,58 +309,33 @@ export default function CheckoutModal({
       : finance ? 'Finance application sent'
       : 'Your enquiry is in';
 
-    const sub = testDrive
+    const sub = sent
+      ? `${dealership.name} confirms it the moment it reaches their account, and you get an email. Until then your account shows it as waiting.`
+      : testDrive
       ? `${dealership.name} will confirm the time, or offer you the nearest slot.`
       : paid ? `A receipt is on its way to ${email}.`
       : rent ? `${dealership.name} confirms your dates before anything is charged.`
       : `${dealership.name} will come back to you at ${email}.`;
 
     return (
-      <Modal
-        title={paid ? 'Payment received' : 'All done'}
+      <SuccessPanel
+        title={paid ? 'Payment received' : sent ? 'Transfer sent' : 'All done'}
+        tone={sent ? 'waiting' : 'paid'}
+        headline={headline}
+        amount={paid ? money(settled.amount) : sent ? money(sentTransfer.amount) : undefined}
+        amountNote={paid && intent === 'deposit' ? 'deposit paid' : sent ? 'sent by bank transfer' : undefined}
+        message={sub}
+        note={dealership.successMessage ? { from: `From ${dealership.name}`, text: dealership.successMessage } : null}
+        facts={[
+          rent && `Pick-up ${shortDate(from)}, back ${shortDate(to)}, ${days} day${days !== 1 ? 's' : ''}.`,
+          testDrive && `You asked for ${new Date(driveAt).toLocaleString()}.`,
+          finance && `Finance request: ${money(finance.monthly, { cents: true })} a month over ${finance.months} months, after a ${money(finance.deposit)} deposit. Subject to status.`,
+          px && 'They will value your part exchange and come back with a figure.',
+          !paid && !sent && intent !== 'enquiry' && 'Nothing charged yet. You can pay from your account once they confirm.',
+        ]}
+        reference={(placed?.id || '').toUpperCase().slice(-8)}
         onClose={onClose}
-        footer={<button className="btn btn-primary btn-block" onClick={onClose}>Done</button>}
-      >
-        <div className="success">
-          <div className="success-mark"><ICheck width={30} height={30} /></div>
-          <h3 className="success-h">{headline}</h3>
-
-          {paid && (
-            <div className="success-amount mono">
-              {money(settled.amount)}
-              {intent === 'deposit' && <small> deposit paid</small>}
-            </div>
-          )}
-
-          <p className="success-p">{sub}</p>
-
-          {dealership.successMessage && (
-            <div className="success-note">
-              <strong>From {dealership.name}</strong>
-              <span>{dealership.successMessage}</span>
-            </div>
-          )}
-
-          <ul className="success-facts">
-            {rent && (
-              <li><ICheck />Pick-up {shortDate(from)}, back {shortDate(to)}, {days} day{days !== 1 ? 's' : ''}.</li>
-            )}
-            {testDrive && <li><ICheck />You asked for {new Date(driveAt).toLocaleString()}.</li>}
-            {finance && (
-              <li><ICheck />Finance request: {money(finance.monthly, { cents: true })} a month over {finance.months} months,
-                after a {money(finance.deposit)} deposit. Subject to status.</li>
-            )}
-            {px && <li><ICheck />They will value your part exchange and come back with a figure.</li>}
-            {!paid && intent !== 'enquiry' && (
-              <li><ICheck />Nothing charged yet. You can pay from your account once they confirm.</li>
-            )}
-          </ul>
-
-          <div className="pill pill-grey mono" style={{ marginTop: 16 }}>
-            Reference {(placed?.id || '').toUpperCase().slice(-8)}
-          </div>
-        </div>
-      </Modal>
+      />
     );
   }
 

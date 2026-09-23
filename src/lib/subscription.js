@@ -4,11 +4,13 @@ import { planPrice } from './planPricing';
 /**
  * Where a dealership stands with its subscription.
  *
- * A plan runs 31 days. When the renewal date passes there is one day's grace —
- * enough for a card that failed on a Sunday — and after that the storefront
- * stops being public: no listings, no enquiries, no bookings. Nothing is
- * deleted, ever, by anything here; only platform staff remove a dealership,
- * by hand, and everything is exactly where they left it when they pay.
+ * A plan runs 31 days. With a card on it, it renews itself on that day. If
+ * the charge fails, or there is no card, there are two days' grace, and after
+ * that the storefront is paused: no listings, no enquiries, no bookings. A
+ * failed card keeps being tried once a day for 14 days from the renewal
+ * date. Nothing is deleted, ever, by anything here; only platform staff
+ * remove a dealership, by hand, and everything is exactly where they left it
+ * when they pay.
  *
  * This mirrors plan_lapsed() in schema.sql, which is what actually enforces
  * it — RLS hides the vehicles whatever the browser believes. The two must
@@ -17,7 +19,8 @@ import { planPrice } from './planPricing';
  * database has no opinion about.
  */
 export const CYCLE_DAYS = 31;
-export const GRACE_DAYS = 1;
+export const GRACE_DAYS = 2;
+export const RETRY_DAYS = 14; // how long a failed card keeps being tried, once a day
 export const WARN_DAYS = 7;   // how early the "renews soon" notice appears
 
 const DAY = 86_400_000;

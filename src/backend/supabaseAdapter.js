@@ -155,6 +155,7 @@ const toOrder = (r) => r && ({
   testDriveAt: r.test_drive_at || null,
   pxWanted: Boolean(r.px_wanted), pxReg: r.px_reg || '',
   pxMileage: r.px_mileage ?? null, pxNotes: r.px_notes || '',
+  transferSentAt: r.transfer_sent_at || null,
 });
 
 const toBooking = (r) => r && ({
@@ -168,6 +169,7 @@ const toBooking = (r) => r && ({
   depositDue: r.deposit_due ?? null, breakdown: r.breakdown || null, note: r.note || '',
   dealerNote: r.dealer_note || '',
   customerId: r.customer_id || null, customerPhone: r.customer_phone || '',
+  transferSentAt: r.transfer_sent_at || null,
 });
 
 // Only send the columns the caller actually changed.
@@ -883,20 +885,133 @@ export async function startPayment({ kind, dealershipId, subjectId, amount, curr
  * customer to. Only called once a real provider is configured — see
  * supabase/functions/payments for the server half.
  */
-export async function checkoutUrl(payment, returnUrl) {
-  const { data, error } = await supabase.functions.invoke('payments', {
-    body: { action: 'checkout', reference: payment.reference, returnUrl },
-  });
-  if (error) throw new Error(`Could not reach the payment provider: ${error.message}`);
-  if (!data?.url) throw new Error(data?.error || 'The payment provider did not return a checkout link.');
+export async function checkoutUrl(payment, returnUrl, method = 'card', saveCard = false) {
+  const data = await invokePayments({ action: 'checkout', reference: payment.reference, returnUrl, method, saveCard });
+  if (!data?.url) throw new Error('The payment provider did not return a checkout link.');
   return data.url;
 }
 
-/** Simulated mode only — live payments are settled by the provider webhook. */
-export async function settlePayment(reference) {
-  const { data, error } = await supabase.rpc('settle_payment', { p_reference: reference });
+/** Which ways this payment can be made, decided by the account it would go into. */
+export async function paymentMethods(reference) {
+  return invokePayments({ action: 'methods', reference });
+}
+
+/**
+ * Simulated mode only — live payments are settled by the provider webhook.
+ * `card` is the test-mode card a plan should renew on: what to show of it,
+ * brand, last four and expiry, and nothing else.
+ */
+export async function settlePayment(reference, card = null) {
+  const { data, error } = await supabase.rpc('settle_payment', { p_reference: reference, p_card: card });
   if (error) fail('settlePayment')(error);
   return toPayment(Array.isArray(data) ? data[0] : data);
+}
+
+// ── Renewing a plan by itself ──────────────────────────────────────────────
+const toPlanCard = (r) => r && ({
+  provider: r.provider, brand: r.brand || 'Card', last4: r.last4 || '',
+  expMonth: r.exp_month ?? null, expYear: r.exp_year ?? null, savedAt: r.saved_at,
+});
+const toRenewal = (r) => r && ({
+  id: r.id, dealershipId: r.dealership_id, periodEnds: r.period_ends, attemptedAt: r.attempted_at,
+  outcome: r.outcome, message: r.message || '', reference: r.reference || '',
+  amount: Number(r.amount || 0), currency: r.currency || '',
+});
+
+/** The card a dealership's plan renews on, or null. */
+export async function planCard(dealershipId) {
+  const { data, error } = await supabase.from('plan_cards').select('*').eq('dealership_id', dealershipId).maybeSingle();
+  if (error) return null;   // a database without the table yet reads as "no card"
+  return toPlanCard(data);
+}
+
+export async function removePlanCard() {
+  const { error } = await supabase.rpc('remove_plan_card');
+  if (error) fail('removePlanCard')(error);
+}
+
+/** Renewal tries, newest first: one dealership's, or everyone's for staff. */
+export async function listRenewals(dealershipId = null, limit = 50) {
+  let q = supabase.from('plan_renewals').select('*').order('attempted_at', { ascending: false }).limit(limit);
+  if (dealershipId) q = q.eq('dealership_id', dealershipId);
+  const { data, error } = await q;
+  if (error) return [];
+  return (data || []).map(toRenewal);
+}
+
+/** Staff: run today's renewals now, rather than wait for the morning job. */
+export async function runRenewalsNow() {
+  return invokePayments({ action: 'renew_now' });
+}
+
+export async function switchToFree() {
+  const { data, error } = await supabase.rpc('switch_to_free');
+  if (error) fail('switchToFree')(error);
+  return toDealership(data);
+}
+
+// ── Direct bank transfers ──────────────────────────────────────────────────
+const toTransferAccount = (r) => r && ({
+  bankName: r.bank_name, bankCode: r.bank_code || '', accountNumber: r.account_number,
+  accountName: r.account_name, verified: Boolean(r.verified), enabled: r.enabled !== false,
+  updatedAt: r.updated_at,
+});
+
+/** The dealership's own transfer details, for its Getting paid page. */
+export async function transferAccount(dealershipId) {
+  const { data, error } = await supabase.from('dealer_transfer_accounts').select('*').eq('dealership_id', dealershipId).maybeSingle();
+  if (error) return null;
+  return toTransferAccount(data);
+}
+
+/** Checked with the bank by the payments function where it can be, then kept. */
+export async function saveTransferAccount({ dealershipId, bankCode, bankName, accountNumber, accountName, enabled }) {
+  const data = await invokePayments({ action: 'transfer_account', dealershipId, bankCode, bankName, accountNumber, accountName, enabled });
+  return toTransferAccount(data.account);
+}
+
+export async function clearTransferAccount(dealershipId) {
+  await invokePayments({ action: 'transfer_account_clear', dealershipId });
+  return null;
+}
+
+/** A buyer's view: where to send it for their own open order, or null. */
+export async function transferDetailsFor(kind, subjectId) {
+  const { data, error } = await supabase.rpc('transfer_details_for', { p_kind: kind, p_subject: subjectId });
+  if (error) return null;
+  const r = Array.isArray(data) ? data[0] : data;
+  return r ? {
+    bankName: r.bank_name, accountNumber: r.account_number, accountName: r.account_name,
+    verified: Boolean(r.verified), reference: r.reference,
+  } : null;
+}
+
+export async function markTransferSent(kind, subjectId) {
+  const { data, error } = await supabase.rpc('mark_transfer_sent', { p_kind: kind, p_subject: subjectId });
+  if (error) fail('markTransferSent')(error);
+  return data;
+}
+
+/** The dealership recording money that has reached its account. */
+export async function recordTransfer(kind, subjectId, amount) {
+  const { data, error } = await supabase.rpc('record_transfer', { p_kind: kind, p_subject: subjectId, p_amount: Number(amount) });
+  if (error) fail('recordTransfer')(error);
+  return toPayment(Array.isArray(data) ? data[0] : data);
+}
+
+// ── Storefront visitors ────────────────────────────────────────────────────
+/** Counted once per visitor per day by the database; never allowed to break a page. */
+export async function recordVisit(dealershipId) {
+  try { await supabase.rpc('record_visit', { p_dealership: dealershipId }); } catch { /* a missed count is fine */ }
+}
+
+/** Hourly visitor counts since `sinceIso`, for one dealership or all (staff). */
+export async function listVisits(sinceIso, dealershipId = null) {
+  let q = supabase.from('storefront_visits').select('*').gte('hour', sinceIso).order('hour', { ascending: true }).limit(20000);
+  if (dealershipId) q = q.eq('dealership_id', dealershipId);
+  const { data, error } = await q;
+  if (error) return [];
+  return (data || []).map((r) => ({ dealershipId: r.dealership_id, hour: r.hour, visitors: Number(r.visitors || 0) }));
 }
 
 /**
@@ -925,9 +1040,12 @@ export async function refundPayment({ kind, subjectId, reference, provider }) {
  * describes. A missed email is a much smaller problem than a failed order, so
  * this swallows its own errors rather than surfacing them to the customer.
  */
-export async function notify({ type, kind, subjectId, amount }) {
+export async function notify(payload) {
+  // The whole payload. This used to pass on only type, kind, subjectId and
+  // amount, so the dealership id the welcome and cancellation emails need
+  // was dropped, and the notify function refused both.
   try {
-    await supabase.functions.invoke('notify', { body: { type, kind, subjectId, amount } });
+    await supabase.functions.invoke('notify', { body: payload });
   } catch { /* the transaction already happened; a missed email is not worth blocking on */ }
 }
 

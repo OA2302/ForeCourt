@@ -4,7 +4,7 @@ import { brand } from '../lib/brand';
 import {
   myOrders, myBookings, listSavedVehicles, getVehicle, listDealerships, getDealership,
   getCustomerProfile, saveCustomerProfile, unsaveVehicle, signOut,
-  startPayment, paymentsMode, notify, cancelMine,
+  startPayment, paymentsMode, cancelMine,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Spinner, Confirm, toast } from '../components/Ui';
@@ -17,6 +17,7 @@ import Mark from '../components/Mark';
 import CustomerAuth from './CustomerAuth';
 import AccountSettings from '../components/AccountSettings';
 import PaymentSheet from '../components/PaymentSheet';
+import SuccessPanel from '../components/SuccessPanel';
 
 
 // A booking left "active" past its own return date needs its own word —
@@ -41,6 +42,9 @@ function story(kind, row, dealerName, late) {
   const who = dealerName || 'the dealership';
   if (row.status === 'cancelled') return 'Cancelled.';
   if (row.paymentStatus === 'refunded') return `Refunded by ${who}.`;
+  if (row.transferSentAt && row.paymentStatus !== 'paid') {
+    return `You sent a bank transfer on ${shortDate(row.transferSentAt)}. Waiting for ${who} to see it arrive.`;
+  }
 
   if (kind === 'booking') {
     if (late) return `This was due back on ${shortDate(row.to)}. Give ${who} a ring.`;
@@ -69,6 +73,7 @@ function badge(kind, row, late) {
   if (row.status === 'cancelled') return { tone: 'grey', text: 'Cancelled' };
   if (row.status === 'completed' || row.status === 'returned') return { tone: 'grey', text: 'Finished' };
   if (row.status === 'active') return { tone: 'green', text: 'With you' };
+  if (row.transferSentAt && row.paymentStatus !== 'paid') return { tone: 'amber', text: 'Transfer sent' };
   if (row.status === 'pending') return { tone: 'amber', text: 'Waiting' };
   if (row.paymentStatus === 'paid') return { tone: 'green', text: 'Paid' };
   return { tone: 'accent', text: 'Confirmed' };
@@ -148,6 +153,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
   const [payment, setPayment] = useState(null); // the opened payments row
   const [brandDealer, setBrandDealer] = useState(null); // whichever storefront they arrived from
   const [dropping, setDropping] = useState(null);       // { kind, row } about to be cancelled
+  const [done, setDone] = useState(null);               // what just got paid or sent, for the success screen
 
   // Same trick the storefront itself uses — logo, colour, tab title and
   // favicon all follow whichever dealership sent the customer here, so this
@@ -382,7 +388,10 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
                           shot={shotOf(row.vehicleId)}
                           late={late}
                           owed={owed}
-                          canPay={row.status === 'confirmed' && owed > 0}
+                          // Not while a transfer they sent is still being looked for, or a
+                          // second payment on top of it is one tap away.
+                          canPay={row.status === 'confirmed' && owed > 0
+                            && (!row.transferSentAt || Date.now() - Date.parse(row.transferSentAt) > 3 * 86_400_000)}
                           canCancel={canCancel(kind, row)}
                           onPay={() => payNow(kind, row)}
                           onCancel={() => setDropping({ kind, row })}
@@ -503,16 +512,42 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           summary={paying.kind === 'order' && paying.row.financeWanted && Number(paying.row.financeDeposit) > 0
             ? `Your finance deposit. The remaining ${money(Number(paying.row.amount) - Number(paying.row.financeDeposit), { currency: paying.row.currency })} is the finance agreement, arranged with ${storeFor(paying.row.dealershipId)?.name || 'the dealership'}.`
             : `${storeFor(paying.row.dealershipId)?.name || 'The dealership'} confirmed this. Paying settles the balance.`}
-          onPaid={() => {
-            notify({ type: 'paid', kind: paying.kind, subjectId: paying.row.id });
+          direct={{ kind: paying.kind, subjectId: paying.row.id, dealerName: storeFor(paying.row.dealershipId)?.name || 'the dealership' }}
+          onPaid={(settled) => {
+            // The receipt is the payment screen's to ask for, once per payment.
+            setDone({ tone: 'paid', row: paying.row, kind: paying.kind, amount: settled.amount, currency: settled.currency, reference: settled.reference });
             setPaying(null);
             setPayment(null);
             load();
-            toast('Payment received', 'success');
+          }}
+          onTransferSent={(info) => {
+            setDone({ tone: 'waiting', row: paying.row, kind: paying.kind, amount: info.amount, currency: info.currency });
+            setPaying(null);
+            setPayment(null);
+            load();
           }}
           onCancel={() => { setPaying(null); setPayment(null); }}
         />
       )}
+
+      {done && (() => {
+        const dealer = storeFor(done.row.dealershipId)?.name || 'the dealership';
+        const waiting = done.tone === 'waiting';
+        return (
+          <SuccessPanel
+            tone={done.tone}
+            title={waiting ? 'Transfer sent' : 'Payment received'}
+            headline={waiting ? 'Your transfer is on its way' : `Paid for the ${done.row.vehicleName}`}
+            amount={money(done.amount, { currency: done.currency })}
+            amountNote={waiting ? `sent to ${dealer} by bank transfer` : `paid to ${dealer}`}
+            message={waiting
+              ? `${dealer} records it the moment it reaches their account, and you get an email. Until then this order shows the transfer as sent.`
+              : `A receipt is on its way to ${session?.email || 'your email'}.`}
+            reference={waiting ? done.row.id.toUpperCase().slice(-8) : done.reference}
+            onClose={() => setDone(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

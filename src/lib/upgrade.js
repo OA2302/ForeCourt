@@ -1,13 +1,12 @@
 /**
  * Moving up to a bigger plan while the current one still has time on it.
  *
- * The rule, as the platform owner set it: with at least 15 days left on a
- * monthly plan, half of what that month cost comes off the new plan. With
- * fewer than 15 days left nothing comes off. A yearly plan gets back the share
- * of the year it has not used, because half a year's price for a fortnight
- * left would be wrong in both directions.
+ * The unused share of the period already paid for comes off the new plan:
+ * ten days left of a 31-day month at 49 is 15 off, and a year works the same
+ * way over 365 days. It was a flat half off with 15 or more days left, which
+ * gave nothing at 14 days and too little at 30.
  *
- * Either way the new plan's period starts the day it is paid for. It used to
+ * The new plan's period starts the day it is paid for. It used to
  * be added on top of whatever was left, which meant an upgrade quietly turned
  * the leftover Starter days into Growth days for free. The credit replaces
  * that, so the two must never both apply.
@@ -20,9 +19,6 @@
  * decide what is charged. This one is for the demo backend and for showing
  * the number before anyone clicks, and has to agree with them.
  */
-
-export const UPGRADE_MIN_DAYS = 15;
-export const UPGRADE_SHARE = 0.5;
 
 const DAY = 86_400_000;
 const RANK = { free: 0, starter: 1, growth: 2, scale: 3 };
@@ -63,10 +59,12 @@ export function upgradeCredit({ dealership, lastPayment, toPlan, currency, now =
   const left = (Date.parse(dealership.planRenewsAt) - now) / DAY;
   if (!(left > 0)) return 0;
 
+  // Only the latest payment counts. It covers the last stretch of whatever
+  // time is left, so its unused share is exact; an earlier early renewal is
+  // left out rather than guessed at.
   const paid = periodValue(p);
-  if (p.detail?.term === 'year') return whole(Math.min(paid, (paid * left) / 365));
-  if (left < UPGRADE_MIN_DAYS) return 0;
-  return whole(paid * UPGRADE_SHARE);
+  const period = p.detail?.term === 'year' ? 365 : 31;
+  return whole(Math.min(paid, (paid * left) / period));
 }
 
 /**

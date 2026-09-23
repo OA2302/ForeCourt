@@ -41,6 +41,11 @@
      a deuteranope (delta-E 0.4), which is how they were nearly shipped. */
   --chart-1:#2451d6;
   --chart-2:#b02a6b;
+  /* Storefront visitors, a different measure drawn in its own chart. Aqua,
+     one step deeper than the reference palette's light slot so the bars clear
+     3:1 against white; checked against the two above for colour-blind
+     separation (deutan delta-E 10.0 against magenta). */
+  --chart-3:#199e70;
 
   /* Shape */
   --r-xs:6px; --r-sm:9px; --r:13px; --r-lg:20px; --r-full:999px;

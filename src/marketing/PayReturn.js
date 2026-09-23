@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { brand } from '../lib/brand';
 import { getPayment, verifyPayment, paymentsMode } from '../backend';
 import { Loading } from '../components/Ui';
-import { IStore, ICheck, IClose } from '../components/Icons';
+import { IStore, IClose } from '../components/Icons';
+import { SuccessBody } from '../components/SuccessPanel';
 import { navigate, Link } from '../lib/router';
 import { money } from '../lib/money';
 
@@ -37,7 +38,7 @@ export default function PayReturn() {
     return () => { done = true; };
   }, [reference]);
 
-  const back = payment?.kind === 'plan' ? '/dashboard/billing' : '/';
+  const back = payment?.kind === 'plan' ? '/dashboard/billing' : '/account/orders';
 
   return (
     <div className="auth-page">
@@ -50,13 +51,17 @@ export default function PayReturn() {
 
         {state === 'paid' && (
           <>
-            <div className="auth-tick"><ICheck width={26} height={26} /></div>
-            <h1 className="auth-h">Payment received</h1>
-            <p className="auth-p">
-              {money(payment.amount, { currency: payment.currency })} paid.
-              {payment.detail?.intent === 'deposit' && ' The dealership will be in touch about the balance.'}
-            </p>
-            <div className="pill pill-grey mono">{payment.reference}</div>
+            <SuccessBody
+              headline={payment.kind === 'plan' ? 'Your plan is paid' : 'Payment received'}
+              amount={money(payment.amount, { currency: payment.currency })}
+              amountNote={payment.detail?.method === 'transfer' ? 'paid by bank transfer' : 'paid by card'}
+              message={payment.kind === 'plan'
+                ? (payment.detail?.save_card ? 'It renews by itself on this card from now on, and we email you a week before each one.' : 'A receipt is on its way to your email.')
+                : payment.detail?.intent === 'deposit'
+                  ? 'The dealership will be in touch about the balance. A receipt is on its way to your email.'
+                  : 'A receipt is on its way to your email.'}
+              reference={payment.reference}
+            />
             <button className="btn btn-primary btn-block" style={{ marginTop: 18 }} onClick={() => navigate(back)}>
               Continue
             </button>
@@ -67,8 +72,9 @@ export default function PayReturn() {
           <>
             <h1 className="auth-h">Still settling</h1>
             <p className="auth-p">
-              The provider has not confirmed {payment?.reference} yet. This usually takes a few seconds.
-              Refresh in a moment, and the dealership sees it either way.
+              The provider has not confirmed {payment?.reference} yet. A card usually takes a few seconds; a bank
+              transfer can take a minute or two after you send it. You get an email the moment it lands, so there is
+              no need to pay again.
             </p>
             <button className="btn btn-ghost btn-block" onClick={() => window.location.reload()}>Check again</button>
           </>

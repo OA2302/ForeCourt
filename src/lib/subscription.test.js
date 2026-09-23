@@ -35,18 +35,19 @@ describe('planState', () => {
     expect(planState(at(0.25), NOW).days).toBe(1);
   });
 
-  it('gives one day of grace after the date passes', () => {
+  it('gives two days of grace after the date passes', () => {
     const s = planState(at(-0.5), NOW);
     expect(s.state).toBe('grace');
-    expect(s.days).toBe(1);
+    expect(s.days).toBe(2);
+    expect(planState(at(-1.5), NOW).state).toBe('grace');
   });
 
   it('is still in grace at the last hour', () => {
     expect(planState(at(-(GRACE_DAYS) + 0.04), NOW).state).toBe('grace');
   });
 
-  it('lapses once the grace day is up', () => {
-    expect(planState(at(-2), NOW).state).toBe('lapsed');
+  it('lapses once the two grace days are up', () => {
+    expect(planState(at(-2.01), NOW).state).toBe('lapsed');
   });
 
   it('honours a staff override regardless of the date', () => {
@@ -64,8 +65,8 @@ describe('planState', () => {
 });
 
 describe('isLapsed', () => {
-  it('is false through the grace day and true after it', () => {
-    expect(isLapsed(at(-0.5), NOW)).toBe(false);
+  it('is false through the grace days and true after them', () => {
+    expect(isLapsed(at(-1.9), NOW)).toBe(false);
     expect(isLapsed(at(-3), NOW)).toBe(true);
   });
 
