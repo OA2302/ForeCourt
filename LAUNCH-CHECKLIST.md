@@ -215,8 +215,13 @@ when a renewal tries it.
 
 ## 5. Clean up, and the legal pages
 
-- [ ] Fill in the blanks in `src/marketing/legalText.js`: `[company name and address]` (3),
-      `[date]` (3), `[jurisdiction]` (2), `[support email]` (4). Read the Terms and Privacy pages once through.
+- [ ] Fill in the blanks in the Terms and Privacy pages: `[company name and address]` (3),
+      `[date]` (3), `[jurisdiction]` (2), `[support email]` (6). The easiest way is the
+      console's legal editor, which warns while any blank is left. If you ever saved
+      your own copy there before 24 Sep, press **Reset** on each page first, or the
+      new sections (checking dealerships, buying safely, fraud, breaches) won't show.
+- [ ] Have a lawyer read both pages before real dealerships sign up. They are a
+      careful first draft, not legal advice.
 - [ ] Delete the five demo showrooms: `delete from public.dealerships where is_demo;`
 - [ ] Delete their logins too, in **Authentication → Users** (the emails end in
       `@forecourt-seed.com`). Their password is written in the code, so they must not stay.
