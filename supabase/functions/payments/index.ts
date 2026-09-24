@@ -81,6 +81,9 @@ const PAYSTACK_TRANSFER_MIN = 100;
 // uses: Supabase gives every function in a project the same secrets, so the
 // database's one stored address works for both, with the function swapped.
 const SWEEP_SECRET = Deno.env.get('NOTIFY_SWEEP_SECRET') ?? '';
+// The site a finished checkout sends people back to. Set for the notify
+// function already; secrets are shared across functions.
+const SITE_URL = (Deno.env.get('SITE_URL') ?? '').replace(/\/+$/, '');
 // How long a failed renewal keeps being retried, once a day, before it stops.
 const RETRY_DAYS = 14;
 
@@ -150,7 +153,7 @@ function sameSecret(sent: string | null, expected: string) {
  */
 async function verifyPaystackSignature(rawBody: string, signature: string | null, key: string) {
   if (!signature || !key) return false;
-  return (await hmac(key, rawBody, 'SHA-512')) === signature;
+  return sameSecret(signature, await hmac(key, rawBody, 'SHA-512'));
 }
 
 /**
@@ -165,7 +168,28 @@ async function verifyStripeSignature(rawBody: string, header: string | null, sec
   const { t: timestamp, v1 } = parts;
   if (!timestamp || !v1) return false;
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false; // 5 minute tolerance
-  return (await hmac(secret, `${timestamp}.${rawBody}`, 'SHA-256')) === v1;
+  return sameSecret(v1, await hmac(secret, `${timestamp}.${rawBody}`, 'SHA-256'));
+}
+
+/**
+ * Where a finished checkout may send someone: back to this site, and nowhere
+ * else. The address comes from the browser, so without this a checkout link
+ * could be made that ends on any page at all once the card has gone through,
+ * which is exactly where a fake "enter your card again" page would sit.
+ * Local development addresses are allowed so the app can be tried locally.
+ */
+function safeReturn(raw: unknown, origin: string, reference: string) {
+  const home = SITE_URL || origin;
+  const fallback = `${home}/pay/return?reference=${encodeURIComponent(reference)}`;
+  if (typeof raw !== 'string' || !raw) return fallback;
+  try {
+    const u = new URL(raw);
+    const local = u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname);
+    const ours = SITE_URL ? u.origin === new URL(SITE_URL).origin : u.protocol === 'https:';
+    return ours || local ? u.toString() : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 // ── Reading the platform and the dealer ─────────────────────────────────────
@@ -1039,6 +1063,13 @@ Deno.serve(async (req) => {
     // a dealer should be ready before the first real customer arrives.
     if (action === 'payout_banks') return json({ banks: await payoutBanks() });
     if (action === 'payout_resolve') {
+      // Looking up whose name an account number belongs to is only for a
+      // dealership setting up its own details. Open to anyone, it turned the
+      // platform's Paystack key into a free name lookup for any account.
+      const caller = await callerOf(req);
+      if (!caller || !['dealer', 'platform'].includes(caller.role ?? '')) {
+        return json({ error: 'Sign in to your dealership to check an account.' }, 401);
+      }
       return json({ accountName: await resolveAccount(String(payload.bankCode || ''), String(payload.accountNumber || '')) });
     }
     // The platform's own keys. Staff only, and never readable back — the
@@ -1110,7 +1141,7 @@ Deno.serve(async (req) => {
         }, 400);
       }
 
-      const back = returnUrl ?? `${req.headers.get('origin') ?? ''}/pay/return?reference=${reference}`;
+      const back = safeReturn(returnUrl, req.headers.get('origin') ?? '', reference);
       const url = route.provider === 'paystack'
         ? await paystackCheckout(payment, back, route, settings.commission, method)
         : route.provider === 'flutterwave'

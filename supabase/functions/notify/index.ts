@@ -31,6 +31,14 @@ const SITE = Deno.env.get('SITE_URL') ?? '';
 // it holds this in the URL it was given. Unset means the sweep is refused
 // outright rather than left open to anyone who finds the address.
 const SWEEP_SECRET = Deno.env.get('NOTIFY_SWEEP_SECRET') ?? '';
+
+/** Compared in fixed time, so the secret cannot be guessed a character at a time. */
+function sameSecret(sent: string | null, expected: string) {
+  if (!sent || !expected || sent.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sent.length; i += 1) diff |= sent.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
 // Mirrors src/lib/subscription.js and plan_lapsed() / plan_renewals_due().
 const GRACE_DAYS = 2;
 const RETRY_DAYS = 14;
@@ -447,7 +455,7 @@ Deno.serve(async (req) => {
     // JWT verification, so the address alone is not a credential.
     const sweepKey = new URL(req.url).searchParams.get('sweep');
     if (sweepKey !== null) {
-      if (!SWEEP_SECRET || sweepKey !== SWEEP_SECRET) return json({ error: 'Not for you' }, 403);
+      if (!SWEEP_SECRET || !sameSecret(sweepKey, SWEEP_SECRET)) return json({ error: 'Not for you' }, 403);
       return json({ sent: await sweep() });
     }
 

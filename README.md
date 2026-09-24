@@ -246,6 +246,22 @@ its shape alone, and even then the amount is re-confirmed against the
 provider's own API rather than read out of the event. See
 [`supabase/functions/payments`](supabase/functions/payments/index.ts).
 
+**What a buyer writes, the database rewrites.** A buyer inserts their own order
+or hire (RLS allows it, so checkout works), but nothing about money on it is
+taken from them. `price_customer_order()` and `price_customer_booking()` set
+the price from the car, the hire total from its rate card (`rental_quote()`,
+the SQL twin of `rentalQuote()` in `src/lib/pricing.js`), the deposit, the
+currency and the buyer's own email, and always start it pending and unpaid.
+A dealer entering an order themselves is left alone. The same goes for plan
+features: `keep_to_plan()` switches off deposits, hire and finance on plans
+that lack them, whatever writes the row.
+
+**Server-only functions stay server-only.** Supabase grants every new function
+in `public` straight to `anon` and `authenticated`, so revoking from `PUBLIC`
+is not enough on its own. Each security-definer function is revoked from all
+three, then granted back only to whoever should call it, and
+`verify-schema.sql` checks that the server-only ones are shut.
+
 Dealerships choose what customers may do — enquire (always), pay a deposit, or
 pay in full — and the customer picks from what is offered. Deposits are a
 percentage or a flat amount, set per dealership.

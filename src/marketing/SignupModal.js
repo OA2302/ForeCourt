@@ -25,6 +25,9 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
   const lastStep = needsAccount ? 3 : 2;
   const paid = planPrice(plan) > 0;
   const planName = PLANS[plan]?.name || 'Free';
+  // Hire is a Growth feature, and the database switches it off on smaller
+  // plans whatever is sent, so the form says so instead of quietly losing it.
+  const hires = Boolean(PLANS[plan]?.rentals);
 
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -60,7 +63,7 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
     tagline: `Cars for ${form.modes.sale && form.modes.rent ? 'sale and hire' : form.modes.rent ? 'hire' : 'sale'}${form.city.trim() ? ` in ${form.city.trim()}` : ''}.`,
     logo: form.logo,
     accent: form.accent,
-    modes: form.modes,
+    modes: hires ? form.modes : { sale: true, rent: false },
     plan,
   });
 
@@ -228,9 +231,14 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
                 <span><strong>I sell vehicles</strong><br /><span className="hint">Listings get a price and a Buy button.</span></span>
               </label>
               <label className="check">
-                <input type="checkbox" checked={form.modes.rent}
-                  onChange={(e) => set('modes', { ...form.modes, rent: e.target.checked })} disabled={busy} />
-                <span><strong>I rent vehicles</strong><br /><span className="hint">Listings get a daily rate and a date picker.</span></span>
+                <input type="checkbox" checked={hires && form.modes.rent}
+                  onChange={(e) => set('modes', { ...form.modes, rent: e.target.checked })} disabled={busy || !hires} />
+                <span>
+                  <strong>I rent vehicles</strong><br />
+                  <span className="hint">
+                    {hires ? 'Listings get a daily rate and a date picker.' : `Hire comes with Growth and Scale. You can switch it on when you upgrade.`}
+                  </span>
+                </span>
               </label>
               {errors.modes && <span className="err">{errors.modes}</span>}
             </div>

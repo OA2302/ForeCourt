@@ -139,6 +139,7 @@ export async function createDealership(data) {
   // with its storefront closed, until its first payment. No free month.
   d.planStatus = planPrice(d.plan) > 0 ? 'unpaid' : 'active';
   d.planRenewsAt = null;
+  fitToPlan(d);   // keep_to_plan(): what the plan lacks is off, whatever was sent
   db().dealerships.push(d);
   save();
   return clone(d);
@@ -164,6 +165,7 @@ export async function updateDealership(id, patch) {
   }
 
   list[i] = { ...before, ...patch };
+  fitToPlan(list[i]);   // keep_to_plan(), the same on every write
   save();
   return clone(list[i]);
 }

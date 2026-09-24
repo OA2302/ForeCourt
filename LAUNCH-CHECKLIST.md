@@ -24,6 +24,10 @@ email arrive. Gmail lets you make as many as you like: `you+growth@gmail.com`,
       renewals scheduled for 07:00 UTC*. If it says no sweep address is
       stored, do the Vault step below first, then run it again.
 - [ ] **SQL editor:** run `scripts/verify-schema.sql`. Every row should say `OK`.
+      Three rows are the security checks from the review on 24 Sep:
+      *server-only functions cannot be called from a browser*, *orders and
+      hires are priced by the database*, and *a plan's features follow the
+      plan*. If any of them is not OK, stop and run `schema.sql` again.
 - [ ] **Edge functions:** redeploy `payments`, `notify`, `assistant` and
       `account` from the files in `supabase/functions/`. For each one,
       **Enforce JWT verification** is off.
@@ -38,7 +42,7 @@ email arrive. Gmail lets you make as many as you like: `you+growth@gmail.com`,
 | --- | --- |
 | `RESEND_API_KEY` | From Resend. Sends every email except sign-in ones. |
 | `NOTIFY_FROM_EMAIL` | An address on a domain you verified in Resend, e.g. `Forecourt <hello@yourdomain.com>`. |
-| `SITE_URL` | `https://fore-court.vercel.app`, or your own domain once you have one. Emails link back to it. |
+| `SITE_URL` | `https://fore-court.vercel.app`, or your own domain once you have one. Emails link back to it, and a finished checkout may only send people back to this address, so change it the same day you move domains. |
 | `NOTIFY_SWEEP_SECRET` | A **new** random string. Not the one pasted in chat earlier. |
 | `PAYMENT_KEYS_SECRET` | A long random string. Set it **before** pasting any payment key, and never change it: changing it locks every saved key. |
 | `GROQ_API_KEY` | For the chat assistant on Scale storefronts. |
@@ -61,9 +65,17 @@ email arrive. Gmail lets you make as many as you like: `you+growth@gmail.com`,
 
 - [ ] **Authentication → URL Configuration:** Site URL is the live site;
       Redirect URLs include `https://fore-court.vercel.app/**`.
-- [ ] **Confirm email is on.** The showroom seed script needed it off; make sure it went back on.
 - [ ] **Custom SMTP is set** (Authentication → Emails → SMTP Settings), so
       sign-in emails come from your domain and are not limited to a few an hour.
+      Do this before or together with the next step, or new dealers may never
+      get their confirmation email.
+- [ ] **Confirm email is on.** Authentication → **Sign In / Providers** (just
+      **Providers** in older layouts) → **Email** → turn on **Confirm email** →
+      **Save**. Direct link:
+      https://supabase.com/dashboard/project/mrwhzlighxrnyokdzsua/auth/providers
+      (if the page looks different, search the dashboard for "Confirm email").
+      The showroom seed script needs it off while it runs; if you ever run it
+      again, turn it back on straight after.
 - [ ] Sign up with a new address: the confirmation email arrives in the inbox
       (not spam), and its link opens the live site signed in.
 - [ ] Forgot password: the email arrives and the link works.
@@ -77,6 +89,7 @@ when a renewal tries it.
 ### 3a. Signing up
 
 - [ ] Sign up on **Free**. The storefront is live straight away, and the welcome email says *Your storefront is live*.
+- [ ] On Free, the signup form's *I rent vehicles* is greyed out and says hire comes with Growth and Scale.
 - [ ] Sign up on **Growth**. You land on Plan & billing, with an amber
       banner: *Your storefront is closed until your Growth plan is paid for*.
 - [ ] Open that storefront in a private window, as a visitor: it says it isn't open right now. It is not in the landing page's dealer list.
@@ -213,6 +226,33 @@ when a renewal tries it.
 - [ ] The old Gemini key is revoked in Google AI Studio. It is in the git history.
 - [ ] The sweep secret pasted in chat is replaced (section 1) and the Vault address uses the new one.
 - [ ] Paystack has approved your business (compliance) and your settlement bank is added, so live keys work.
+- [ ] **Only the admins you expect.** Confirm email was off while the showrooms
+      were seeded, and a staff invite is claimed by whoever signs up with that
+      address first. Check both lists, and remove anyone you don't know:
+
+  ```sql
+  select u.email from public.memberships m join auth.users u on u.id = m.user_id where m.role = 'platform';
+  select email, created_at from public.platform_admin_invites;
+  ```
+
+- [ ] **No tampered orders from before the fix.** Until 24 Sep a buyer could set
+      their own price or mark their own order paid. This lists any order whose
+      price isn't the car's, or that says it's paid with no payment behind it.
+      It should come back empty:
+
+  ```sql
+  select o.id, o.vehicle_name, o.amount, v.price, o.payment_status, o.created_at
+    from public.orders o join public.vehicles v on v.id = o.vehicle_id
+   where o.customer_id is not null
+     and (o.amount <> coalesce(v.price, 0)
+          or (o.payment_status <> 'unpaid'
+              and not exists (select 1 from public.payments p where p.subject_id = o.id and p.status = 'paid')));
+  ```
+
+- [ ] **Plan limits on dealerships from before the fix.** A dealership on Free or
+      Starter with hire, finance or online payments switched on keeps them until
+      its settings are next saved. To apply every plan's limits now:
+      `select public.fit_to_plan(id) from public.dealerships;`
 
 ## 6. Going live
 

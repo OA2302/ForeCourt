@@ -122,6 +122,30 @@ results as (
          and public.plan_lapsed('scale', now() - interval '49 hours', 'active'),
          'The grace period is not two days. Re-run schema.sql.'
   union all
+  select 'server-only functions cannot be called from a browser',
+         not exists (
+           select 1 from unnest(array[
+             'public.new_dealership_for(uuid, jsonb)', 'public.apply_payment(uuid)',
+             'public.upgrade_credit_for(uuid, text)', 'public.plan_emails_due()',
+             'public.receipts_due()', 'public.plan_renewals_due()',
+             'public.assistant_hit(uuid, text, integer, integer, integer, integer)',
+             'public.record_assistant_gap(uuid, text)', 'public.fit_to_plan(uuid)',
+             'public.move_down_blocked(uuid, text)', 'public.has_renewal_card(uuid)',
+             'public.log_action(text, text, jsonb)']) f
+            where to_regprocedure(f) is null
+               or has_function_privilege('anon', f, 'execute')
+               or has_function_privilege('authenticated', f, 'execute')),
+         'Anyone with the public key can run functions meant only for the server. Re-run schema.sql.'
+  union all
+  select 'orders and hires are priced by the database, not the buyer',
+         (select count(*) = 2 from pg_trigger
+           where tgname in ('orders_priced_by_database', 'bookings_priced_by_database') and not tgisinternal),
+         'A buyer can set their own price, or mark their own order paid. Re-run schema.sql.'
+  union all
+  select 'a plan''s features follow the plan whatever writes the row',
+         exists (select 1 from pg_trigger where tgname = 'dealership_plan_features' and not tgisinternal),
+         'A dealer on a smaller plan can switch on what it does not include. Re-run schema.sql.'
+  union all
   select 'a plan nobody has paid for keeps its storefront closed',
          public.plan_lapsed('growth', null, 'unpaid'),
          'A dealership that signed up for a paid plan is open without paying. Re-run schema.sql.'

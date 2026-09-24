@@ -989,6 +989,11 @@ begin
     if subject_dealer is null then
       raise exception 'No such order or booking';
     end if;
+    -- A car with no price, or a hire with no total, has nothing to take money
+    -- for; a payment against it would mark it paid for whatever was sent.
+    if coalesce(owed, 0) <= 0 then
+      raise exception 'There is nothing to pay on this %', p_kind using errcode = '22023';
+    end if;
     -- The dealership is named by the browser too, and a payment filed against
     -- the wrong one lands in the wrong dashboard and the wrong account.
     if p_dealership is distinct from subject_dealer then
@@ -1052,7 +1057,7 @@ begin
              'card_exp_month', p_card->>'exp_month',
              'card_exp_year', p_card->>'exp_year')
            else detail end
-   where reference = p_reference and status = 'pending'
+   where reference = p_reference and status = 'pending' and payments.provider = 'simulated'
   returning * into pay;
 
   if pay.id is null then
@@ -1837,7 +1842,7 @@ begin
                       where e.dealership_id = p.dealership_id and e.kind = 'receipt' and e.key = p.reference);
 end;
 $$;
-revoke all on function public.receipts_due() from public;
+revoke all on function public.receipts_due() from public, anon, authenticated;
 
 -- Payments settled before receipts were sent this way are already done; the
 -- sweep must not suddenly mail every one of them.
@@ -1846,7 +1851,7 @@ select p.dealership_id, 'receipt', p.reference from public.payments p
  where p.status in ('paid', 'refunded') and p.dealership_id is not null
    and p.settled_at < now() - interval '10 minutes'
 on conflict do nothing;
-revoke all on function public.plan_emails_due() from public;
+revoke all on function public.plan_emails_due() from public, anon, authenticated;
 
 -- ── The platform's own payment keys ───────────────────────────────────────
 -- The same split as a dealership's: what may be shown lives in one table,
@@ -2051,6 +2056,11 @@ begin
     if new.status is distinct from old.status then
       raise exception 'Only Forecourt can suspend or reinstate a storefront' using errcode = '42501';
     end if;
+    -- A demo is one of ours: it is labelled as such on the landing page, and
+    -- clearing the demos deletes every row that carries the flag.
+    if new.is_demo is distinct from old.is_demo then
+      raise exception 'Only Forecourt marks a storefront as a demo' using errcode = '42501';
+    end if;
     if new.plan_status    is distinct from old.plan_status
        or new.plan_renews_at is distinct from old.plan_renews_at
        or new.plan_reference is distinct from old.plan_reference
@@ -2074,6 +2084,217 @@ drop trigger if exists dealership_billing_guard on public.dealerships;
 create trigger dealership_billing_guard
   before update on public.dealerships
   for each row execute function public.guard_dealership_billing();
+
+-- What a plan includes is enforced here, not only by the dashboard. The
+-- dashboard greys out what a plan lacks, but a dealer can write their own row
+-- through the API, and the storefront reads these switches as they stand. So
+-- whatever writes the row, a plan without deposits has them off, and one
+-- without hire or finance has those off: the rules fit_to_plan() applies.
+create or replace function public.keep_to_plan()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  r int := public.plan_rank(new.plan);
+begin
+  if r < 2 then
+    if new.rents then new.sells := true; end if;
+    new.rents := false;
+    new.finance_enabled := false;
+  end if;
+  if r < 1 then
+    new.accept_deposit := false;
+    new.accept_full := false;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists dealership_plan_features on public.dealerships;
+create trigger dealership_plan_features
+  before insert or update on public.dealerships
+  for each row execute function public.keep_to_plan();
+
+-- A hire priced off the rate card, the way rentalQuote() in src/lib/pricing.js
+-- does it: fill months, then weeks, then check whether rounding what is left
+-- up to the next tier is cheaper than the daily rate for it. The two have to
+-- agree to the unit, because this is now the one that decides the price.
+create or replace function public.rental_quote(p_daily numeric, p_weekly numeric, p_monthly numeric, p_days int)
+returns jsonb
+language plpgsql
+immutable
+set search_path = public
+as $$
+declare
+  daily   numeric := coalesce(p_daily, 0);
+  weekly  numeric := nullif(coalesce(p_weekly, 0), 0);
+  monthly numeric := nullif(coalesce(p_monthly, 0), 0);
+  n       int := greatest(1, coalesce(p_days, 1));
+  rest    int;
+  m_qty   int := 0;
+  w_qty   int := 0;
+  d_qty   int := 0;
+  m_late  boolean := false;  -- a month bought for the remainder, listed last
+  lines   jsonb := '[]'::jsonb;
+  sub     numeric;
+begin
+  rest := n;
+  if monthly is not null then m_qty := rest / 30; rest := rest - m_qty * 30; end if;
+  if weekly  is not null then w_qty := rest / 7;  rest := rest - w_qty * 7;  end if;
+  if rest > 0 then
+    if weekly is not null and weekly < rest * daily then
+      w_qty := w_qty + 1;
+    elsif monthly is not null and monthly < rest * daily then
+      if m_qty = 0 then m_late := true; end if;
+      m_qty := m_qty + 1;
+    else
+      d_qty := rest;
+    end if;
+  end if;
+
+  if m_qty > 0 and not m_late then
+    lines := lines || jsonb_build_array(jsonb_build_object('key', 'month', 'label', 'Monthly rate', 'size', 30, 'rate', monthly, 'qty', m_qty, 'total', m_qty * monthly));
+  end if;
+  if w_qty > 0 then
+    lines := lines || jsonb_build_array(jsonb_build_object('key', 'week', 'label', 'Weekly rate', 'size', 7, 'rate', weekly, 'qty', w_qty, 'total', w_qty * weekly));
+  end if;
+  if m_late then
+    lines := lines || jsonb_build_array(jsonb_build_object('key', 'month', 'label', 'Monthly rate', 'size', 30, 'rate', monthly, 'qty', m_qty, 'total', m_qty * monthly));
+  end if;
+  if d_qty > 0 then
+    lines := lines || jsonb_build_array(jsonb_build_object('key', 'day', 'label', 'Daily rate', 'size', 1, 'rate', daily, 'qty', d_qty, 'total', d_qty * daily));
+  end if;
+
+  sub := coalesce(m_qty * monthly, 0) + coalesce(w_qty * weekly, 0) + d_qty * daily;
+  return jsonb_build_object('days', n, 'lines', lines, 'subtotal', sub, 'saved', greatest(0, n * daily - sub));
+end;
+$$;
+
+-- A buyer writes their own order or hire, which RLS allows so checkout works.
+-- Everything on it about money came from their browser, though: the price,
+-- whether it was paid, its status. So a buyer could file a ₦50,000,000 car
+-- at ₦100, or an order already marked paid in full, and the dealer would see
+-- just that. For anyone who is not the dealership's own staff or platform
+-- staff, the database sets those itself, from the car and the dealership.
+-- The email is the one they signed in with, so nobody can use a checkout to
+-- send our emails to a stranger's address.
+create or replace function public.price_customer_order()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  v      public.vehicles;
+  d      public.dealerships;
+  claims jsonb := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
+begin
+  if current_user not in ('anon', 'authenticated')
+     or coalesce(new.dealership_id = public.my_dealership(), false)
+     or public.is_platform_staff() then
+    return new;
+  end if;
+
+  select * into v from public.vehicles where id = new.vehicle_id and dealership_id = new.dealership_id;
+  if not found then
+    raise exception 'That car is not listed at this dealership' using errcode = '22023';
+  end if;
+  select * into d from public.dealerships where id = new.dealership_id;
+
+  new.vehicle_name     := v.name;
+  new.amount           := coalesce(v.price, 0);
+  new.currency         := coalesce(nullif(d.currency, ''), new.currency);
+  new.intent           := case when new.intent in ('enquiry', 'deposit', 'full', 'test_drive') then new.intent else 'enquiry' end;
+  new.status           := 'pending';
+  new.payment_status   := 'unpaid';
+  new.amount_paid      := 0;
+  new.payment_ref      := null;
+  new.payment_provider := null;
+  new.transfer_sent_at := null;
+  new.dealer_note      := '';
+  new.customer_id      := auth.uid();
+  new.customer_email   := coalesce(nullif(claims->>'email', ''), new.customer_email);
+  new.created_at       := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists orders_priced_by_database on public.orders;
+create trigger orders_priced_by_database
+  before insert on public.orders
+  for each row execute function public.price_customer_order();
+
+create or replace function public.price_customer_booking()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  v      public.vehicles;
+  d      public.dealerships;
+  claims jsonb := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
+  n      int;
+  min_d  int;
+  max_d  int;
+  dep    numeric;
+  q      jsonb;
+begin
+  if current_user not in ('anon', 'authenticated')
+     or coalesce(new.dealership_id = public.my_dealership(), false)
+     or public.is_platform_staff() then
+    return new;
+  end if;
+
+  select * into v from public.vehicles where id = new.vehicle_id and dealership_id = new.dealership_id;
+  if not found or coalesce(v.daily_rate, 0) <= 0 then
+    raise exception 'That car is not for hire at this dealership' using errcode = '22023';
+  end if;
+  select * into d from public.dealerships where id = new.dealership_id;
+  if not coalesce(d.rents, false) then
+    raise exception '% does not take hire bookings', d.name using errcode = '22023';
+  end if;
+  if new.starts_on < current_date - 1 then
+    raise exception 'That pick-up day has already passed' using errcode = '22023';
+  end if;
+
+  n := greatest(1, new.ends_on - new.starts_on);
+  min_d := coalesce(nullif(v.min_days, 0), nullif(d.rental_min_days, 0), 1);
+  max_d := nullif(coalesce(v.max_days, d.rental_max_days), 0);
+  if n < min_d then
+    raise exception '% hires this one for % days or more', d.name, min_d using errcode = '22023';
+  end if;
+  if max_d is not null and n > max_d then
+    raise exception '% hires this one for up to % days at a time', d.name, max_d using errcode = '22023';
+  end if;
+
+  q   := public.rental_quote(v.daily_rate, v.weekly_rate, v.monthly_rate, n);
+  dep := coalesce(v.security_deposit, d.rental_deposit, 0);
+
+  new.vehicle_name     := v.name;
+  new.days             := n;
+  new.total            := (q->>'subtotal')::numeric;
+  new.deposit_due      := nullif(dep, 0);
+  new.breakdown        := jsonb_build_object('lines', q->'lines', 'subtotal', q->'subtotal', 'deposit', dep, 'saved', q->'saved');
+  new.currency         := coalesce(nullif(d.currency, ''), new.currency);
+  new.intent           := case when new.intent in ('enquiry', 'deposit', 'full') then new.intent else 'enquiry' end;
+  new.status           := 'pending';
+  new.payment_status   := 'unpaid';
+  new.amount_paid      := 0;
+  new.payment_ref      := null;
+  new.payment_provider := null;
+  new.transfer_sent_at := null;
+  new.dealer_note      := '';
+  new.customer_id      := auth.uid();
+  new.customer_email   := coalesce(nullif(claims->>'email', ''), new.customer_email);
+  new.created_at       := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists bookings_priced_by_database on public.bookings;
+create trigger bookings_priced_by_database
+  before insert on public.bookings
+  for each row execute function public.price_customer_booking();
 
 -- ── What each plan allows, for checks the database has to make ────────────
 -- Mirrors PLANS in src/backend/seed.js. Null means no limit.
@@ -2425,50 +2646,54 @@ begin
 end;
 $$;
 
--- Postgres grants EXECUTE to PUBLIC by default, which includes anon. These
--- functions are security definer, so hand them out deliberately instead:
--- revoke the blanket grant first, then give it back to signed-in users only.
+-- Postgres grants EXECUTE to PUBLIC by default, and Supabase goes further:
+-- every new function in this schema is also granted straight to anon and
+-- authenticated. Revoking from PUBLIC alone left those two grants standing,
+-- so functions meant only for the server (new_dealership_for, apply_payment,
+-- the *_due lists) could be called by anyone with the public key. These are
+-- all security definer, so each is shut to all three first, then handed back
+-- only to whoever should have it.
 -- new_dealership_for is never callable from outside — the two entry points
 -- below are already running as its owner when they call it.
-revoke all on function public.new_dealership_for(uuid, jsonb)  from public;
-revoke all on function public.apply_payment(uuid)              from public;
-revoke all on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) from public;
-revoke all on function public.settle_payment(text, jsonb)      from public;
-revoke all on function public.refund_payment(text, uuid)       from public;
-revoke all on function public.cancel_mine(text, uuid)          from public;
-revoke all on function public.set_payments_provider(text)      from public;
-revoke all on function public.set_payment_options(text[])       from public;
-revoke all on function public.set_plan_pricing(jsonb, text, int) from public;
-revoke all on function public.cancel_plan()                    from public;
+revoke all on function public.new_dealership_for(uuid, jsonb)  from public, anon, authenticated;
+revoke all on function public.apply_payment(uuid)              from public, anon, authenticated;
+revoke all on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) from public, anon, authenticated;
+revoke all on function public.settle_payment(text, jsonb)      from public, anon, authenticated;
+revoke all on function public.refund_payment(text, uuid)       from public, anon, authenticated;
+revoke all on function public.cancel_mine(text, uuid)          from public, anon, authenticated;
+revoke all on function public.set_payments_provider(text)      from public, anon, authenticated;
+revoke all on function public.set_payment_options(text[])       from public, anon, authenticated;
+revoke all on function public.set_plan_pricing(jsonb, text, int) from public, anon, authenticated;
+revoke all on function public.cancel_plan()                    from public, anon, authenticated;
 -- The inner one takes any dealership's id, so it stays uncallable from outside.
-revoke all on function public.upgrade_credit_for(uuid, text)    from public;
-revoke all on function public.upgrade_credit(text)              from public;
-revoke all on function public.fit_to_plan(uuid)                 from public;
-revoke all on function public.move_down_blocked(uuid, text)     from public;
-revoke all on function public.switch_to_free()                  from public;
-revoke all on function public.has_renewal_card(uuid)            from public;
-revoke all on function public.plan_renewals_due()               from public;
-revoke all on function public.remove_plan_card()                from public;
-revoke all on function public.transfer_details_for(text, uuid)  from public;
-revoke all on function public.mark_transfer_sent(text, uuid)    from public;
-revoke all on function public.record_transfer(text, uuid, numeric) from public;
-revoke all on function public.record_visit(uuid)                from public;
-revoke all on function public.resume_plan()                    from public;
-revoke all on function public.set_brand_name(text)             from public;
-revoke all on function public.set_legal(text, text)             from public;
-revoke all on function public.set_commission(numeric)            from public;
-revoke all on function public.create_dealership(jsonb)         from public;
-revoke all on function public.claim_membership()               from public;
-revoke all on function public.grant_platform_admin(text)       from public;
-revoke all on function public.revoke_platform_admin(text)      from public;
-revoke all on function public.list_platform_admins()           from public;
-revoke all on function public.log_action(text, text, jsonb)    from public;
-revoke all on function public.list_audit_log(int)               from public;
-revoke all on function public.set_assistant_enabled(boolean)     from public;
-revoke all on function public.assistant_hit(uuid, text, int, int, int, int) from public;
+revoke all on function public.upgrade_credit_for(uuid, text)    from public, anon, authenticated;
+revoke all on function public.upgrade_credit(text)              from public, anon, authenticated;
+revoke all on function public.fit_to_plan(uuid)                 from public, anon, authenticated;
+revoke all on function public.move_down_blocked(uuid, text)     from public, anon, authenticated;
+revoke all on function public.switch_to_free()                  from public, anon, authenticated;
+revoke all on function public.has_renewal_card(uuid)            from public, anon, authenticated;
+revoke all on function public.plan_renewals_due()               from public, anon, authenticated;
+revoke all on function public.remove_plan_card()                from public, anon, authenticated;
+revoke all on function public.transfer_details_for(text, uuid)  from public, anon, authenticated;
+revoke all on function public.mark_transfer_sent(text, uuid)    from public, anon, authenticated;
+revoke all on function public.record_transfer(text, uuid, numeric) from public, anon, authenticated;
+revoke all on function public.record_visit(uuid)                from public, anon, authenticated;
+revoke all on function public.resume_plan()                    from public, anon, authenticated;
+revoke all on function public.set_brand_name(text)             from public, anon, authenticated;
+revoke all on function public.set_legal(text, text)             from public, anon, authenticated;
+revoke all on function public.set_commission(numeric)            from public, anon, authenticated;
+revoke all on function public.create_dealership(jsonb)         from public, anon, authenticated;
+revoke all on function public.claim_membership()               from public, anon, authenticated;
+revoke all on function public.grant_platform_admin(text)       from public, anon, authenticated;
+revoke all on function public.revoke_platform_admin(text)      from public, anon, authenticated;
+revoke all on function public.list_platform_admins()           from public, anon, authenticated;
+revoke all on function public.log_action(text, text, jsonb)    from public, anon, authenticated;
+revoke all on function public.list_audit_log(int)               from public, anon, authenticated;
+revoke all on function public.set_assistant_enabled(boolean)     from public, anon, authenticated;
+revoke all on function public.assistant_hit(uuid, text, int, int, int, int) from public, anon, authenticated;
 -- No grant follows: only the assistant function, as the service role, records
 -- a gap. A browser has nothing to say about what the assistant couldn't answer.
-revoke all on function public.record_assistant_gap(uuid, text)   from public;
+revoke all on function public.record_assistant_gap(uuid, text)   from public, anon, authenticated;
 
 -- Availability is public information; the rows behind it are not.
 grant execute on function public.dealership_availability(uuid)          to anon, authenticated;
@@ -2500,6 +2725,8 @@ grant execute on function public.start_payment(text, uuid, uuid, numeric, text, 
 grant execute on function public.plan_emails_due()             to service_role;
 grant execute on function public.receipts_due()                to service_role;
 grant execute on function public.plan_renewals_due()           to service_role;
+grant execute on function public.assistant_hit(uuid, text, int, int, int, int) to service_role;
+grant execute on function public.record_assistant_gap(uuid, text) to service_role;
 grant execute on function public.resume_plan()                 to authenticated;
 grant execute on function public.set_brand_name(text)          to authenticated;
 grant execute on function public.set_legal(text, text)         to authenticated;
