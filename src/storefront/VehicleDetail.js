@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { IClose, ICheck, IHeart, IShield, IKey, ICal, ICard, ITag, IArrow } from '../components/Icons';
 import Availability, { isOut } from '../components/Availability';
-import { miles } from '../lib/format';
+import { distance, distanceUnit } from '../lib/format';
 import { moneyIn } from '../lib/money';
-import { rateCard, rentalTerms, financeQuote, depositDue, saleActions } from '../lib/pricing';
+import { rateCard, rentalTerms, financeQuote, depositDue, saleActions, priceTermsLabel } from '../lib/pricing';
+import WhatsAppLink from './WhatsAppLink';
 import { planFor } from '../lib/plans';
 import { videoEmbedUrl } from '../lib/video';
 import { imagesFor, descriptionFor, videoFor, stockFor } from '../lib/offer';
@@ -79,7 +80,7 @@ export default function VehicleDetail({
   const specs = [
     ['Year', vehicle.year],
     ['Body', vehicle.bodyType],
-    ['Mileage', miles(vehicle.mileage)],
+    ['Mileage', distance(vehicle.mileage, dealership)],
     ['Transmission', vehicle.transmission],
     ['Fuel', vehicle.fuelType],
     ['Seats', vehicle.seats],
@@ -271,7 +272,7 @@ export default function VehicleDetail({
           {rent && terms && (
             <div className="terms-grid">
               {terms.deposit > 0 && <div><span>Security deposit</span><strong>{money(terms.deposit)}</strong></div>}
-              {terms.mileage && <div><span>Mileage</span><strong>{terms.mileage} per day</strong></div>}
+              {terms.mileage && <div><span>Mileage</span><strong>{terms.mileage} {distanceUnit(dealership)} a day</strong></div>}
               <div><span>Minimum hire</span><strong>{terms.minDays} day{terms.minDays !== 1 ? 's' : ''}</strong></div>
               <div><span>Minimum age</span><strong>{terms.minAge}</strong></div>
               <div><span>Insurance</span><strong>{terms.insurance ? 'Included' : 'Bring your own'}</strong></div>
@@ -324,6 +325,15 @@ export default function VehicleDetail({
           </>
           )}
         </div>
+
+        {/* Talking price is a WhatsApp conversation in Nigeria, so it sits
+            right above the buttons rather than buried in a tab. */}
+        {!isOwner && !out && (
+          <div className="detail-wa">
+            {priceTermsLabel(vehicle) && <span className="pill pill-accent">{priceTermsLabel(vehicle)}</span>}
+            <WhatsAppLink dealership={dealership} vehicle={vehicle} mode={mode} className="grow" />
+          </div>
+        )}
 
         {/* One action down here, never five — the rest live under "Ways to buy". */}
         <div className="detail-foot">

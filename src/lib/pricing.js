@@ -128,6 +128,10 @@ export function depositDue(dealership = {}, amount = 0) {
   return Math.round((amount * pct) / 100);
 }
 
+/** How firm a car's price is, in the words Nigerian listings use, or null for nothing said. */
+export const PRICE_TERMS_LABEL = { negotiable: 'Negotiable', slightly: 'Slightly negotiable', fixed: 'Fixed price' };
+export const priceTermsLabel = (vehicle) => PRICE_TERMS_LABEL[vehicle?.priceTerms] || null;
+
 /** Which checkout buttons a storefront offers. Enquiry is always one of them. */
 export function payOptions(dealership = {}) {
   return {

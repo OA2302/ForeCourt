@@ -1,15 +1,22 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Spinner, toast } from '../components/Ui';
 import { ITag, IKey, ICheck, ICar } from '../components/Icons';
 import PhotoUploader from '../components/PhotoUploader';
 import VideoUploader from '../components/VideoUploader';
 import BlockedDates from './BlockedDates';
-import { uploadPhoto, uploadVideo, LIVE } from '../backend';
+import { uploadPhoto, uploadVideo, videoUploadsEnabled, LIVE } from '../backend';
 import { money, symbolFor } from '../lib/money';
 import { rentalQuote, financeQuote } from '../lib/pricing';
 import { planFor } from '../lib/plans';
+import { distanceUnit } from '../lib/format';
 
-const BODY = ['Saloon', 'Hatchback', 'SUV', 'Estate', 'Coupe', 'Convertible', 'Muscle', 'Sports', 'Truck', 'Van', 'Compact'];
+// The names Nigerian buyers search by (Jiji's list), then the older British
+// ones, kept so cars already listed under them still match their own type.
+// How firm the price is, in the words Nigerian listings use.
+const PRICE_TERMS = [['', "Don't say"], ['negotiable', 'Negotiable'], ['slightly', 'Slightly negotiable'], ['fixed', 'Fixed price']];
+
+const BODY = ['Sedan', 'SUV', 'Crossover', 'Hatchback', 'Pickup', 'Bus', 'Van', 'Wagon', 'Coupe', 'Convertible',
+  'Sports', 'Muscle', 'Truck', 'Compact', 'Saloon', 'Estate'];
 const FUEL = ['Petrol', 'Diesel', 'Hybrid', 'Electric', 'Plug-in Hybrid'];
 const TRANS = ['Automatic', 'Manual', 'CVT', 'Semi-Automatic'];
 const CONDITION = ['Used', 'Nearly new', 'New', 'Certified pre-owned'];
@@ -20,7 +27,7 @@ const blank = {
   mileage: '', fuelType: 'Petrol', transmission: 'Automatic', seats: '5',
   features: '', featured: false, highDemand: false,
 
-  forSale: true, price: '', wasPrice: '', warrantyMonths: '', financeAvailable: true,
+  forSale: true, price: '', wasPrice: '', warrantyMonths: '', financeAvailable: true, priceTerms: null,
   stock: '1', description: '', images: [], video: '',
 
   forRent: false, dailyRate: '', weeklyRate: '', monthlyRate: '',
@@ -46,6 +53,13 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
   const currency = dealership?.currency || 'USD';
   const sym = symbolFor(currency);
   const plan = planFor(dealership);
+  // Video files only when the platform allows them; a link always works.
+  const [videoFiles, setVideoFiles] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (LIVE) videoUploadsEnabled().then((on) => { if (live) setVideoFiles(on); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   const [form, setForm] = useState(() => {
     const seeded = {
@@ -151,6 +165,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
         wasPrice: form.forSale ? num(form.wasPrice) : null,
         warrantyMonths: form.forSale ? num(form.warrantyMonths) : null,
         financeAvailable: form.forSale ? Boolean(form.financeAvailable) : false,
+        priceTerms: form.priceTerms || null,
         stock: Number(form.stock) || 0,
         description: form.description.trim(),
         images: form.images,
@@ -272,7 +287,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
               </div>
 
               <div className="field">
-                <label className="label">Mileage</label>
+                <label className="label">Mileage ({distanceUnit(dealership)})</label>
                 <input className="input" type="number" value={form.mileage}
                   onChange={(e) => set('mileage', e.target.value)} placeholder="28400" disabled={saving} />
               </div>
@@ -310,9 +325,9 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
               </div>
 
               <div className="field">
-                <label className="label">Registration / VIN</label>
+                <label className="label">Plate number / VIN</label>
                 <input className="input mono" value={form.reg} onChange={(e) => set('reg', e.target.value)}
-                  placeholder="LS21 XKT" disabled={saving} />
+                  placeholder="KJA 123 AB" disabled={saving} />
                 <span className="hint">Shown on the listing so buyers can run their own check.</span>
               </div>
 
@@ -325,7 +340,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
               <div className="field full">
                 <label className="label">Service history</label>
                 <input className="input" value={form.serviceHistory} onChange={(e) => set('serviceHistory', e.target.value)}
-                  placeholder="Full main-dealer history, last stamped at 27,900 miles" disabled={saving} />
+                  placeholder={`Full service history, last done at 27,900 ${distanceUnit(dealership)}`} disabled={saving} />
               </div>
 
               <div className="field full">
@@ -385,6 +400,15 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                   </div>
 
                   <div className="field">
+                    <label className="label">Price is</label>
+                    <select className="input" value={form.priceTerms || ''} disabled={saving}
+                      onChange={(e) => set('priceTerms', e.target.value || null)}>
+                      {PRICE_TERMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                    <span className="hint">Shown on the listing, the way buyers expect to see it on Jiji.</span>
+                  </div>
+
+                  <div className="field">
                     <label className="label">Warranty (months)</label>
                     <input className="input" type="number" value={form.warrantyMonths}
                       onChange={(e) => set('warrantyMonths', e.target.value)} placeholder="6" disabled={saving} />
@@ -397,7 +421,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                     {errors.stock ? <span className="err">{errors.stock}</span> : (
                       <span className="hint">
                         {saleStock > 0
-                          ? `${saleStock} on the forecourt. One leaves when you confirm an order for it, not when someone enquires.`
+                          ? `${saleStock} in stock. One leaves when you confirm an order for it, not when someone enquires.`
                           : 'Shoppers see “Sold out”.'}
                       </span>
                     )}
@@ -443,6 +467,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                   photos={form.images}
                   onChange={(images) => set('images', images)}
                   onUpload={(file, card) => uploadPhoto(dealership.id, file, card)}
+                  max={plan.photos || 8}
                   disabled={saving}
                 />
               </div>
@@ -455,7 +480,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                     <VideoUploader
                       video={form.video}
                       onChange={(video) => set('video', video)}
-                      onUpload={LIVE ? (file) => uploadVideo(dealership.id, file) : undefined}
+                      onUpload={LIVE && videoFiles ? (file) => uploadVideo(dealership.id, file) : undefined}
                       disabled={saving}
                     />
                   </>
@@ -496,6 +521,18 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                     {errors.dailyRate && <span className="err">{errors.dailyRate}</span>}
                   </div>
 
+                  {/* A car only for hire has no sale panel, so its price note lives here. */}
+                  {!form.forSale && (
+                  <div className="field">
+                    <label className="label">Price is</label>
+                    <select className="input" value={form.priceTerms || ''} disabled={saving}
+                      onChange={(e) => set('priceTerms', e.target.value || null)}>
+                      {PRICE_TERMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                    <span className="hint">Shown on the listing, the way buyers expect to see it on Jiji.</span>
+                  </div>
+                  )}
+
                   <div className="field">
                     <label className="label">Per week ({sym})</label>
                     <input className="input" type="number" value={form.weeklyRate}
@@ -534,7 +571,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                   </div>
 
                   <div className="field">
-                    <label className="label">Mileage per day</label>
+                    <label className="label">{distanceUnit(dealership) === 'km' ? 'Kilometres' : 'Miles'} per day</label>
                     <input className="input" type="number" value={form.mileageAllowance}
                       onChange={(e) => set('mileageAllowance', e.target.value)}
                       placeholder={dealership?.rentalMileage ? String(dealership.rentalMileage) : '200'} disabled={saving} />
@@ -602,6 +639,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                   photos={form.rentImages}
                   onChange={(rentImages) => set('rentImages', rentImages)}
                   onUpload={(file, card) => uploadPhoto(dealership.id, file, card)}
+                  max={plan.photos || 8}
                   disabled={saving}
                 />
               </div>
@@ -614,7 +652,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                     <VideoUploader
                       video={form.rentVideo}
                       onChange={(rentVideo) => set('rentVideo', rentVideo)}
-                      onUpload={LIVE ? (file) => uploadVideo(dealership.id, file) : undefined}
+                      onUpload={LIVE && videoFiles ? (file) => uploadVideo(dealership.id, file) : undefined}
                       disabled={saving}
                     />
                   </>

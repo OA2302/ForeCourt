@@ -1,10 +1,11 @@
-import { ICar, ITag, IKey, IChart, IExternal, IPlus } from '../components/Icons';
+import { useState, useEffect } from 'react';
+import { ICar, ITag, IKey, IChart, IExternal, IPlus, IWhatsApp } from '../components/Icons';
 import { date, shortDate } from '../lib/format';
 import { moneyIn, compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { Link } from '../lib/router';
 import { Empty } from '../components/Ui';
-import { PLANS } from '../backend';
+import { PLANS, listWhatsappTaps } from '../backend';
 import { overflowCount } from '../lib/plans';
 
 const Stat = ({ label, value, note, icon }) => (
@@ -42,6 +43,20 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
   const atLimit = vehicles.length >= plan.listings;
   const overflow = overflowCount(vehicles, dealership);
 
+  // WhatsApp chats opened from a car in the last 30 days, and the car people
+  // ask about most: the interest that never reaches the order book.
+  const [chats, setChats] = useState(null);
+  useEffect(() => {
+    let on = true;
+    listWhatsappTaps(dealership.id, new Date(Date.now() - 30 * 86_400_000).toISOString())
+      .then((rows) => { if (on) setChats(rows); }).catch(() => {});
+    return () => { on = false; };
+  }, [dealership.id]);
+  const chatTotal = (chats || []).reduce((n, r) => n + r.taps, 0);
+  const perCar = (chats || []).reduce((m, r) => ({ ...m, [r.vehicleId]: (m[r.vehicleId] || 0) + r.taps }), {});
+  const topId = Object.keys(perCar).sort((a, b) => perCar[b] - perCar[a])[0];
+  const topCar = vehicles.find((v) => v.id === topId);
+
   return (
     <>
       <div className="stats">
@@ -54,6 +69,10 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
         {dealership.modes.rent && (
           <Stat label="Rental income" value={compactMoney(rentRevenue, dealership.currency)} icon={<IKey />}
             note={`${bookings.length} booking${bookings.length !== 1 ? 's' : ''} all time`} />
+        )}
+        {dealership.socialWhatsapp && dealership.waOnCars !== false && (
+          <Stat label="WhatsApp chats" value={chatTotal} icon={<IWhatsApp />}
+            note={chatTotal ? `Last 30 days. Most asked about: ${topCar ? topCar.name : 'a car since removed'}` : 'Last 30 days, from the link on each car'} />
         )}
         <Stat label="Needs attention" value={openOrders + openBookings} icon={<IChart />}
           note={openOrders + openBookings === 0 ? 'All caught up' : 'Pending confirmation'} />

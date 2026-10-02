@@ -1753,6 +1753,46 @@ drop policy if exists storefront_visits_read on public.storefront_visits;
 create policy storefront_visits_read on public.storefront_visits
   for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
 
+-- ── WhatsApp from a car ───────────────────────────────────────────────────
+-- Each car can carry a "Negotiate on WhatsApp" link to the dealer's own
+-- number, with the message already typed. The dealer can switch it off.
+-- price_terms is the tag Nigerian listings carry: negotiable, slightly
+-- negotiable, or fixed. Null says nothing either way.
+alter table public.dealerships add column if not exists wa_on_cars boolean not null default true;
+alter table public.vehicles
+  add column if not exists price_terms text check (price_terms in ('negotiable', 'slightly', 'fixed'));
+
+-- How many people opened a WhatsApp chat about each car, once per person per
+-- car per day, told apart the same way visitors are and thrown away after two
+-- days. We can count the chat being opened, not whether anything was sent.
+create table if not exists public.whatsapp_tap_marks (
+  vehicle_id uuid not null references public.vehicles(id) on delete cascade,
+  day        date not null,
+  visitor    text not null,
+  primary key (vehicle_id, day, visitor)
+);
+alter table public.whatsapp_tap_marks enable row level security;
+revoke all on public.whatsapp_tap_marks from anon, authenticated;
+
+create table if not exists public.whatsapp_taps (
+  dealership_id uuid not null references public.dealerships(id) on delete cascade,
+  vehicle_id    uuid not null references public.vehicles(id) on delete cascade,
+  day           date not null,
+  taps          int not null default 0,
+  primary key (vehicle_id, day)
+);
+create index if not exists whatsapp_taps_by_dealership on public.whatsapp_taps (dealership_id, day);
+alter table public.whatsapp_taps enable row level security;
+drop policy if exists whatsapp_taps_read on public.whatsapp_taps;
+create policy whatsapp_taps_read on public.whatsapp_taps
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+
+-- Video files are the most expensive thing to host: one 30 MB walkaround
+-- watched 150 times is half a free Supabase plan's month of downloads. So
+-- uploads stay off until the platform turns them on (after moving to a paid
+-- plan); a YouTube or Vimeo link works either way and costs nothing.
+alter table public.platform_settings add column if not exists video_uploads boolean not null default false;
+
 -- ── Emails that were already sent ─────────────────────────────────────────
 -- The nightly sweep asks the same question every night, so "renews in 7 days"
 -- would go out on the 24th, the 25th and the 26th without this. The key is
@@ -2115,6 +2155,45 @@ drop trigger if exists dealership_plan_features on public.dealerships;
 create trigger dealership_plan_features
   before insert or update on public.dealerships
   for each row execute function public.keep_to_plan();
+
+-- Photos per car, by plan. Mirrors `photos` in PLANS in src/backend/seed.js.
+-- Storage is the platform's to pay for, so the cap is the database's to keep,
+-- not only the photo picker's. A car that already has more (from before, or
+-- from a bigger plan) keeps them; it just can't gain any.
+create or replace function public.plan_photos(p_plan text)
+returns int
+language sql
+immutable
+as $$
+  select case p_plan when 'scale' then 20 when 'growth' then 15 when 'starter' then 12 else 8 end;
+$$;
+
+create or replace function public.keep_photos_to_plan()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  cap int;
+begin
+  select public.plan_photos(plan) into cap from public.dealerships where id = new.dealership_id;
+  cap := coalesce(cap, 8);
+  if coalesce(cardinality(new.images), 0) > cap
+     and coalesce(cardinality(new.images), 0) > coalesce(cardinality(case when tg_op = 'UPDATE' then old.images end), 0) then
+    raise exception 'Your plan takes up to % photos per car', cap using errcode = '22023';
+  end if;
+  if coalesce(cardinality(new.rent_images), 0) > cap
+     and coalesce(cardinality(new.rent_images), 0) > coalesce(cardinality(case when tg_op = 'UPDATE' then old.rent_images end), 0) then
+    raise exception 'Your plan takes up to % hire photos per car', cap using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists vehicle_photos_to_plan on public.vehicles;
+create trigger vehicle_photos_to_plan
+  before insert or update on public.vehicles
+  for each row execute function public.keep_photos_to_plan();
 
 -- A hire priced off the rate card, the way rentalQuote() in src/lib/pricing.js
 -- does it: fill months, then weeks, then check whether rounding what is left
@@ -2646,6 +2725,75 @@ begin
 end;
 $$;
 
+-- ── Counting a WhatsApp chat opened from a car ─────────────────────────────
+-- The same rules as record_visit(): once per person per car per day, never
+-- the dealership's own team or platform staff, never a bot, never a car on a
+-- storefront that is closed.
+create or replace function public.record_whatsapp_tap(p_vehicle uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  hdrs     json;
+  ip       text;
+  ua       text;
+  salt     text;
+  who      text;
+  v_dealer uuid;
+begin
+  if p_vehicle is null then return; end if;
+  select v.dealership_id into v_dealer
+    from public.vehicles v join public.dealerships d on d.id = v.dealership_id
+   where v.id = p_vehicle and d.status = 'active'
+     and not public.plan_lapsed(d.plan, d.plan_renews_at, d.plan_status);
+  if v_dealer is null then return; end if;
+  if coalesce(public.my_dealership() = v_dealer, false) or public.is_platform_staff() then return; end if;
+
+  begin
+    hdrs := nullif(current_setting('request.headers', true), '')::json;
+  exception when others then
+    hdrs := null;
+  end;
+  ip := trim(split_part(coalesce(hdrs->>'x-forwarded-for', hdrs->>'cf-connecting-ip', ''), ',', 1));
+  ua := coalesce(hdrs->>'user-agent', '');
+  if ip = '' then return; end if;
+  if ua ~* '(bot|crawl|spider|slurp|preview|headless|lighthouse)' then return; end if;
+
+  select visit_salt into salt from public.platform_private where id = 1;
+  who := encode(sha256(convert_to(coalesce(salt, '') || '|wa|' || current_date::text || '|' || ip || '|' || ua, 'UTF8')), 'hex');
+
+  insert into public.whatsapp_tap_marks (vehicle_id, day, visitor)
+  values (p_vehicle, current_date, who)
+  on conflict do nothing;
+  if not found then return; end if;
+
+  insert into public.whatsapp_taps as t (dealership_id, vehicle_id, day, taps)
+  values (v_dealer, p_vehicle, current_date, 1)
+  on conflict (vehicle_id, day) do update set taps = t.taps + 1;
+
+  if random() < 0.02 then
+    delete from public.whatsapp_tap_marks where day < current_date - 1;
+  end if;
+end;
+$$;
+
+create or replace function public.set_video_uploads(p_on boolean)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can switch video uploads on or off' using errcode = '42501';
+  end if;
+  update public.platform_settings set video_uploads = coalesce(p_on, false), updated_at = now() where id = 1;
+  return coalesce(p_on, false);
+end;
+$$;
+
 -- Postgres grants EXECUTE to PUBLIC by default, and Supabase goes further:
 -- every new function in this schema is also granted straight to anon and
 -- authenticated. Revoking from PUBLIC alone left those two grants standing,
@@ -2678,6 +2826,8 @@ revoke all on function public.transfer_details_for(text, uuid)  from public, ano
 revoke all on function public.mark_transfer_sent(text, uuid)    from public, anon, authenticated;
 revoke all on function public.record_transfer(text, uuid, numeric) from public, anon, authenticated;
 revoke all on function public.record_visit(uuid)                from public, anon, authenticated;
+revoke all on function public.record_whatsapp_tap(uuid)         from public, anon, authenticated;
+revoke all on function public.set_video_uploads(boolean)        from public, anon, authenticated;
 revoke all on function public.resume_plan()                    from public, anon, authenticated;
 revoke all on function public.set_brand_name(text)             from public, anon, authenticated;
 revoke all on function public.set_legal(text, text)             from public, anon, authenticated;
@@ -2718,6 +2868,8 @@ grant execute on function public.mark_transfer_sent(text, uuid) to authenticated
 grant execute on function public.record_transfer(text, uuid, numeric) to authenticated;
 -- Anyone looking at a storefront counts, signed in or not.
 grant execute on function public.record_visit(uuid)            to anon, authenticated;
+grant execute on function public.record_whatsapp_tap(uuid)     to anon, authenticated;
+grant execute on function public.set_video_uploads(boolean)    to authenticated;
 -- The edge functions run as the service role. Supabase normally grants it
 -- everything, but these say so outright rather than rely on that.
 grant execute on function public.apply_payment(uuid)           to service_role;
@@ -3067,7 +3219,7 @@ create policy photos_delete on storage.objects
 -- here; the bucket itself does not know about plans). 80 MB covers a couple
 -- of minutes of phone-shot video at a reasonable bitrate.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('videos', 'videos', true, 83886080, array['video/mp4','video/quicktime','video/webm'])
+values ('videos', 'videos', true, 52428800, array['video/mp4','video/quicktime','video/webm'])
 on conflict (id) do update
   set public = true,
       file_size_limit = excluded.file_size_limit,
@@ -3082,6 +3234,8 @@ create policy videos_insert on storage.objects
   for insert to authenticated with check (
     bucket_id = 'videos'
     and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    -- Off until the platform turns uploads on; see platform_settings.video_uploads.
+    and coalesce((select video_uploads from public.platform_settings where id = 1), false)
   );
 
 drop policy if exists videos_update on storage.objects;

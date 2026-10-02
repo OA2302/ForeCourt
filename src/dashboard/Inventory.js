@@ -1,8 +1,8 @@
-import { useState, useMemo } from 'react';
-import { addVehicle, updateVehicle, deleteVehicle, removePhoto, PLANS } from '../backend';
+import { useState, useMemo, useEffect } from 'react';
+import { addVehicle, updateVehicle, deleteVehicle, removePhoto, listWhatsappTaps, PLANS } from '../backend';
 import { Empty, Confirm, toast } from '../components/Ui';
-import { ISearch, IEdit, ITrash, IBolt, IPlus, ITag, IKey } from '../components/Icons';
-import { miles } from '../lib/format';
+import { ISearch, IEdit, ITrash, IBolt, IPlus, ITag, IKey, IWhatsApp } from '../components/Icons';
+import { distance } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { navigate } from '../lib/router';
@@ -24,6 +24,21 @@ export default function Inventory({ dealership, vehicles, orders = [], bookings 
 
   const modes = dealership.modes;
   const money = moneyIn(dealership.currency);
+
+  // How many people opened a WhatsApp chat about each car in the last 30
+  // days: which cars are getting talked about, beyond who filled in a form.
+  const [chats, setChats] = useState({});
+  useEffect(() => {
+    let live = true;
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    listWhatsappTaps(dealership.id, since).then((rows) => {
+      if (!live) return;
+      const by = {};
+      for (const r of rows) by[r.vehicleId] = (by[r.vehicleId] || 0) + r.taps;
+      setChats(by);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [dealership.id]);
 
   // Plans cap how much stock a storefront may carry. Hit it and the way out is
   // an upgrade, not a silent failure on save.
@@ -213,7 +228,13 @@ export default function Inventory({ dealership, vehicles, orders = [], bookings 
                   <div className="inv-bd">
                     <div>
                       <div className="inv-name">{v.name}</div>
-                      <div className="inv-meta">{v.year} · {v.bodyType} · {miles(v.mileage)}</div>
+                      <div className="inv-meta">{v.year} · {v.bodyType} · {distance(v.mileage, dealership)}</div>
+                      {chats[v.id] > 0 && (
+                        <div className="inv-meta" title="People who opened a WhatsApp chat about this car, last 30 days">
+                          <IWhatsApp width={12} height={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+                          {chats[v.id]} WhatsApp chat{chats[v.id] === 1 ? '' : 's'} in 30 days
+                        </div>
+                      )}
                     </div>
 
                     <div className="inv-prices">

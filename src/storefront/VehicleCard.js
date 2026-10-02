@@ -1,9 +1,10 @@
 import { IHeart, IGauge, IGear, IUsers, IFuel } from '../components/Icons';
 import { cardSrcSet } from '../lib/image';
 import Availability, { isOut } from '../components/Availability';
-import { miles } from '../lib/format';
+import { distance } from '../lib/format';
 import { moneyIn } from '../lib/money';
-import { financeQuote, depositDue, saleActions } from '../lib/pricing';
+import { financeQuote, depositDue, saleActions, priceTermsLabel } from '../lib/pricing';
+import WhatsAppLink from './WhatsAppLink';
 import { imagesFor, stockFor } from '../lib/offer';
 
 export default function VehicleCard({
@@ -75,7 +76,7 @@ export default function VehicleCard({
         </div>
 
         <div className="v-specs">
-          <span className="v-spec"><IGauge />{miles(vehicle.mileage)}</span>
+          <span className="v-spec"><IGauge />{distance(vehicle.mileage, dealership)}</span>
           <span className="v-spec"><IGear />{vehicle.transmission}</span>
           <span className="v-spec"><IFuel />{vehicle.fuelType}</span>
           <span className="v-spec"><IUsers />{vehicle.seats}</span>
@@ -83,6 +84,7 @@ export default function VehicleCard({
 
         <div className="v-pillrow">
           <Availability vehicle={vehicle} mode={mode} held={held} mine={mine} />
+          {priceTermsLabel(vehicle) && <span className="pill pill-accent">{priceTermsLabel(vehicle)}</span>}
           {rent && vehicle.weeklyRate > 0 && (
             <span className="pill pill-grey">{money(vehicle.weeklyRate)} a week</span>
           )}
@@ -105,6 +107,7 @@ export default function VehicleCard({
             {isOwner ? 'Your listing' : out ? outLabel : actionLabel}
           </button>
         </div>
+        {!isOwner && !out && <WhatsAppLink dealership={dealership} vehicle={vehicle} mode={mode} />}
       </div>
     </article>
   );

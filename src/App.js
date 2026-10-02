@@ -130,7 +130,7 @@ export default function App() {
   const page = () => {
     switch (route.name) {
       case 'store':
-        return <Storefront slug={route.slug} session={session} onSession={refresh} />;
+        return <Storefront slug={route.slug} car={route.car} session={session} onSession={refresh} />;
 
       // Emailed links and provider redirects land outside the signed-in shell.
       case 'auth':

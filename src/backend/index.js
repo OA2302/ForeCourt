@@ -138,6 +138,11 @@ export const recordTransfer      = (...a) => api.recordTransfer(...a);
 // Storefront visitors.
 export const recordVisit         = (...a) => api.recordVisit(...a);
 export const listVisits          = (...a) => api.listVisits(...a);
+// WhatsApp from a car, and whether video files may be uploaded at all.
+export const recordWhatsappTap   = (...a) => api.recordWhatsappTap(...a);
+export const listWhatsappTaps    = (...a) => api.listWhatsappTaps(...a);
+export const videoUploadsEnabled = (...a) => api.videoUploadsEnabled(...a);
+export const setVideoUploads     = (...a) => api.setVideoUploads(...a);
 export const verifyPayment       = (...a) => api.verifyPayment(...a);
 export const getPayment          = (...a) => api.getPayment(...a);
 export const listPayments        = (...a) => api.listPayments(...a);

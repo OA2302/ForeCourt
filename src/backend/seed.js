@@ -20,20 +20,21 @@ const img = (n) => {
  * file carries these flags at all now.
  */
 export const PLANS = {
-  free: { id: 'free', name: 'Free', price: 0, listings: 5, seats: 1,
+  free: { id: 'free', name: 'Free', price: 0, listings: 5, seats: 1, photos: 8,
     deposits: false, rentals: false, finance: false, video: false, assistant: false,
-    features: ['Up to 5 listings', 'Hosted storefront', 'Photos and enquiries', 'Email support'] },
-  starter: { id: 'starter', name: 'Starter', price: 49, listings: 25, seats: 2,
+    features: ['Up to 5 listings, 8 photos each', 'Hosted storefront', 'Enquiries and WhatsApp chats', 'Email support'] },
+  starter: { id: 'starter', name: 'Starter', price: 49, listings: 25, seats: 2, photos: 12,
     deposits: true, rentals: false, finance: false, video: false, assistant: false,
-    features: ['Up to 25 listings', 'Take deposits or full payment online', 'Notes to customers on their orders', 'Email support'] },
-  growth: { id: 'growth', name: 'Growth', price: 149, listings: 150, seats: 8,
+    features: ['Up to 25 listings, 12 photos each', 'Take deposits or full payment online', 'Notes to customers on their orders', 'Email support'] },
+  growth: { id: 'growth', name: 'Growth', price: 149, listings: 150, seats: 8, photos: 15,
     deposits: true, rentals: true, finance: true, video: true, assistant: false,
-    features: ['Up to 150 listings', 'Rentals with rate cards', 'Finance calculator', 'Vehicle walkaround video', 'Priority support'] },
+    features: ['Up to 150 listings, 15 photos each', 'Rentals with rate cards', 'Finance calculator', 'Vehicle walkaround video', 'Priority support'] },
   // Prices here must match plan_price() in schema.sql — that is what actually
   // decides whether a plan payment is enough to buy the plan.
-  scale: { id: 'scale', name: 'Scale', price: 399, listings: Infinity, seats: Infinity,
+  // photos must match plan_photos() in schema.sql, which refuses any more.
+  scale: { id: 'scale', name: 'Scale', price: 399, listings: Infinity, seats: Infinity, photos: 20,
     deposits: true, rentals: true, finance: true, video: true, assistant: true,
-    features: ['Unlimited listings', 'Everything in Growth', 'Chat assistant on your storefront', 'Dedicated account manager', 'Custom contract terms'] },
+    features: ['Unlimited listings, 20 photos each', 'Everything in Growth', 'Chat assistant on your storefront', 'Dedicated account manager', 'Custom contract terms'] },
 };
 
 /**
@@ -79,17 +80,18 @@ export const DEALERSHIPS = [
     plan: 'growth',
     status: 'active',
     isDemo: true,
+    socialWhatsapp: '+2348134990495',   // the platform owner's, for testing the WhatsApp link
     createdAt: '2024-03-11T09:00:00Z',
     currency: 'GBP',
     heroEyebrow: 'Used car sales · Leeds',
     heroTitle: null,
     heroBlurb: null,
-    highlights: ['117-point inspection on every car', 'Part-exchange welcome, valued same day', '6 months warranty as standard'],
+    highlights: ['117-point inspection on every car', 'Swaps welcome, checked the same day', '6 months warranty as standard'],
     aboutTitle: 'Thirty years on the same corner',
     aboutBody: 'We started on Northgate in 1994 with six cars and a phone box. We still buy most of our stock locally, still check every car ourselves, and still put the price on the windscreen. Come and kick the tyres. The kettle is on.',
     address: '212 Northgate, Leeds LS2 8QT',
     hours: 'Mon–Fri 9–6 · Sat 9–5 · Sun 11–4',
-    saleTerms: 'All cars sold with 12 months MOT, a fresh service and 6 months parts-and-labour warranty. Part exchange welcome.',
+    saleTerms: 'All cars sold with 12 months MOT, a fresh service and 6 months parts-and-labour warranty. Swaps welcome.',
     financeEnabled: true,
     financeApr: 9.9,
     financeDepositPct: 10,
@@ -116,6 +118,7 @@ export const DEALERSHIPS = [
     plan: 'growth',
     status: 'active',
     isDemo: true,
+    socialWhatsapp: '+2348134990495',   // the platform owner's, for testing the WhatsApp link
     createdAt: '2024-09-02T09:00:00Z',
     currency: 'EUR',
     heroEyebrow: 'Electric car hire · Lisbon',
@@ -155,6 +158,7 @@ export const DEALERSHIPS = [
     plan: 'scale',
     status: 'active',
     isDemo: true,
+    socialWhatsapp: '+2348134990495',   // the platform owner's, for testing the WhatsApp link
     createdAt: '2025-01-20T09:00:00Z',
     currency: 'USD',
     heroEyebrow: 'Performance cars · Austin, TX',
@@ -165,7 +169,7 @@ export const DEALERSHIPS = [
     aboutBody: 'Most performance cars are bought on a ten-minute test drive and regretted for three years. Ours go out on hire first. Take the Cayman up 360 on a Saturday, and if you buy it we take the rental off the price. It is a slower way to sell cars and a much better way to keep customers.',
     address: '4400 South Congress Ave, Austin TX 78745',
     hours: 'Tue–Sat 10–7 · Sunday by appointment',
-    saleTerms: 'Every car comes with a 3-month drivetrain warranty and a full PPI report. Trade-ins considered.',
+    saleTerms: 'Every car comes with a 3-month drivetrain warranty and a full PPI report. Swaps considered.',
     rentalTerms: 'Minimum age 25 for anything over 400 hp. 150 miles per day included, $1.20 per mile after. Track use is not permitted.',
     financeEnabled: true,
     financeApr: 7.9,

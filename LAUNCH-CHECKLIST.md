@@ -31,6 +31,8 @@ email arrive. Gmail lets you make as many as you like: `you+growth@gmail.com`,
 - [ ] **Edge functions:** redeploy `payments`, `notify`, `assistant` and
       `account` from the files in `supabase/functions/`. For each one,
       **Enforce JWT verification** is off.
+- [ ] **SQL editor:** run `scripts/demo-showrooms.sql` again. It puts your WhatsApp
+      number on the five demo showrooms, so their WhatsApp links reach you.
 - [ ] Two cron jobs exist: `select jobname, schedule from cron.job;` shows
       `forecourt-plan-renewals` at `0 7 * * *` and `forecourt-plan-emails` at `0 8 * * *`.
 
@@ -189,6 +191,31 @@ when a renewal tries it.
 - [ ] Change a plan's price: the landing page and Billing show the new price.
 - [ ] On a Scale storefront, ask the assistant about a car. It answers (needs `GROQ_API_KEY`).
 
+### 3i. WhatsApp on every car
+
+- [ ] On your phone, open a demo showroom and tap **Negotiate on WhatsApp** under
+      a car. WhatsApp opens on your number with the message typed: hello, the
+      car, its price, "what's your last price?", and a link to the car.
+- [ ] A photo of the car shows in the chat once WhatsApp loads the link.
+      (If you press send straight away, the link still works without it.)
+- [ ] Tapping that link opens the storefront on that car.
+- [ ] Mark a car **Fixed price** in its form: the card shows "Fixed price", the
+      link says **Chat on WhatsApp**, and the message doesn't ask for a last price.
+- [ ] The dashboard's **WhatsApp chats** goes up by one a few minutes later. It
+      doesn't count you while you're signed in as that dealership, so test from a
+      private window or another phone.
+- [ ] Settings, WhatsApp number: type `0813…` and it says chats open on +234…;
+      type something wrong and it says so. **Test it** opens the chat.
+- [ ] Switch off "Show Negotiate on WhatsApp on every car": the link disappears.
+- [ ] Mileage shows in **km** on naira storefronts. Checkout says **I have a car
+      to swap** and asks for the **plate number**.
+- [ ] A photo smaller than 1000px is refused with a message. On Free, a ninth
+      photo on one car is refused.
+- [ ] Video: only a YouTube or Vimeo link box shows, until you switch **Video
+      uploads** on in the console.
+- [ ] Paste a car link into https://www.opengraph.xyz : it shows the car's
+      name, price and photo.
+
 ## 4. Paystack test keys (real checkout, no real money)
 
 - [ ] In Paystack, in **Test** mode, copy the `sk_test_…` key. Paste it in the
@@ -231,6 +258,10 @@ when a renewal tries it.
 - [ ] The old Gemini key is revoked in Google AI Studio. It is in the git history.
 - [ ] The sweep secret pasted in chat is replaced (section 1) and the Vault address uses the new one.
 - [ ] Paystack has approved your business (compliance) and your settlement bank is added, so live keys work.
+- [ ] **Hosting on paid plans.** Supabase's free plan pauses a project after a week
+      without activity (every storefront goes offline) and holds 1 GB of photos.
+      Move to **Supabase Pro** ($25 a month). Vercel's free Hobby plan doesn't allow
+      commercial use: move to **Vercel Pro** (about $20 a month).
 - [ ] **Only the admins you expect.** Confirm email was off while the showrooms
       were seeded, and a staff invite is claimed by whoever signs up with that
       address first. Check both lists, and remove anyone you don't know:

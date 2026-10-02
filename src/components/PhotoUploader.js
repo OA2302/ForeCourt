@@ -24,7 +24,7 @@ export default function PhotoUploader({ photos = [], onChange, onUpload, disable
   const accept = async (files) => {
     const list = Array.from(files || []).slice(0, Math.max(0, room));
     if (!list.length) {
-      if (room <= 0) toast(`That is the ${max}-photo limit for one vehicle.`, 'error');
+      if (room <= 0) toast(`Your plan takes up to ${max} photos per car.`, 'error');
       return;
     }
     setBusy(list.length);

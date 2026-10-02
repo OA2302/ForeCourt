@@ -5,7 +5,7 @@ import DateRangePicker from '../components/DateRangePicker';
 import { stockFor } from '../lib/offer';
 import { ICheck, ITag, IKey, ICard } from '../components/Icons';
 import SuccessPanel from '../components/SuccessPanel';
-import { daysBetween, today, addDays, shortDate } from '../lib/format';
+import { daysBetween, today, addDays, shortDate, distanceUnit } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { rentalQuote, financeQuote, depositDue, payOptions, saleActions } from '../lib/pricing';
 import {
@@ -330,7 +330,7 @@ export default function CheckoutModal({
           rent && `Pick-up ${shortDate(from)}, back ${shortDate(to)}, ${days} day${days !== 1 ? 's' : ''}.`,
           testDrive && `You asked for ${new Date(driveAt).toLocaleString()}.`,
           finance && `Finance request: ${money(finance.monthly, { cents: true })} a month over ${finance.months} months, after a ${money(finance.deposit)} deposit. Subject to status.`,
-          px && 'They will value your part exchange and come back with a figure.',
+          px && 'They will check the car you want to swap and tell you how much it takes off the price.',
           !paid && !sent && intent !== 'enquiry' && 'Nothing charged yet. You can pay from your account once they confirm.',
         ]}
         reference={(placed?.id || '').toUpperCase().slice(-8)}
@@ -356,7 +356,7 @@ export default function CheckoutModal({
         onChange={(e) => setNote(e.target.value)} disabled={saving}
         style={{ minHeight: plainEnquiry ? 96 : 60 }}
         placeholder={plainEnquiry
-          ? 'Is the service history complete? Would you take a part exchange?…'
+          ? 'Is the duty fully paid? Do you accept swaps?…'
           : rent
             ? "I'll need a child seat for a 4-year-old…"
             : testDrive
@@ -593,19 +593,19 @@ export default function CheckoutModal({
             <label className="check">
               <input type="checkbox" checked={px} onChange={(e) => setPx(e.target.checked)} disabled={saving} />
               <span>
-                <strong>I have a car to part exchange</strong><br />
-                <span className="hint">{dealership.name} will value it and take it off the price.</span>
+                <strong>I have a car to swap</strong><br />
+                <span className="hint">{dealership.name} will check it and tell you how much it takes off the price.</span>
               </span>
             </label>
 
             {px && (
               <div className="rent-dates" style={{ marginTop: 10 }}>
-                <input className="input mono" value={pxReg} placeholder="Registration"
+                <input className="input mono" value={pxReg} placeholder="Plate number"
                   onChange={(e) => setPxReg(e.target.value.toUpperCase())} disabled={saving}
-                  aria-label="Registration of the car you are part exchanging" />
-                <input className="input" type="number" value={pxMileage} placeholder="Mileage"
+                  aria-label="Plate number of the car you want to swap" />
+                <input className="input" type="number" value={pxMileage} placeholder={`Mileage (${distanceUnit(dealership)})`}
                   onChange={(e) => setPxMileage(e.target.value)} disabled={saving}
-                  aria-label="Mileage of the car you are part exchanging" />
+                  aria-label="Mileage of the car you want to swap" />
               </div>
             )}
           </div>

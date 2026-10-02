@@ -87,6 +87,8 @@ function db() {
   if (!Array.isArray(cache.renewals)) cache.renewals = [];
   if (!cache.transferAccounts) cache.transferAccounts = {};
   if (!cache.visitMarks) cache.visitMarks = {};
+  if (!cache.waMarks) cache.waMarks = {};
+  if (!Array.isArray(cache.waTaps)) cache.waTaps = [];
   if (!Array.isArray(cache.visits)) cache.visits = demoVisits(cache.dealerships || []);
   // Demo is local and free, so the assistant is simply on — the kill switch
   // exists for the real, per-message AI bill.
@@ -164,7 +166,8 @@ export async function updateDealership(id, patch) {
     }
   }
 
-  list[i] = { ...before, ...patch };
+  const { staffPlanStatus, ...rest } = patch;
+  list[i] = { ...before, ...rest, ...(staffPlanStatus ? { planStatus: staffPlanStatus } : {}) };
   fitToPlan(list[i]);   // keep_to_plan(), the same on every write
   save();
   return clone(list[i]);
@@ -1318,6 +1321,36 @@ export async function recordVisit(dealershipId) {
   if (row) row.visitors += 1;
   else store.visits.push({ dealershipId, hour: at, visitors: 1 });
   save();
+}
+
+/** One chat per browser per car per day, never the dealership's own team: record_whatsapp_tap(). */
+export async function recordWhatsappTap(vehicleId) {
+  const me = getSession();
+  const store = db();
+  const v = store.vehicles.find((x) => x.id === vehicleId);
+  if (!v || me?.dealershipId === v.dealershipId || me?.role === 'platform') return;
+  const day = new Date().toISOString().slice(0, 10);
+  const mark = `${vehicleId}:${day}`;
+  if (store.waMarks[mark]) return;
+  store.waMarks[mark] = true;
+  const row = store.waTaps.find((t) => t.vehicleId === vehicleId && t.day === day);
+  if (row) row.taps += 1;
+  else store.waTaps.push({ dealershipId: v.dealershipId, vehicleId, day, taps: 1 });
+  save();
+}
+
+export async function listWhatsappTaps(dealershipId, sinceIso) {
+  await delay(60);
+  const since = String(sinceIso).slice(0, 10);
+  return clone(db().waTaps.filter((t) => t.dealershipId === dealershipId && t.day >= since));
+}
+
+export async function videoUploadsEnabled() { return db().settings.videoUploads === true; }
+
+export async function setVideoUploads(on) {
+  db().settings.videoUploads = Boolean(on);
+  save();
+  return Boolean(on);
 }
 
 export async function listVisits(sinceIso, dealershipId = null) {

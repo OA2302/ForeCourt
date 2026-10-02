@@ -1,4 +1,5 @@
-import { socialLinks, contactLinks } from './social';
+import { socialLinks, contactLinks, waNumber, whatsappText, whatsappLabel, carWhatsapp } from './social';
+import { distance } from './format';
 
 const shown = (d) => Object.fromEntries(socialLinks(d).map((l) => [l.label, l.display]));
 
@@ -100,5 +101,56 @@ describe('socialLinks', () => {
     const labels = socialLinks({ socialWhatsapp: '+2348012345678', socialInstagram: 'v', socialX: 'v' })
       .map((l) => l.label);
     expect(labels).toEqual(['Instagram', 'X', 'WhatsApp']);
+  });
+});
+
+describe('WhatsApp from a car', () => {
+  const ng = { currency: 'NGN', name: 'Eko Crown Motors', socialWhatsapp: '+2348134990495' };
+  const car = { year: 2020, name: 'Toyota Camry', price: 18500000, dailyRate: 60000 };
+  const link = 'https://fore-court.vercel.app/d/eko-crown-motors/car/abc';
+
+  it('reads a Nigerian number however it was typed', () => {
+    for (const typed of ['+2348134990495', '08134990495', '0813 499 0495', '2348134990495', '8134990495', 'https://wa.me/2348134990495']) {
+      expect(waNumber(typed, ng)).toBe('2348134990495');
+    }
+  });
+
+  it('puts the country code on local numbers elsewhere, and refuses what it cannot place', () => {
+    expect(waNumber('07700 900123', { currency: 'GBP' })).toBe('447700900123');
+    expect(waNumber('305 555 0142', { currency: 'USD' })).toBe('13055550142');
+    expect(waNumber('0612345678', { currency: 'EUR' })).toBeNull();
+    expect(waNumber('12345', ng)).toBeNull();
+  });
+
+  it('fixes the footer link for a number typed the local way', () => {
+    const wa = socialLinks({ ...ng, socialWhatsapp: '0813 499 0495' }).find((l) => l.label === 'WhatsApp');
+    expect(wa.href).toBe('https://wa.me/2348134990495');
+  });
+
+  it('asks for the last price, unless the price is fixed', () => {
+    const asked = whatsappText({ dealership: ng, vehicle: car, mode: 'sale', link, brandName: 'Forecourt' });
+    expect(asked).toBe(`Hello Eko Crown Motors, good day. I saw this 2020 Toyota Camry (₦18,500,000) on your Forecourt page. Is it still available, and what's your last price?
+${link}`);
+    const fixed = whatsappText({ dealership: ng, vehicle: { ...car, priceTerms: 'fixed' }, mode: 'sale', link, brandName: 'Forecourt' });
+    expect(fixed).toContain("Is it still available? I'd like to know more about it.");
+    expect(fixed).not.toContain('last price');
+    expect(whatsappText({ dealership: ng, vehicle: car, mode: 'rent', link })).toContain("I'd like to hire the 2020 Toyota Camry (₦60,000 a day)");
+  });
+
+  it('says negotiate, or chat for a fixed price', () => {
+    expect(whatsappLabel(car)).toBe('Negotiate on WhatsApp');
+    expect(whatsappLabel({ priceTerms: 'fixed' })).toBe('Chat on WhatsApp');
+  });
+
+  it('is a wa.me link, and nothing when switched off or without a number', () => {
+    expect(carWhatsapp({ dealership: ng, vehicle: car, mode: 'sale', link })).toMatch(/^https:\/\/wa\.me\/2348134990495\?text=Hello%20Eko/);
+    expect(carWhatsapp({ dealership: { ...ng, waOnCars: false }, vehicle: car, mode: 'sale', link })).toBeNull();
+    expect(carWhatsapp({ dealership: { ...ng, socialWhatsapp: '' }, vehicle: car, mode: 'sale', link })).toBeNull();
+  });
+
+  it('shows kilometres on naira storefronts and miles on pound and dollar ones', () => {
+    expect(distance(45000, ng)).toBe('45,000 km');
+    expect(distance(45000, { currency: 'GBP' })).toBe('45,000 mi');
+    expect(distance(0, ng)).toBe('—');
   });
 });

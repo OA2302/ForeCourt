@@ -59,6 +59,7 @@ const toDealership = (r) => r && ({
 
   reserveHoldHours: r.reserve_hold_hours ?? 48, reserveRefundable: r.reserve_refundable !== false,
   testDrives: r.test_drives !== false, partExchange: r.part_exchange !== false,
+  waOnCars: r.wa_on_cars !== false,
   rentalExcess: r.rental_excess ?? null,
   rentalFuelPolicy: r.rental_fuel_policy || '',
   rentalCancelHours: r.rental_cancel_hours ?? 24,
@@ -89,6 +90,7 @@ const fromDealership = (d) => ({
   success_message: d.successMessage,
   social_instagram: d.socialInstagram, social_facebook: d.socialFacebook,
   social_tiktok: d.socialTiktok, social_x: d.socialX, social_whatsapp: d.socialWhatsapp,
+  ...(d.waOnCars !== undefined ? { wa_on_cars: d.waOnCars } : {}),
   ...(d.modes ? { sells: d.modes.sale, rents: d.modes.rent } : {}),
 });
 
@@ -110,6 +112,7 @@ const toVehicle = (r) => r && ({
   doors: r.doors ?? null, engine: r.engine || '', reg: r.reg || '', owners: r.owners ?? null,
   serviceHistory: r.service_history || '', warrantyMonths: r.warranty_months ?? null,
   financeAvailable: r.finance_available !== false,
+  priceTerms: r.price_terms || null,
 
   weeklyRate: r.weekly_rate ?? null, monthlyRate: r.monthly_rate ?? null,
   securityDeposit: r.security_deposit ?? null, mileageAllowance: r.mileage_allowance ?? null,
@@ -133,6 +136,7 @@ const fromVehicle = (v) => ({
   was_price: v.wasPrice ?? null, condition: v.condition, colour: v.colour, doors: v.doors ?? null,
   engine: v.engine, reg: v.reg, owners: v.owners ?? null, service_history: v.serviceHistory,
   warranty_months: v.warrantyMonths ?? null, finance_available: v.financeAvailable,
+  price_terms: v.priceTerms || null,
   weekly_rate: v.weeklyRate ?? null, monthly_rate: v.monthlyRate ?? null,
   security_deposit: v.securityDeposit ?? null, mileage_allowance: v.mileageAllowance ?? null,
   min_days: v.minDays ?? null, max_days: v.maxDays ?? null, min_age: v.minAge ?? null,
@@ -208,8 +212,10 @@ export async function updateDealership(id, patch) {
     ...pick(patch, {
       slug: 'slug', name: 'name', tagline: 'tagline', city: 'city', email: 'email',
       phone: 'phone', logo: 'logo', accent: 'accent', plan: 'plan', status: 'status',
-      // Staff only: the billing trigger refuses it from anyone else.
-      planStatus: 'plan_status',
+      // Staff only, and only when asked for by this name: the billing trigger
+      // refuses it from anyone else, and a dealer's settings form carries the
+      // whole dealership, whose planStatus may be out of date by then.
+      staffPlanStatus: 'plan_status',
       currency: 'currency', heroEyebrow: 'hero_eyebrow', heroTitle: 'hero_title', heroBlurb: 'hero_blurb',
       highlights: 'highlights', aboutTitle: 'about_title', aboutBody: 'about_body',
       address: 'address', hours: 'hours', saleTerms: 'sale_terms', rentalTerms: 'rental_terms',
@@ -221,7 +227,7 @@ export async function updateDealership(id, patch) {
       acceptDeposit: 'accept_deposit', acceptFull: 'accept_full',
       depositPct: 'deposit_pct', depositFlat: 'deposit_flat', payoutAccount: 'payout_account',
       reserveHoldHours: 'reserve_hold_hours', reserveRefundable: 'reserve_refundable',
-      testDrives: 'test_drives', partExchange: 'part_exchange',
+      testDrives: 'test_drives', partExchange: 'part_exchange', waOnCars: 'wa_on_cars',
       rentalExcess: 'rental_excess', rentalFuelPolicy: 'rental_fuel_policy',
       rentalCancelHours: 'rental_cancel_hours', rentalLateFee: 'rental_late_fee',
       successMessage: 'success_message',
@@ -358,7 +364,7 @@ export async function updateVehicle(id, patch) {
     forSale: 'for_sale', forRent: 'for_rent', wasPrice: 'was_price', condition: 'condition',
     colour: 'colour', doors: 'doors', engine: 'engine', reg: 'reg', owners: 'owners',
     serviceHistory: 'service_history', warrantyMonths: 'warranty_months',
-    financeAvailable: 'finance_available', weeklyRate: 'weekly_rate', monthlyRate: 'monthly_rate',
+    financeAvailable: 'finance_available', priceTerms: 'price_terms', weeklyRate: 'weekly_rate', monthlyRate: 'monthly_rate',
     securityDeposit: 'security_deposit', mileageAllowance: 'mileage_allowance',
     minDays: 'min_days', maxDays: 'max_days', minAge: 'min_age', insuranceIncluded: 'insurance_included',
     video: 'video', rentStock: 'rent_stock', rentDescription: 'rent_description',
@@ -1005,6 +1011,31 @@ export async function recordTransfer(kind, subjectId, amount) {
 /** Counted once per visitor per day by the database; never allowed to break a page. */
 export async function recordVisit(dealershipId) {
   try { await supabase.rpc('record_visit', { p_dealership: dealershipId }); } catch { /* a missed count is fine */ }
+}
+
+/** Someone opened a WhatsApp chat from a car. Never holds up the link opening. */
+export async function recordWhatsappTap(vehicleId) {
+  try { await supabase.rpc('record_whatsapp_tap', { p_vehicle: vehicleId }); } catch { /* a missed count is fine */ }
+}
+
+/** WhatsApp chats opened per car per day since `sinceIso`, for one dealership. */
+export async function listWhatsappTaps(dealershipId, sinceIso) {
+  const { data, error } = await supabase.from('whatsapp_taps').select('vehicle_id, day, taps')
+    .eq('dealership_id', dealershipId).gte('day', String(sinceIso).slice(0, 10)).limit(5000);
+  if (error) return [];
+  return (data || []).map((r) => ({ vehicleId: r.vehicle_id, day: r.day, taps: Number(r.taps || 0) }));
+}
+
+/** Whether dealers may upload video files, or only link to YouTube or Vimeo. */
+export async function videoUploadsEnabled() {
+  const { data } = await supabase.from('platform_settings').select('video_uploads').eq('id', 1).maybeSingle();
+  return Boolean(data?.video_uploads);
+}
+
+export async function setVideoUploads(on) {
+  const { data, error } = await supabase.rpc('set_video_uploads', { p_on: Boolean(on) });
+  if (error) fail('setVideoUploads')(error);
+  return data;
 }
 
 /** Hourly visitor counts since `sinceIso`, for one dealership or all (staff). */

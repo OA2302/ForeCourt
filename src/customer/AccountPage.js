@@ -9,7 +9,7 @@ import {
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Spinner, Confirm, toast } from '../components/Ui';
 import { IStore, ILogout, IExternal, ICar, IHeart, ICard } from '../components/Icons';
-import { date, shortDate, miles } from '../lib/format';
+import { date, shortDate, distance } from '../lib/format';
 import { money } from '../lib/money';
 import useBrand, { useSiteIdentity } from '../storefront/useBrand';
 import { lastDealer } from '../lib/lastDealer';
@@ -461,7 +461,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
                             <div className="saved-bd">
                               <div style={{ fontWeight: 650, fontSize: 13.5 }}>{v.name}</div>
                               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                                {v.year} · {miles(v.mileage)}
+                                {v.year} · {distance(v.mileage, d)}
                               </div>
                               <div className="mono" style={{ fontWeight: 700, marginTop: 4 }}>
                                 {v.forSale && v.price ? money(v.price, { currency: d?.currency })

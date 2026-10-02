@@ -6,6 +6,7 @@ import {
   listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
   paymentsMode, setPaymentsProvider, setCommission, setPaymentOptions, listPayments, listAuditLog,
   assistantEnabled, setAssistantEnabled, listRenewals, runRenewalsNow, listVisits,
+  videoUploadsEnabled, setVideoUploads,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { Loading, Empty, Confirm, Spinner, toast } from '../components/Ui';
@@ -63,6 +64,8 @@ export default function Platform({ session, onSignOut }) {
   const [confirmName, setConfirmName] = useState('');   // typed back, for a delete
   const [confirmSuspend, setConfirmSuspend] = useState(null);
   const [confirmAssistant, setConfirmAssistant] = useState(false);
+  const [videoOn, setVideoOn] = useState(false);
+  const [confirmVideo, setConfirmVideo] = useState(false);
   const [confirmPlan, setConfirmPlan] = useState(null); // { dealership, plan, consequences }
   const [dropAdmin, setDropAdmin] = useState(null);
   const [invite, setInvite] = useState('');
@@ -123,6 +126,8 @@ export default function Platform({ session, onSignOut }) {
 
     try { setAssistantOn(await assistantEnabled()); }
     catch (err) { console.warn('assistantEnabled:', err.message); }
+    try { setVideoOn(await videoUploadsEnabled()); }
+    catch (err) { console.warn('videoUploadsEnabled:', err.message); }
 
     try { setAuditLog(await listAuditLog(50)); }
     catch (err) { console.warn('listAuditLog:', err.message); }
@@ -177,7 +182,7 @@ export default function Platform({ session, onSignOut }) {
     setConfirmPlan(null);
     setBusy(d.id);
     try {
-      await updateDealership(d.id, { ...planChangePatch(d, plan), ...(d.planStatus === 'unpaid' ? { planStatus: 'active' } : {}) });
+      await updateDealership(d.id, { ...planChangePatch(d, plan), ...(d.planStatus === 'unpaid' ? { staffPlanStatus: 'active' } : {}) });
       await load();
       toast(`${d.name} → ${plan.name}`, 'success');
     } catch (err) { toast(err.message, 'error'); }
@@ -242,6 +247,17 @@ export default function Platform({ session, onSignOut }) {
       await setAssistantEnabled(on);
       setAssistantOn(on);
       toast(on ? 'Assistant on for Scale storefronts' : 'Assistant switched off everywhere', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+    setBusy(null);
+  };
+
+  const toggleVideo = async (on) => {
+    setConfirmVideo(false);
+    setBusy('video');
+    try {
+      await setVideoUploads(on);
+      setVideoOn(on);
+      toast(on ? 'Growth and Scale dealers can upload video files' : 'Video uploads off. Videos already up stay up', 'success');
     } catch (err) { toast(err.message, 'error'); }
     setBusy(null);
   };
@@ -721,6 +737,31 @@ export default function Platform({ session, onSignOut }) {
             </div>
           </div>
 
+          {/* ── Video uploads ───────────────────────────────────── */}
+          <div className="sec">
+            <div className="sec-hd">
+              <div>
+                <div className="sec-h">Video uploads</div>
+                <div className="sec-s">
+                  Whether Growth and Scale dealers can upload walkaround video files, up to 50 MB each. A YouTube or
+                  Vimeo link works either way, costs {brand()} nothing to serve, and suits buyers on mobile data.
+                </div>
+              </div>
+              <span className={`pill ${videoOn ? 'pill-green' : 'pill-grey'}`}>
+                <span className="pill-dot" />{videoOn ? 'on' : 'off'}
+              </span>
+            </div>
+            <div className="sec-bd">
+              <button type="button" className={`btn ${videoOn ? 'btn-ghost' : 'btn-primary'}`}
+                disabled={busy === 'video'} onClick={() => (videoOn ? toggleVideo(false) : setConfirmVideo(true))}>
+                {busy === 'video' ? <Spinner size={14} /> : videoOn ? 'Switch uploads off' : 'Switch uploads on'}
+              </button>
+              <p className="hint" style={{ marginTop: 10 }}>
+                Switching off stops new uploads only. Videos already uploaded keep playing.
+              </p>
+            </div>
+          </div>
+
           {/* ── Platform staff ──────────────────────────────────── */}
           <div className="sec">
             <div className="sec-hd">
@@ -867,6 +908,22 @@ export default function Platform({ session, onSignOut }) {
           confirmLabel="Suspend them"
           onConfirm={() => setStatus(confirmSuspend, 'suspended')}
           onCancel={() => setConfirmSuspend(null)}
+        />
+      )}
+
+      {confirmVideo && (
+        <Confirm
+          title="Let dealers upload video files?"
+          message={
+            <>
+              Growth and Scale dealers get an upload button beside the video link, for files up to 50 MB. Every file
+              uses your Supabase storage, and every play uses your downloads: on the free plan, one 30 MB video
+              watched 150 times is half the month. Switch this on once you’re on a paid Supabase plan.
+            </>
+          }
+          confirmLabel="Switch uploads on"
+          onConfirm={() => toggleVideo(true)}
+          onCancel={() => setConfirmVideo(false)}
         />
       )}
 

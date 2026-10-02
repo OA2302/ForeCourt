@@ -30,7 +30,7 @@ const SORTS = [
   { value: 'miles-asc', label: 'Lowest mileage' },
 ];
 
-export default function Storefront({ slug, session, onSession }) {
+export default function Storefront({ slug, car = null, session, onSession }) {
   // One definition of signed in, shared with the checkout. Two different
   // answers in two places is what let a dealer be offered a Sign in button
   // while the order form already knew who they were.
@@ -58,6 +58,26 @@ export default function Storefront({ slug, session, onSession }) {
 
   const [detail, setDetail] = useState(null);
   const gridTop = useRef(null);
+  const openedCar = useRef(false);
+
+  // A link to one car (/d/:slug/car/:id, the one a WhatsApp message carries)
+  // opens that car once the cars are in, on the side of it that exists.
+  useEffect(() => {
+    if (!car || openedCar.current || !vehicles.length) return;
+    openedCar.current = true;
+    const v = vehicles.find((x) => x.id === car);
+    if (!v) return;
+    if (v.forSale && !v.forRent) setMode('sale');
+    else if (v.forRent && !v.forSale) setMode('rent');
+    setDetail(v);
+  }, [car, vehicles]);
+
+  // The address bar follows the open car, so copying it shares that car.
+  useEffect(() => {
+    if (!dealership) return;
+    const want = detail ? `/d/${slug}/car/${detail.id}` : `/d/${slug}`;
+    if (window.location.pathname !== want) window.history.replaceState({}, '', want + window.location.search);
+  }, [detail, dealership, slug]);
   const [checkout, setCheckout] = useState(null);
 
   useBrand(dealership);

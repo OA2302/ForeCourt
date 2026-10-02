@@ -56,7 +56,13 @@ export const initials = (name) =>
     .join('')
     .toUpperCase();
 
-export const miles = (n) => (n ? `${Number(n).toLocaleString()} mi` : '—');
+/**
+ * Miles where buyers think in miles (pounds and dollars), kilometres
+ * everywhere else, Nigeria included. Only the label changes: the number is
+ * whatever the dealer typed, in the unit their buyers read.
+ */
+export const distanceUnit = (dealership) => (['GBP', 'USD'].includes(String(dealership?.currency || '').toUpperCase()) ? 'mi' : 'km');
+export const distance = (n, dealership) => (n ? `${Number(n).toLocaleString()} ${distanceUnit(dealership)}` : '—');
 
 /** Readable contrast colour for text sitting on an arbitrary accent. */
 export const inkOn = (hex) => {

@@ -26,7 +26,9 @@ t as (
     ('table: dealer_transfer_accounts','public.dealer_transfer_accounts','Dealerships cannot take direct bank transfers.'),
     ('table: storefront_visits',       'public.storefront_visits',       'Visitors are not counted.'),
     ('table: storefront_visit_marks',  'public.storefront_visit_marks',  'Visitors are not counted.'),
-    ('table: platform_private',        'public.platform_private',        'Visitors are not counted.')
+    ('table: platform_private',        'public.platform_private',        'Visitors are not counted.'),
+    ('table: whatsapp_taps',           'public.whatsapp_taps',           'WhatsApp chats opened from a car are not counted.'),
+    ('table: whatsapp_tap_marks',      'public.whatsapp_tap_marks',      'WhatsApp chats opened from a car are not counted.')
   ) as v(thing, ident, detail)
 ),
 -- Does a column exist on a table?
@@ -43,7 +45,10 @@ c as (
     ('column: dealerships.is_demo',             'dealerships',       'is_demo',       'The landing page cannot label the sample showrooms.'),
     ('column: payments.applied_at',             'payments',          'applied_at',    'One payment can be applied twice: a plan given two months, a hire paid twice over.'),
     ('column: orders.transfer_sent_at',         'orders',            'transfer_sent_at', 'A buyer cannot say they have sent a transfer.'),
-    ('column: bookings.transfer_sent_at',       'bookings',          'transfer_sent_at', 'A buyer cannot say they have sent a transfer.')
+    ('column: bookings.transfer_sent_at',       'bookings',          'transfer_sent_at', 'A buyer cannot say they have sent a transfer.'),
+    ('column: dealerships.wa_on_cars',          'dealerships',       'wa_on_cars',    'Dealers cannot switch the WhatsApp link on cars off.'),
+    ('column: vehicles.price_terms',            'vehicles',          'price_terms',   'Cars cannot be marked negotiable or fixed price.'),
+    ('column: platform_settings.video_uploads', 'platform_settings', 'video_uploads', 'Video uploads cannot be switched on or off.')
   ) as v(thing, tbl, col, detail)
 ),
 -- Does a function exist? By full signature, parsed by Postgres itself.
@@ -79,7 +84,9 @@ f as (
     ('function: transfer_details_for(...)', 'public.transfer_details_for(text, uuid)',          'Buyers cannot see where to send a transfer.'),
     ('function: mark_transfer_sent(...)',   'public.mark_transfer_sent(text, uuid)',            'Buyers cannot say they have sent a transfer.'),
     ('function: record_transfer(...)',      'public.record_transfer(text, uuid, numeric)',      'Dealers cannot record a transfer that arrived.'),
-    ('function: record_visit(uuid)',        'public.record_visit(uuid)',                        'Visitors are not counted.')
+    ('function: record_visit(uuid)',        'public.record_visit(uuid)',                        'Visitors are not counted.'),
+    ('function: record_whatsapp_tap(uuid)', 'public.record_whatsapp_tap(uuid)',                 'WhatsApp chats opened from a car are not counted.'),
+    ('function: set_video_uploads(boolean)', 'public.set_video_uploads(boolean)',               'The console cannot switch video uploads.')
   ) as v(thing, sig, detail)
 ),
 results as (
@@ -145,6 +152,15 @@ results as (
   select 'a plan''s features follow the plan whatever writes the row',
          exists (select 1 from pg_trigger where tgname = 'dealership_plan_features' and not tgisinternal),
          'A dealer on a smaller plan can switch on what it does not include. Re-run schema.sql.'
+  union all
+  select 'photos per car follow the plan',
+         public.plan_photos('free') = 8 and public.plan_photos('scale') = 20
+         and exists (select 1 from pg_trigger where tgname = 'vehicle_photos_to_plan' and not tgisinternal),
+         'A dealer can upload more photos than their plan allows. Re-run schema.sql.'
+  union all
+  select 'a video upload is at most 50 MB',
+         coalesce((select file_size_limit <= 52428800 from storage.buckets where id = 'videos'), true),
+         'Videos bigger than the free plan allows can be attempted. Re-run schema.sql.'
   union all
   select 'a plan nobody has paid for keeps its storefront closed',
          public.plan_lapsed('growth', null, 'unpaid'),

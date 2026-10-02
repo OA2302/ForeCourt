@@ -3,11 +3,11 @@ import { brand } from '../lib/brand';
 import { updateDealership, slugAvailable, uploadLogo, removeLogo, paymentsMode } from '../backend';
 import { Spinner, toast } from '../components/Ui';
 import { IExternal, IUpload, ITrash } from '../components/Icons';
-import { slugify, tint, inkOn } from '../lib/format';
+import { slugify, tint, inkOn, distanceUnit } from '../lib/format';
 import { CURRENCIES, symbolFor } from '../lib/money';
 import { prepareLogo, isImageLogo } from '../lib/image';
 import { planFor } from '../lib/plans';
-import { SOCIAL_FIELDS } from '../lib/social';
+import { SOCIAL_FIELDS, waNumber } from '../lib/social';
 import { Link } from '../lib/router';
 import Mark from '../components/Mark';
 
@@ -23,7 +23,7 @@ const LOGOS = ['🚘', '🏁', '🌿', '⚡', '🔧', '🚙', '🏆', '🛞', '�
 const TERM_CHOICES = [12, 24, 36, 48, 60, 72];
 const HIGHLIGHT_HINTS = [
   'e.g. Every car inspected before it goes out',
-  'e.g. Part exchange welcome, valued the same day',
+  'e.g. Swaps welcome, checked the same day',
   'e.g. 6 months warranty as standard',
 ];
 
@@ -393,10 +393,22 @@ export default function StoreSettings({ dealership, reload }) {
                 <input className="input" value={form[key] || ''} disabled={saving}
                   onChange={(e) => set(key, e.target.value)}
                   inputMode={phone ? 'tel' : undefined}
-                  placeholder={phone ? '+1 305 555 0142' : '@yourdealership or a full link'} />
+                  placeholder={phone ? '0803 123 4567' : '@yourdealership or a full link'} />
+                {phone && <WhatsAppCheck raw={form[key]} dealership={form} />}
               </div>
             ))}
           </div>
+          {/* The link under every car that opens a chat with this number. */}
+          <label className="check" style={{ marginTop: 14 }}>
+            <input type="checkbox" checked={form.waOnCars !== false} disabled={saving || !waNumber(form.socialWhatsapp, form)}
+              onChange={(e) => set('waOnCars', e.target.checked)} />
+            <span><strong>Show “Negotiate on WhatsApp” on every car</strong><br />
+              <span className="hint">
+                {waNumber(form.socialWhatsapp, form)
+                  ? 'Buyers tap it and WhatsApp opens on your number, with a message naming the car and its price, and a link with its photo.'
+                  : 'Add your WhatsApp number above to turn this on.'}
+              </span></span>
+          </label>
         </div>
       </div>
 
@@ -478,8 +490,8 @@ export default function StoreSettings({ dealership, reload }) {
                 <label className="check">
                   <input type="checkbox" checked={form.partExchange !== false} disabled={saving}
                     onChange={(e) => set('partExchange', e.target.checked)} />
-                  <span><strong>Take part exchanges</strong><br />
-                    <span className="hint">The enquiry form asks for their registration and mileage.</span></span>
+                  <span><strong>Accept car swaps</strong><br />
+                    <span className="hint">Buyers can offer their own car as part payment. The enquiry form asks for its plate number and mileage.</span></span>
                 </label>
               </div>
             </div>
@@ -488,7 +500,7 @@ export default function StoreSettings({ dealership, reload }) {
               <label className="label">What every car comes with</label>
               <textarea className="input" value={form.saleTerms || ''} disabled={saving}
                 onChange={(e) => set('saleTerms', e.target.value)}
-                placeholder="12 months MOT, a fresh service and 6 months warranty. Part exchange welcome." />
+                placeholder="Duty fully paid, papers ready, and a 3-month engine warranty. Swaps welcome." />
             </div>
           </div>
         </div>
@@ -530,7 +542,7 @@ export default function StoreSettings({ dealership, reload }) {
                   onChange={(e) => set('rentalMinAge', e.target.value === '' ? '' : Number(e.target.value))} />
               </div>
               <div className="field">
-                <label className="label">Mileage included per day</label>
+                <label className="label">{distanceUnit(form) === 'km' ? 'Kilometres' : 'Miles'} included per day</label>
                 <input className="input" type="number" value={form.rentalMileage ?? ''} disabled={saving}
                   onChange={(e) => set('rentalMileage', e.target.value === '' ? null : Number(e.target.value))}
                   placeholder="200" />
@@ -580,7 +592,7 @@ export default function StoreSettings({ dealership, reload }) {
                 <label className="label">Hire terms</label>
                 <textarea className="input" value={form.rentalTerms || ''} disabled={saving}
                   onChange={(e) => set('rentalTerms', e.target.value)}
-                  placeholder="Minimum age 21 with two years of licence. 200 miles a day included, then per mile after." />
+                  placeholder={`Minimum age 21 with a valid driver's licence. 200 ${distanceUnit(form)} a day included, then charged per ${distanceUnit(form)} after.`} />
               </div>
             </div>
           </div>
@@ -669,5 +681,23 @@ export default function StoreSettings({ dealership, reload }) {
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Under the WhatsApp number: whether it will work, in the form WhatsApp
+ * needs, and a way to try it. "0803 123 4567" on a naira storefront becomes
+ * 234 803 123 4567 by itself; a number we can't place says so before a
+ * buyer finds out the hard way.
+ */
+function WhatsAppCheck({ raw, dealership }) {
+  if (!String(raw || '').trim()) return <span className="hint">Include your country code if you’re outside Nigeria.</span>;
+  const number = waNumber(raw, dealership);
+  if (!number) return <span className="err">We can’t read that as a WhatsApp number. Put the country code first, like 234 803 123 4567.</span>;
+  return (
+    <span className="hint">
+      Chats open on +{number}.{' '}
+      <a className="link-quiet" href={`https://wa.me/${number}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: 'inherit' }}>Test it</a>
+    </span>
   );
 }

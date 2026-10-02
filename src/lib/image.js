@@ -41,7 +41,7 @@ async function canWebp() {
 
 const EXT = { 'image/webp': '.webp', 'image/jpeg': '.jpg', 'image/png': '.png' };
 
-async function shrink(file, { max, limit, quality, keepAlpha }) {
+async function shrink(file, { max, limit, quality, keepAlpha, min = 0 }) {
   if (!file) throw new Error('No file chosen.');
   if (!/^image\//.test(file.type || '')) throw new Error('Pick an image: PNG, JPG or WEBP.');
 
@@ -51,6 +51,12 @@ async function shrink(file, { max, limit, quality, keepAlpha }) {
   }
 
   const img = await loadImage(file);
+  // A small photo can only be stretched to fill the listing, and stretched
+  // is blurry. Better to say so now than to have buyers squint at it.
+  if (min && Math.max(img.width, img.height) < min) {
+    throw new Error(`That photo is only ${img.width} by ${img.height} pixels, so it would look blurry. `
+      + `Use the original photo from your phone or camera, at least ${min} pixels across, not a screenshot.`);
+  }
   const scale = Math.min(1, max / Math.max(img.width, img.height));
 
   const canvas = document.createElement('canvas');
@@ -87,10 +93,11 @@ export const prepareLogo = (file) =>
  * panel is about 560 CSS pixels, so 1120 on a retina display — and 0.82 is
  * where a photograph stops losing anything the eye can find. Measured on the
  * live site, the old 1920px/0.92 JPEGs came out at 257 KB each; this lands
- * nearer 90.
+ * nearer 90. 0.86 buys back fine detail in paintwork and badges for about 15
+ * per cent more, and anything under 1000px is refused rather than stretched.
  */
 export const preparePhoto = (file) =>
-  shrink(file, { max: 1600, limit: 6 * 1024 * 1024, quality: 0.82, keepAlpha: false });
+  shrink(file, { max: 1600, limit: 6 * 1024 * 1024, quality: 0.86, keepAlpha: false, min: 1000 });
 
 /**
  * The same photo again, small enough for a card in a grid. A card is about

@@ -144,6 +144,18 @@
 .v-spec{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted)}
 .v-spec svg{width:13px;height:13px;color:var(--faint);flex-shrink:0}
 .v-foot{display:flex;gap:8px;margin-top:auto;padding-top:4px}
+/* "Negotiate on WhatsApp": a line of text under the buttons, not a third
+   button, in the storefront's own accent like the accent pills. 40px tall so
+   a thumb finds it. */
+.wa-link{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;margin-top:8px;
+  padding:8px 12px;border-radius:10px;border:1px solid var(--accent-line);background:var(--accent-soft);
+  color:var(--accent);font-weight:650;font-size:13.5px;line-height:1.2;text-decoration:none;transition:background .15s ease}
+.wa-link:hover{background:var(--accent-line)}
+.wa-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wa-link svg{width:17px;height:17px;flex:none}
+.detail-wa{display:flex;align-items:center;gap:10px;padding:12px 22px 0;flex-shrink:0}
+.detail-wa .wa-link{margin-top:0}
+.detail-wa:empty{display:none}
 
 /* ── Detail drawer ───────────────────────────────────────────── */
 .detail-scrim{position:fixed;inset:0;z-index:150;background:rgba(21,23,28,0.4);backdrop-filter:blur(3px);animation:fade .18s ease}

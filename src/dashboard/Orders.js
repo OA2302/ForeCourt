@@ -5,7 +5,7 @@ import {
   markRefundedOffline, paymentsMode, notify, recordTransfer,
 } from '../backend';
 import { Empty, Confirm, Modal, Spinner, toast } from '../components/Ui';
-import { date, shortDate, dateTime } from '../lib/format';
+import { date, shortDate, dateTime, distance } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { navigate } from '../lib/router';
 import OrderDetail from './OrderDetail';
@@ -385,7 +385,7 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
                         {r.intent === 'test_drive' && <span className="pill pill-violet">test drive</span>}
                         {r.intent === 'deposit' && <span className="pill pill-accent">reservation</span>}
                         {r.financeWanted && <span className="pill pill-grey">finance</span>}
-                        {r.pxWanted && <span className="pill pill-grey">part exchange</span>}
+                        {r.pxWanted && <span className="pill pill-grey">swap</span>}
                       </div>
                       <button type="button" className="row-note link" onClick={() => navigate(`${listPath}/${r.id}`)}>
                         open full details
@@ -395,7 +395,7 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
                       )}
                       {r.pxWanted && (r.pxReg || r.pxMileage) && (
                         <div className="row-note">
-                          px: {[r.pxReg, r.pxMileage && `${Number(r.pxMileage).toLocaleString()} mi`]
+                          swap: {[r.pxReg, r.pxMileage && distance(r.pxMileage, dealership)]
                             .filter(Boolean).join(' · ')}
                         </div>
                       )}

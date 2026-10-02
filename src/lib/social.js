@@ -1,4 +1,5 @@
 import { IInstagram, IFacebook, ITikTok, IX, IWhatsApp, IMail, IPhone } from '../components/Icons';
+import { moneyIn } from './money';
 
 /**
  * A dealer types whatever they have to hand — "@vertexmiami", "vertexmiami",
@@ -21,16 +22,52 @@ const PLATFORMS = [
 const handleOf = (raw) => raw.replace(/^@+/, '').replace(/\/+$/, '').trim();
 const isUrl = (v) => /^https?:\/\//i.test(v);
 
+/**
+ * The country code for numbers a dealer types the local way, from the
+ * currency they trade in. A Nigerian dealer writes "0803 123 4567"; WhatsApp
+ * needs 2348031234567, with no plus and no leading zero, or the chat link
+ * opens on nobody. Currencies shared by many countries have no entry: there
+ * the number has to carry its own code.
+ */
+const DIAL = { NGN: '234', GHS: '233', KES: '254', UGX: '256', TZS: '255', ZAR: '27', GBP: '44', USD: '1', CAD: '1' };
+
+/**
+ * A WhatsApp number in the form wa.me takes, or null when there isn't one.
+ * Accepts it however it was typed: "0803 123 4567", "+234 803 123 4567",
+ * "2348031234567", or a wa.me link pasted whole.
+ */
+export function waNumber(raw, dealership) {
+  let value = String(raw ?? '').trim();
+  if (!value) return null;
+  const linked = value.match(/wa\.me\/(\+?\d+)/i) || value.match(/[?&]phone=(\+?\d+)/i);
+  if (linked) value = linked[1];
+
+  const international = value.startsWith('+') || value.startsWith('00');
+  let digits = value.replace(/\D/g, '');
+  if (value.startsWith('00')) digits = digits.slice(2);
+  if (!international) {
+    const code = DIAL[String(dealership?.currency || '').toUpperCase()];
+    if (digits.startsWith('0')) {
+      if (!code) return null;
+      digits = code + digits.replace(/^0+/, '');
+    } else if (code && !digits.startsWith(code)) {
+      // "803 123 4567", or a US number with no 1 in front.
+      if ((code === '234' && digits.length === 10) || (code === '1' && digits.length === 10)) digits = code + digits;
+    }
+  }
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+}
+
 /** The href for one field, or null when there is nothing usable in it. */
-export function socialHref(platform, raw) {
+export function socialHref(platform, raw, dealership) {
   const value = String(raw ?? '').trim();
   if (!value) return null;
-  if (isUrl(value)) return value;
 
   if (platform.phone) {
-    const digits = value.replace(/\D/g, '');
-    return digits.length >= 7 ? platform.url(digits) : null;
+    const number = waNumber(value, dealership);
+    return number ? platform.url(number) : null;
   }
+  if (isUrl(value)) return value;
 
   const handle = handleOf(value);
   return handle ? platform.url(encodeURIComponent(handle)) : null;
@@ -73,7 +110,7 @@ export function socialLinks(dealership) {
   return PLATFORMS
     .map((p) => ({
       key: p.key, label: p.label, Icon: p.Icon,
-      href: socialHref(p, dealership?.[p.key]),
+      href: socialHref(p, dealership?.[p.key], dealership),
       display: socialDisplay(p, dealership?.[p.key]),
       external: true,
     }))
@@ -97,6 +134,37 @@ export function contactLinks(dealership) {
     ...socials.filter((s) => s.key === 'socialWhatsapp'),
     ...socials.filter((s) => s.key !== 'socialWhatsapp'),
   ].filter(Boolean);
+}
+
+/**
+ * The message a buyer sends from a car, already typed: hello, which car, the
+ * price, and the one question Nigerian buyers actually ask, "what's your last
+ * price?", unless the dealer has marked the price fixed. The link back to the
+ * car goes on its own line, where WhatsApp turns it into a photo preview.
+ */
+export function whatsappText({ dealership, vehicle, mode, link, brandName }) {
+  const money = moneyIn(dealership?.currency);
+  const car = [vehicle?.year, vehicle?.name].filter(Boolean).join(' ');
+  const fixed = vehicle?.priceTerms === 'fixed';
+  const hello = dealership?.name ? `Hello ${dealership.name}, good day.` : 'Hello, good day.';
+  const ask = mode === 'rent'
+    ? `I'd like to hire the ${car} (${money(vehicle?.dailyRate)} a day). ${fixed ? 'Is it free for the days I need?' : 'Is it free, and can we talk about the price?'}`
+    : `I saw this ${car} (${money(vehicle?.price)}) on your ${brandName || 'online'} page. ${fixed ? "Is it still available? I'd like to know more about it." : "Is it still available, and what's your last price?"}`;
+  return [`${hello} ${ask}`, link].filter(Boolean).join('\n');
+}
+
+/** What the link under a car says: negotiating, unless the price is fixed. */
+export const whatsappLabel = (vehicle) => (vehicle?.priceTerms === 'fixed' ? 'Chat on WhatsApp' : 'Negotiate on WhatsApp');
+
+/**
+ * The chat link for one car, or null when the dealer has no usable WhatsApp
+ * number or has switched the link off.
+ */
+export function carWhatsapp({ dealership, vehicle, mode, link, brandName }) {
+  if (dealership?.waOnCars === false) return null;
+  const number = waNumber(dealership?.socialWhatsapp, dealership);
+  if (!number) return null;
+  return `https://wa.me/${number}?text=${encodeURIComponent(whatsappText({ dealership, vehicle, mode, link, brandName }))}`;
 }
 
 export const SOCIAL_FIELDS = PLATFORMS.map(({ key, label, Icon, phone }) => ({ key, label, Icon, phone: Boolean(phone) }));

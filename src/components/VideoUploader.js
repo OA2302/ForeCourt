@@ -3,13 +3,16 @@ import { IUpload, ITrash } from './Icons';
 import { Spinner, toast } from './Ui';
 import { videoEmbedUrl } from '../lib/video';
 
-const MAX_MB = 80;
+// The most a free Supabase plan takes in one file, and about two minutes at 720p.
+const MAX_MB = 50;
 
 /**
  * One walkaround video per vehicle — a link (YouTube, Vimeo, anywhere else
  * they already host it) always works; a direct file upload is offered too
- * where the backend actually has somewhere to put it (Supabase live mode —
- * demo mode's whole storage budget is a few MB, nowhere near a video file).
+ * where the backend actually has somewhere to put it, and the platform has
+ * switched uploads on (platform_settings.video_uploads). A link is the
+ * better choice anyway on mobile data: YouTube picks the quality to suit the
+ * buyer's connection, and the file costs this platform nothing to serve.
  */
 export default function VideoUploader({ video, onChange, onUpload, disabled }) {
   const fileInput = useRef(null);
@@ -72,6 +75,9 @@ export default function VideoUploader({ video, onChange, onUpload, disabled }) {
             {busy ? <><Spinner size={14} />Uploading…</> : <><IUpload />or upload a file, up to {MAX_MB} MB</>}
           </button>
         </>
+      )}
+      {!onUpload && (
+        <span className="hint">Paste a YouTube or Vimeo link. It plays on any phone and uses less of your buyers’ data.</span>
       )}
     </div>
   );

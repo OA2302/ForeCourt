@@ -10,9 +10,9 @@ const MAX_TOPIC = 80;
 const MAX_BODY = 600;
 
 const EXAMPLES = [
-  ['Part exchange', 'We take part exchange on anything, including bikes and vans. Bring the V5 and we’ll value it the same day.'],
-  ['Where to park', 'There’s free customer parking behind the showroom. Come in off Mill Lane, not the main road.'],
-  ['Warranty', 'Every car leaves with 12 months’ MOT and 6 months’ parts-and-labour warranty. We can extend it to 2 years for £349.'],
+  ['Swaps', 'We accept swaps on most cars, including SUVs and buses. Bring the car and its papers and we’ll check it the same day.'],
+  ['Where to park', 'There’s free parking inside our compound. Come in through the main gate, not the side street.'],
+  ['Warranty', 'Every car comes with a 3-month engine and gearbox warranty. We can extend it to 12 months for ₦150,000.'],
 ];
 
 /**
@@ -248,14 +248,14 @@ function NoteForm({ note, dealershipId, onDone }) {
       <div className="field">
         <label className="label" htmlFor="kn-topic">What it’s about</label>
         <input id="kn-topic" className="input" value={topic} maxLength={MAX_TOPIC} disabled={busy}
-          placeholder="Part exchange" onChange={(e) => setTopic(e.target.value)} />
+          placeholder="Swaps" onChange={(e) => setTopic(e.target.value)} />
         <span className="hint">Just for you: a few words so you can find it again.</span>
       </div>
 
       <div className="field">
         <label className="label" htmlFor="kn-body">What the assistant should know</label>
         <textarea id="kn-body" className="input" rows={4} value={body} maxLength={MAX_BODY} disabled={busy}
-          placeholder="We take part exchange on anything, including bikes and vans. Bring the V5 and we’ll value it the same day."
+          placeholder="We accept swaps on most cars, including SUVs and buses. Bring the car and its papers and we’ll check it the same day."
           onChange={(e) => setBody(e.target.value)} />
         <span className="hint">
           Write it as a fact, the way you’d tell a new member of staff. {MAX_BODY - body.length} characters left.

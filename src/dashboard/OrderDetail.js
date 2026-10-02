@@ -1,5 +1,5 @@
 import { ICheck, ICard, ITag } from '../components/Icons';
-import { date, shortDate, dateTime } from '../lib/format';
+import { date, shortDate, dateTime, distance } from '../lib/format';
 import { moneyIn } from '../lib/money';
 import { financeQuote } from '../lib/pricing';
 
@@ -109,12 +109,12 @@ export default function OrderDetail({ row, kind, dealership, onBack, onNote, chi
             </div>
           )}
 
-          {/* ── Part exchange ───────────────────────── */}
+          {/* ── Car to swap ──────────────────────────── */}
           {row.pxWanted && (
             <div className="od-block">
-              <div className="od-h"><ITag />Part exchange</div>
-              <Row k="Registration" v={row.pxReg ? <span className="mono">{row.pxReg}</span> : '—'} />
-              <Row k="Mileage" v={row.pxMileage ? `${Number(row.pxMileage).toLocaleString()} mi` : '—'} />
+              <div className="od-h"><ITag />Car to swap</div>
+              <Row k="Plate number" v={row.pxReg ? <span className="mono">{row.pxReg}</span> : '—'} />
+              <Row k="Mileage" v={distance(row.pxMileage, dealership)} />
               <Row k="Notes" v={row.pxNotes} wide />
             </div>
           )}
