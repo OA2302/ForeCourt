@@ -169,11 +169,13 @@ export default function VehicleDetail({
     <>
       <div className="detail-scrim" onClick={onClose} />
       <aside className="detail" role="dialog" aria-modal="true" aria-label={vehicle.name}>
-        {/* Outside the scroll, so it is always there to close the panel. */}
-        <button className="detail-x" onClick={onClose} aria-label="Close"><IClose /></button>
-
         <div ref={scroller} onScroll={onBodyScroll} style={{ '--stick-top': `${stickTop}px` }}
           className={`detail-scroll${showTabs ? ' has-tabs' : ''}${stacked ? ' stacked' : ''}`}>
+          {/* Stuck to the top of the scroll, so it is always there to close the
+              panel, and inside it, so it never sits on a laptop's scrollbar. */}
+          <div className="detail-x-hold">
+            <button className="detail-x" onClick={onClose} aria-label="Close"><IClose /></button>
+          </div>
           <div className="detail-gal">
             {images.length > 0 ? (
               <div className="gal-track" ref={track} onScroll={onScroll}

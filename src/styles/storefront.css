@@ -167,9 +167,12 @@
 @keyframes slideIn{from{transform:translateX(100%)}to{transform:none}}
 /* Capped, so a tall photo cannot eat a short window and bury the buttons.
    `contain` because cropping someone's car in half is not a design choice. */
+/* The width is set, not left automatic: with an automatic width, max-height
+   and aspect-ratio together narrow the photo on a short laptop screen
+   instead of just capping its height. */
 .detail-gal{
-  position:relative;aspect-ratio:16/10;max-height:42vh;
-  background:#15171c;flex-shrink:0;
+  position:relative;width:100%;aspect-ratio:16/10;max-height:42vh;
+  background:#15171c;
 }
 /* A scroll-snap track: swipe on a phone, arrows on a laptop, one mechanism.
    scroll-behavior stays auto so a finger drag is not fought by smooth
@@ -212,8 +215,9 @@
 .pv-arrow:disabled{opacity:.25;cursor:default}
 .pv-prev{left:16px}.pv-next{right:16px}
 @media(hover:none){.pv-arrow{display:none}}
+.detail-x-hold{position:sticky;top:0;height:0;z-index:5}
 .detail-x{
-  position:absolute;top:6px;right:10px;z-index:5;width:34px;height:34px;border-radius:50%;
+  position:absolute;top:6px;right:10px;width:34px;height:34px;border-radius:50%;
   display:grid;place-items:center;background:rgba(255,255,255,0.94);
   backdrop-filter:blur(6px);box-shadow:var(--sh);color:var(--ink);transition:transform .15s;
 }
