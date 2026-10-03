@@ -230,9 +230,9 @@ export default function Inventory({ dealership, vehicles, orders = [], bookings 
                       <div className="inv-name">{v.name}</div>
                       <div className="inv-meta">{v.year} · {v.bodyType} · {distance(v.mileage, dealership)}</div>
                       {chats[v.id] > 0 && (
-                        <div className="inv-meta" title="People who opened a WhatsApp chat about this car, last 30 days">
+                        <div className="inv-meta" title="People who tapped the WhatsApp link on this car, last 30 days">
                           <IWhatsApp width={12} height={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                          {chats[v.id]} WhatsApp chat{chats[v.id] === 1 ? '' : 's'} in 30 days
+                          {chats[v.id]} WhatsApp tap{chats[v.id] === 1 ? '' : 's'} in 30 days
                         </div>
                       )}
                     </div>

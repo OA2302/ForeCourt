@@ -143,9 +143,9 @@ const LIMIT_REPLY = (d: Record<string, unknown>, which: string) => {
 /** Miles for pound and dollar storefronts, kilometres everywhere else: distanceUnit() in src/lib/format.js. */
 const unit = (d: Record<string, unknown>) => (['GBP', 'USD'].includes(String(d.currency || '').toUpperCase()) ? 'mi' : 'km');
 
-/** How firm the price is, as the dealer marked it, in words the model can't misread. */
-const PRICE_WORDS: Record<string, string> = {
-  negotiable: 'price negotiable', slightly: 'price slightly negotiable', fixed: 'FIXED PRICE, not negotiable',
+/** The words on the WhatsApp link under each car, as the dealer picked them: WA_LABELS in src/lib/social.js. */
+const WA_WORDS: Record<string, string> = {
+  ask: 'Ask about this car', chat: 'Chat on WhatsApp', dealer: 'WhatsApp the dealer',
 };
 
 const money = (n: unknown, currency: string) => {
@@ -341,7 +341,6 @@ function vehicleLine(v: Record<string, unknown>, d: Record<string, unknown>, hel
       `SALE ${money(v.price, cur)}`,
       Number(v.was_price) > Number(v.price) && `(was ${money(v.was_price, cur)})`,
       Number(v.warranty_months) > 0 && `${v.warranty_months}-month warranty`,
-      PRICE_WORDS[String(v.price_terms || '')],
       d.finance_enabled && v.finance_available && 'finance available',
       `[${saleLabel(v, held)}]`,
     ].filter(Boolean).join(' '));
@@ -375,7 +374,7 @@ function indexLine(v: Record<string, unknown>, d: Record<string, unknown>, held:
   const bits = [`${v.year ?? ''} ${v.name}`.trim()];
   const sells = Boolean(d.sells && v.for_sale && Number(v.price) > 0);
   const rents = Boolean(d.rents && v.for_rent && Number(v.daily_rate) > 0);
-  if (sells) bits.push(`${money(v.price, cur)} [${saleLabel(v, held)}]${PRICE_WORDS[String(v.price_terms || '')] ? `, ${PRICE_WORDS[String(v.price_terms)]}` : ''}`);
+  if (sells) bits.push(`${money(v.price, cur)} [${saleLabel(v, held)}]`);
   else bits.push('NOT FOR SALE');
   if (rents) bits.push(`hire ${money(v.daily_rate, cur)}/day${hireDates(taken) ? ` (${hireDates(taken)})` : ''}`);
   else bits.push('NOT FOR HIRE');
@@ -479,7 +478,7 @@ function dealershipBlock(d: Record<string, unknown>) {
     d.address && `Address: ${d.address}`,
     d.phone && `Phone: ${d.phone}`,
     d.email && `Email: ${d.email}`,
-    d.social_whatsapp && `WhatsApp: ${String(d.social_whatsapp).trim()}${d.wa_on_cars !== false ? '. Every car has a "Negotiate on WhatsApp" link under it that opens a chat with this number' : ''}`,
+    d.social_whatsapp && `WhatsApp: ${String(d.social_whatsapp).trim()}${d.wa_on_cars !== false ? `. Every car has a "${WA_WORDS[String(d.wa_label)] || WA_WORDS.ask}" link under it that opens a chat with this number` : ''}`,
     socialName(d.social_instagram, true) && `Instagram: ${socialName(d.social_instagram, true)}`,
     socialName(d.social_facebook, false) && `Facebook: ${socialName(d.social_facebook, false)}`,
     socialName(d.social_tiktok, true) && `TikTok: ${socialName(d.social_tiktok, true)}`,

@@ -26,8 +26,8 @@ alter table public.dealerships
 -- ── All five: samples, and never lapsing ────────────────────────────────────
 update public.dealerships
    set is_demo        = true,
-       -- The platform owner's own WhatsApp, so "Negotiate on WhatsApp" on
-       -- any sample car opens a real chat to test with.
+       -- The platform owner's own WhatsApp, so the WhatsApp link on any
+       -- sample car opens a real chat to test with.
        social_whatsapp = '+2348134990495',
        wa_on_cars     = true,
        plan_status    = 'active',

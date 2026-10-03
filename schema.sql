@@ -1754,13 +1754,15 @@ create policy storefront_visits_read on public.storefront_visits
   for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
 
 -- ── WhatsApp from a car ───────────────────────────────────────────────────
--- Each car can carry a "Negotiate on WhatsApp" link to the dealer's own
--- number, with the message already typed. The dealer can switch it off.
--- price_terms is the tag Nigerian listings carry: negotiable, slightly
--- negotiable, or fixed. Null says nothing either way.
+-- Each car can carry a WhatsApp link to the dealer's own number, with the
+-- message already typed. The dealer can switch it off, and picks what it
+-- says: 'ask' is "Ask about this car", 'chat' is "Chat on WhatsApp" and
+-- 'dealer' is "WhatsApp the dealer" (WA_LABELS in src/lib/social.js).
 alter table public.dealerships add column if not exists wa_on_cars boolean not null default true;
-alter table public.vehicles
-  add column if not exists price_terms text check (price_terms in ('negotiable', 'slightly', 'fixed'));
+alter table public.dealerships
+  add column if not exists wa_label text not null default 'ask' check (wa_label in ('ask', 'chat', 'dealer'));
+-- The negotiable / fixed price tag a car could carry, since taken out.
+alter table public.vehicles drop column if exists price_terms;
 
 -- How many people opened a WhatsApp chat about each car, once per person per
 -- car per day, told apart the same way visitors are and thrown away after two

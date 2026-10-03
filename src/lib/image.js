@@ -13,11 +13,30 @@ export const prettySize = (bytes) => (bytes > 1024 * 1024
   ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
   : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
+// Some phone pickers hand a photo over with no type at all, so the name counts too.
+const IMAGE_NAME = /\.(jpe?g|png|webp|avif|heic|heif|gif|bmp)$/i;
+const isHeic = (file) => /hei[cf]/i.test(file.type || '') || /\.hei[cf]$/i.test(file.name || '');
+
+function checkFile(file) {
+  if (!file) throw new Error('No file chosen.');
+  if (!/^image\//.test(file.type || '') && !IMAGE_NAME.test(file.name || '')) {
+    throw new Error('Pick a photo: JPG, PNG or WEBP.');
+  }
+}
+
 const loadImage = (file) => new Promise((resolve, reject) => {
   const url = URL.createObjectURL(file);
   const img = new Image();
   img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-  img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file is not an image we can read.')); };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    // Samsung and some other Android phones save HEIC when "High efficiency
+    // pictures" is on, and Chrome on Android cannot open it.
+    reject(new Error(isHeic(file)
+      ? 'This photo is saved as HEIC, which this browser can\'t open. In your camera settings, turn off '
+        + '"High efficiency pictures" so photos save as JPG, then take or pick it again.'
+      : 'That file is not a photo we can read.'));
+  };
   img.src = url;
 });
 
@@ -40,32 +59,27 @@ async function canWebp() {
 }
 
 const EXT = { 'image/webp': '.webp', 'image/jpeg': '.jpg', 'image/png': '.png' };
+// What the storage bucket takes as it is, for a file small enough to keep.
+const KEEPABLE = ['image/jpeg', 'image/png', 'image/webp'];
 
-async function shrink(file, { max, limit, quality, keepAlpha, min = 0 }) {
-  if (!file) throw new Error('No file chosen.');
-  if (!/^image\//.test(file.type || '')) throw new Error('Pick an image: PNG, JPG or WEBP.');
-
-  if (AS_IS.includes(file.type)) {
-    if (file.size > limit) throw new Error(`That file is ${prettySize(file.size)}. Keep it under ${prettySize(limit)}.`);
-    return file;
-  }
-
-  const img = await loadImage(file);
-  // A small photo can only be stretched to fill the listing, and stretched
-  // is blurry. Better to say so now than to have buyers squint at it.
-  if (min && Math.max(img.width, img.height) < min) {
-    throw new Error(`That photo is only ${img.width} by ${img.height} pixels, so it would look blurry. `
-      + `Use the original photo from your phone or camera, at least ${min} pixels across, not a screenshot.`);
-  }
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
-
+/** The picture drawn no bigger than `max` pixels on its long side. */
+function drawTo(source, width, height, max) {
+  const scale = Math.min(1, max / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(img.width * scale));
-  canvas.height = Math.max(1, Math.round(img.height * scale));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return { canvas, scale };
+}
 
+// An iPhone caps the memory all of a page's canvases can hold together, and
+// gives a canvas's share back only when it gets round to it. Shrinking one to
+// nothing hands it back at once, so photo nine doesn't fail where one worked.
+const release = (canvas) => { canvas.width = 0; canvas.height = 0; };
+
+async function toFile(canvas, file, { quality, limit, keepAlpha = false, scale = 0 }) {
   // Transparency rules the format out: WebP keeps alpha, but a mark that has
   // to survive an old inbox or an email client is safer as a PNG.
   const type = keepAlpha && file.type !== 'image/jpeg'
@@ -73,15 +87,41 @@ async function shrink(file, { max, limit, quality, keepAlpha, min = 0 }) {
     : (await canWebp()) ? 'image/webp' : 'image/jpeg';
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
-  if (!blob) return file;
+  // A phone that ran short of memory hands back nothing at all.
+  if (!blob) throw new Error('This phone ran short of memory getting that photo ready. Try adding fewer at a time.');
   if (blob.size > limit) throw new Error('That image is too heavy even after resizing. Try a simpler one.');
 
   // Re-encoding can make a small, already-optimised file bigger. Keep
   // whichever is smaller, as long as the original was not oversized.
-  if (scale === 1 && file.size <= blob.size) return file;
+  if (scale === 1 && KEEPABLE.includes(file.type) && file.size <= blob.size) return file;
 
   const name = (file.name || 'image').replace(/\.[^.]+$/, '') + (EXT[blob.type] || '.jpg');
   return new File([blob], name, { type: blob.type });
+}
+
+// A small photo can only be stretched to fill the listing, and stretched is
+// blurry. Better to say so now than to have buyers squint at it.
+function checkSize(img, min) {
+  if (min && Math.max(img.naturalWidth, img.naturalHeight) < min) {
+    throw new Error(`That photo is only ${img.naturalWidth} by ${img.naturalHeight} pixels, so it would look blurry. `
+      + `Use the original photo from your phone or camera, at least ${min} pixels across, not a screenshot.`);
+  }
+}
+
+async function shrink(file, { max, limit, quality, keepAlpha, min = 0 }) {
+  checkFile(file);
+  if (AS_IS.includes(file.type)) {
+    if (file.size > limit) throw new Error(`That file is ${prettySize(file.size)}. Keep it under ${prettySize(limit)}.`);
+    return file;
+  }
+  const img = await loadImage(file);
+  checkSize(img, min);
+  const { canvas, scale } = drawTo(img, img.naturalWidth, img.naturalHeight, max);
+  try {
+    return await toFile(canvas, file, { quality, limit, keepAlpha, scale });
+  } finally {
+    release(canvas);
+  }
 }
 
 /** A storefront mark: small, square-ish, transparency preserved. */
@@ -89,25 +129,44 @@ export const prepareLogo = (file) =>
   shrink(file, { max: 512, limit: 2 * 1024 * 1024, quality: 0.92, keepAlpha: true });
 
 /**
- * A vehicle photo. 1600px is more than any screen draws it at — the detail
- * panel is about 560 CSS pixels, so 1120 on a retina display — and 0.82 is
- * where a photograph stops losing anything the eye can find. Measured on the
- * live site, the old 1920px/0.92 JPEGs came out at 257 KB each; this lands
- * nearer 90. 0.86 buys back fine detail in paintwork and badges for about 15
- * per cent more, and anything under 1000px is refused rather than stretched.
+ * A vehicle photo, and the same photo again small enough for a card, from
+ * one opening of the file.
+ *
+ * The full one is 1600px: more than any screen draws it at — the detail
+ * panel is about 560 CSS pixels, so 1120 on a retina display — at 0.86, which
+ * keeps the fine detail in paintwork and badges. Anything under 1000px is
+ * refused rather than stretched.
+ *
+ * The card one is 760px. A card is about 340 CSS pixels wide on a phone, so
+ * 680 on a retina one; 760 covers that and the wider cards on a laptop. It is
+ * offered through srcset beside the full one, so the grid downloads the
+ * small file and the big one only loads when somebody opens the car.
+ *
+ * It used to open the original twice, at the same time. A 50 or 108
+ * megapixel phone photo takes 200 to 430 MB to hold open, and twice that
+ * could crash the tab on a budget phone. Now it is opened once, drawn at
+ * 1600, and the card is drawn from that.
  */
-export const preparePhoto = (file) =>
-  shrink(file, { max: 1600, limit: 6 * 1024 * 1024, quality: 0.86, keepAlpha: false, min: 1000 });
-
-/**
- * The same photo again, small enough for a card in a grid. A card is about
- * 340 CSS pixels wide on a phone, so 680 on a retina one; 760 covers that and
- * the wider cards on a laptop. Offered to the browser through srcset beside
- * the full one, so it downloads the small file for the grid and the big one
- * only when somebody opens the car.
- */
-export const prepareCardPhoto = (file) =>
-  shrink(file, { max: 760, limit: 1024 * 1024, quality: 0.78, keepAlpha: false });
+export async function preparePhotos(file) {
+  checkFile(file);
+  const img = await loadImage(file);
+  checkSize(img, 1000);
+  const big = drawTo(img, img.naturalWidth, img.naturalHeight, 1600);
+  img.onerror = null;
+  img.src = '';   // let go of the full-size original
+  try {
+    const full = await toFile(big.canvas, file, { quality: 0.86, limit: 6 * 1024 * 1024, scale: big.scale });
+    const small = drawTo(big.canvas, big.canvas.width, big.canvas.height, 760);
+    try {
+      const card = await toFile(small.canvas, file, { quality: 0.78, limit: 1024 * 1024 });
+      return { full, card };
+    } finally {
+      release(small.canvas);
+    }
+  } finally {
+    release(big.canvas);
+  }
+}
 
 /**
  * Demo mode has no bucket, so photos are inlined as data URLs in localStorage —

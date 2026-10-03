@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { IUpload, ITrash, IPlus, IArrow, ICheck } from './Icons';
 import { Spinner, toast } from './Ui';
-import { preparePhoto, prepareCardPhoto } from '../lib/image';
+import { preparePhotos } from '../lib/image';
 
 /**
  * Vehicle photography, the way a dealer actually works: drop a folder of shots
@@ -11,6 +11,17 @@ import { preparePhoto, prepareCardPhoto } from '../lib/image';
  *
  * Pasting a URL still works for stock photography, but it is the side door now.
  */
+/** What went wrong, in words a dealer can act on rather than the storage error. */
+export function uploadError(err) {
+  const m = String(err?.message || err || '');
+  if (/exceeded the maximum allowed size|payload too large|413/i.test(m)) return 'That file is too big to upload.';
+  if (/mime type|not supported/i.test(m)) return 'That type of file can\'t be uploaded. Use a JPG or PNG photo.';
+  if (/failed to fetch|network|load failed|timed? ?out/i.test(m)) {
+    return 'The upload didn\'t get through. Check your connection and try again.';
+  }
+  return m.replace(/^upload(Photo|Video): /, '') || 'That didn\'t upload. Try again.';
+}
+
 export default function PhotoUploader({ photos = [], onChange, onUpload, disabled, max = 12 }) {
   const fileInput = useRef(null);
   const [busy, setBusy] = useState(0);
@@ -31,11 +42,10 @@ export default function PhotoUploader({ photos = [], onChange, onUpload, disable
     const added = [];
     for (const file of list) {
       try {
-        // Both renditions come off the same original, in parallel.
-        const [full, card] = await Promise.all([preparePhoto(file), prepareCardPhoto(file)]);
+        const { full, card } = await preparePhotos(file);
         added.push(await onUpload(full, card));
       } catch (err) {
-        toast(err.message, 'error');
+        toast(uploadError(err), 'error');
       }
       setBusy((n) => n - 1);
     }
@@ -75,7 +85,9 @@ export default function PhotoUploader({ photos = [], onChange, onUpload, disable
         onDragLeave={() => setOver(false)}
         onDrop={drop}
       >
-        <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/avif"
+        {/* image/* so a phone opens its own photo picker, gallery and camera,
+            rather than a file browser that greys out half the photos. */}
+        <input ref={fileInput} type="file" accept="image/*"
           multiple onChange={pick} style={{ display: 'none' }} />
 
         {busy > 0 ? (
@@ -83,7 +95,7 @@ export default function PhotoUploader({ photos = [], onChange, onUpload, disable
         ) : (
           <>
             <span className="dropzone-ic"><IUpload /></span>
-            <div className="dropzone-h">Drag photos here, or</div>
+            <div className="dropzone-h drag-only">Drag photos here, or</div>
             <button type="button" className="btn btn-primary btn-sm" disabled={disabled || room <= 0}
               onClick={() => fileInput.current?.click()}>
               Choose photos

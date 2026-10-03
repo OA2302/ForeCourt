@@ -47,7 +47,7 @@ c as (
     ('column: orders.transfer_sent_at',         'orders',            'transfer_sent_at', 'A buyer cannot say they have sent a transfer.'),
     ('column: bookings.transfer_sent_at',       'bookings',          'transfer_sent_at', 'A buyer cannot say they have sent a transfer.'),
     ('column: dealerships.wa_on_cars',          'dealerships',       'wa_on_cars',    'Dealers cannot switch the WhatsApp link on cars off.'),
-    ('column: vehicles.price_terms',            'vehicles',          'price_terms',   'Cars cannot be marked negotiable or fixed price.'),
+    ('column: dealerships.wa_label',            'dealerships',       'wa_label',      'Dealers cannot choose what the WhatsApp link on cars says.'),
     ('column: platform_settings.video_uploads', 'platform_settings', 'video_uploads', 'Video uploads cannot be switched on or off.')
   ) as v(thing, tbl, col, detail)
 ),

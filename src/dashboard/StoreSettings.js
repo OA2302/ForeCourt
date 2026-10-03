@@ -7,7 +7,7 @@ import { slugify, tint, inkOn, distanceUnit } from '../lib/format';
 import { CURRENCIES, symbolFor } from '../lib/money';
 import { prepareLogo, isImageLogo } from '../lib/image';
 import { planFor } from '../lib/plans';
-import { SOCIAL_FIELDS, waNumber } from '../lib/social';
+import { SOCIAL_FIELDS, WA_LABELS, waNumber } from '../lib/social';
 import { Link } from '../lib/router';
 import Mark from '../components/Mark';
 
@@ -402,13 +402,22 @@ export default function StoreSettings({ dealership, reload }) {
           <label className="check" style={{ marginTop: 14 }}>
             <input type="checkbox" checked={form.waOnCars !== false} disabled={saving || !waNumber(form.socialWhatsapp, form)}
               onChange={(e) => set('waOnCars', e.target.checked)} />
-            <span><strong>Show “Negotiate on WhatsApp” on every car</strong><br />
+            <span><strong>Show a WhatsApp link on every car</strong><br />
               <span className="hint">
                 {waNumber(form.socialWhatsapp, form)
                   ? 'Buyers tap it and WhatsApp opens on your number, with a message naming the car and its price, and a link with its photo.'
                   : 'Add your WhatsApp number above to turn this on.'}
               </span></span>
           </label>
+          {waNumber(form.socialWhatsapp, form) && form.waOnCars !== false && (
+            <div className="field" style={{ marginTop: 12, maxWidth: 320 }}>
+              <label className="label">The link says</label>
+              <select className="input" value={WA_LABELS[form.waLabel] ? form.waLabel : 'ask'} disabled={saving}
+                onChange={(e) => set('waLabel', e.target.value)}>
+                {Object.entries(WA_LABELS).map(([key, words]) => <option key={key} value={key}>{words}</option>)}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 

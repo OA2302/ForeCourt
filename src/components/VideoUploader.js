@@ -1,10 +1,14 @@
 import { useRef, useState } from 'react';
 import { IUpload, ITrash } from './Icons';
 import { Spinner, toast } from './Ui';
+import { uploadError } from './PhotoUploader';
+import { prettySize } from '../lib/image';
 import { videoEmbedUrl } from '../lib/video';
 
-// The most a free Supabase plan takes in one file, and about two minutes at 720p.
+// The most a free Supabase plan takes in one file. A phone records about
+// 100 MB a minute at 1080p, so this is roughly 30 seconds of phone video.
 const MAX_MB = 50;
+const VIDEO_NAME = /\.(mp4|mov|webm|m4v)$/i;
 
 /**
  * One walkaround video per vehicle — a link (YouTube, Vimeo, anywhere else
@@ -23,15 +27,20 @@ export default function VideoUploader({ video, onChange, onUpload, disabled }) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!/^video\/(mp4|quicktime|webm)$/.test(file.type || '') && !VIDEO_NAME.test(file.name || '')) {
+      toast('Use an MP4 or MOV video, the kind your phone camera records.', 'error');
+      return;
+    }
     if (file.size > MAX_MB * 1024 * 1024) {
-      toast(`Keep it under ${MAX_MB} MB, which is a couple of minutes at a normal bitrate.`, 'error');
+      toast(`That video is ${prettySize(file.size)} and the most is ${MAX_MB} MB, about 30 seconds from a phone. `
+        + 'Post it on YouTube and paste the link instead: it plays better for buyers on mobile data.', 'error');
       return;
     }
     setBusy(true);
     try {
       onChange(await onUpload(file));
     } catch (err) {
-      toast(err.message, 'error');
+      toast(uploadError(err), 'error');
     }
     setBusy(false);
   };
@@ -68,7 +77,7 @@ export default function VideoUploader({ video, onChange, onUpload, disabled }) {
       </div>
       {onUpload && (
         <>
-          <input ref={fileInput} type="file" accept="video/mp4,video/quicktime,video/webm"
+          <input ref={fileInput} type="file" accept="video/*"
             onChange={pick} style={{ display: 'none' }} />
           <button type="button" className="btn btn-quiet btn-sm" disabled={disabled || busy}
             onClick={() => fileInput.current?.click()}>

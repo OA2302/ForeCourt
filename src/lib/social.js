@@ -138,33 +138,34 @@ export function contactLinks(dealership) {
 
 /**
  * The message a buyer sends from a car, already typed: hello, which car, the
- * price, and the one question Nigerian buyers actually ask, "what's your last
- * price?", unless the dealer has marked the price fixed. The link back to the
- * car goes on its own line, where WhatsApp turns it into a photo preview.
+ * price, and the question they would ask anyway. The link back to the car
+ * goes on its own line, where WhatsApp turns it into a photo preview. The
+ * buyer sees the dealer's storefront, never this platform's name, so the
+ * message says "your website".
  */
-export function whatsappText({ dealership, vehicle, mode, link, brandName }) {
+export function whatsappText({ dealership, vehicle, mode, link }) {
   const money = moneyIn(dealership?.currency);
   const car = [vehicle?.year, vehicle?.name].filter(Boolean).join(' ');
-  const fixed = vehicle?.priceTerms === 'fixed';
   const hello = dealership?.name ? `Hello ${dealership.name}, good day.` : 'Hello, good day.';
   const ask = mode === 'rent'
-    ? `I'd like to hire the ${car} (${money(vehicle?.dailyRate)} a day). ${fixed ? 'Is it free for the days I need?' : 'Is it free, and can we talk about the price?'}`
-    : `I saw this ${car} (${money(vehicle?.price)}) on your ${brandName || 'online'} page. ${fixed ? "Is it still available? I'd like to know more about it." : "Is it still available, and what's your last price?"}`;
+    ? `I'd like to hire the ${car} (${money(vehicle?.dailyRate)} a day). When is it available?`
+    : `I saw this ${car} (${money(vehicle?.price)}) on your website. Is it still available, and what's your last price?`;
   return [`${hello} ${ask}`, link].filter(Boolean).join('\n');
 }
 
-/** What the link under a car says: negotiating, unless the price is fixed. */
-export const whatsappLabel = (vehicle) => (vehicle?.priceTerms === 'fixed' ? 'Chat on WhatsApp' : 'Negotiate on WhatsApp');
+/** The words on the link under a car. The dealer picks them in Settings. */
+export const WA_LABELS = { ask: 'Ask about this car', chat: 'Chat on WhatsApp', dealer: 'WhatsApp the dealer' };
+export const whatsappLabel = (dealership) => WA_LABELS[dealership?.waLabel] || WA_LABELS.ask;
 
 /**
  * The chat link for one car, or null when the dealer has no usable WhatsApp
  * number or has switched the link off.
  */
-export function carWhatsapp({ dealership, vehicle, mode, link, brandName }) {
+export function carWhatsapp({ dealership, vehicle, mode, link }) {
   if (dealership?.waOnCars === false) return null;
   const number = waNumber(dealership?.socialWhatsapp, dealership);
   if (!number) return null;
-  return `https://wa.me/${number}?text=${encodeURIComponent(whatsappText({ dealership, vehicle, mode, link, brandName }))}`;
+  return `https://wa.me/${number}?text=${encodeURIComponent(whatsappText({ dealership, vehicle, mode, link }))}`;
 }
 
 export const SOCIAL_FIELDS = PLATFORMS.map(({ key, label, Icon, phone }) => ({ key, label, Icon, phone: Boolean(phone) }));

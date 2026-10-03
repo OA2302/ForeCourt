@@ -275,6 +275,8 @@
   background:var(--surface);border:1px solid var(--border);color:var(--muted);
 }
 .dropzone-h{font-size:13.5px;font-weight:600}
+/* A phone has nothing to drag from, only the button. */
+@media(hover:none){.drag-only{display:none}}
 
 .shot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
 .shot{

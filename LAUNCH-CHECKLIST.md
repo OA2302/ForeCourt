@@ -193,20 +193,27 @@ when a renewal tries it.
 
 ### 3i. WhatsApp on every car
 
-- [ ] On your phone, open a demo showroom and tap **Negotiate on WhatsApp** under
+- [ ] On your phone, open a demo showroom and tap **Ask about this car** under
       a car. WhatsApp opens on your number with the message typed: hello, the
-      car, its price, "what's your last price?", and a link to the car.
+      car, its price, "what's your last price?", and a link to the car. On a
+      car for hire it asks "When is it available?" instead.
 - [ ] A photo of the car shows in the chat once WhatsApp loads the link.
       (If you press send straight away, the link still works without it.)
 - [ ] Tapping that link opens the storefront on that car.
-- [ ] Mark a car **Fixed price** in its form: the card shows "Fixed price", the
-      link says **Chat on WhatsApp**, and the message doesn't ask for a last price.
-- [ ] The dashboard's **WhatsApp chats** goes up by one a few minutes later. It
+- [ ] Settings, **The link says**: pick **Chat on WhatsApp**, save, and every
+      car's link says that instead.
+- [ ] The dashboard's **WhatsApp taps** goes up by one a few minutes later. It
       doesn't count you while you're signed in as that dealership, so test from a
       private window or another phone.
 - [ ] Settings, WhatsApp number: type `0813…` and it says chats open on +234…;
       type something wrong and it says so. **Test it** opens the chat.
-- [ ] Switch off "Show Negotiate on WhatsApp on every car": the link disappears.
+- [ ] Switch off "Show a WhatsApp link on every car": the link disappears.
+- [ ] Open a car and tap a photo: it opens bigger. Swipe through them, and tap
+      the dark around the photo or the cross to close.
+- [ ] Open a car and tap the share button beside the heart. On a phone your share
+      menu opens; on a laptop it says the link is copied.
+- [ ] On your phone, add photos to a car: **Choose photos** opens your gallery,
+      and a few photos straight from the camera upload.
 - [ ] Mileage shows in **km** on naira storefronts. Checkout says **I have a car
       to swap** and asks for the **plate number**.
 - [ ] A photo smaller than 1000px is refused with a message. On Free, a ninth

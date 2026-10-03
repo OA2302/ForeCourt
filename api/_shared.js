@@ -29,8 +29,8 @@ async function lookup(slug, id) {
   if (!SLUG.test(String(slug || ''))) return { d: null, v: null };
   const [d] = (await rest(`dealerships?slug=eq.${encodeURIComponent(slug)}&select=id,slug,name,tagline,city,currency,logo&limit=1`)) || [];
   if (!d) return { d: null, v: null };
-  // Every column rather than a list: a column added later (price_terms was)
-  // must never make the whole lookup fail on a database that lacks it yet.
+  // Every column rather than a list: a column added or dropped later must
+  // never make the whole lookup fail on a database that doesn't match yet.
   const cols = '*';
   let v = null;
   if (UUID.test(String(id || ''))) {

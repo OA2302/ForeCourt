@@ -127,19 +127,21 @@ describe('WhatsApp from a car', () => {
     expect(wa.href).toBe('https://wa.me/2348134990495');
   });
 
-  it('asks for the last price, unless the price is fixed', () => {
-    const asked = whatsappText({ dealership: ng, vehicle: car, mode: 'sale', link, brandName: 'Forecourt' });
-    expect(asked).toBe(`Hello Eko Crown Motors, good day. I saw this 2020 Toyota Camry (₦18,500,000) on your Forecourt page. Is it still available, and what's your last price?
-${link}`);
-    const fixed = whatsappText({ dealership: ng, vehicle: { ...car, priceTerms: 'fixed' }, mode: 'sale', link, brandName: 'Forecourt' });
-    expect(fixed).toContain("Is it still available? I'd like to know more about it.");
-    expect(fixed).not.toContain('last price');
-    expect(whatsappText({ dealership: ng, vehicle: car, mode: 'rent', link })).toContain("I'd like to hire the 2020 Toyota Camry (₦60,000 a day)");
+  it('types the message a buyer would send, with the link on its own line', () => {
+    expect(whatsappText({ dealership: ng, vehicle: car, mode: 'sale', link })).toBe(
+      'Hello Eko Crown Motors, good day. I saw this 2020 Toyota Camry (₦18,500,000) on your website. '
+      + `Is it still available, and what's your last price?\n${link}`,
+    );
+    expect(whatsappText({ dealership: ng, vehicle: car, mode: 'rent', link })).toBe(
+      `Hello Eko Crown Motors, good day. I'd like to hire the 2020 Toyota Camry (₦60,000 a day). When is it available?\n${link}`,
+    );
   });
 
-  it('says negotiate, or chat for a fixed price', () => {
-    expect(whatsappLabel(car)).toBe('Negotiate on WhatsApp');
-    expect(whatsappLabel({ priceTerms: 'fixed' })).toBe('Chat on WhatsApp');
+  it('says what the dealer picked, and "Ask about this car" until they do', () => {
+    expect(whatsappLabel(ng)).toBe('Ask about this car');
+    expect(whatsappLabel({ ...ng, waLabel: 'chat' })).toBe('Chat on WhatsApp');
+    expect(whatsappLabel({ ...ng, waLabel: 'dealer' })).toBe('WhatsApp the dealer');
+    expect(whatsappLabel({ ...ng, waLabel: 'something else' })).toBe('Ask about this car');
   });
 
   it('is a wa.me link, and nothing when switched off or without a number', () => {

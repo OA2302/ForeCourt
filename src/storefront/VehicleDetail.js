@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { IClose, ICheck, IHeart, IShield, IKey, ICal, ICard, ITag, IArrow } from '../components/Icons';
+import { IClose, ICheck, IHeart, IShield, IKey, ICal, ICard, ITag, IArrow, IShare } from '../components/Icons';
+import { toast } from '../components/Ui';
 import Availability, { isOut } from '../components/Availability';
 import { distance, distanceUnit } from '../lib/format';
 import { moneyIn } from '../lib/money';
-import { rateCard, rentalTerms, financeQuote, depositDue, saleActions, priceTermsLabel } from '../lib/pricing';
-import WhatsAppLink from './WhatsAppLink';
+import { rateCard, rentalTerms, financeQuote, depositDue, saleActions } from '../lib/pricing';
+import WhatsAppLink, { carLink } from './WhatsAppLink';
+import PhotoViewer from './PhotoViewer';
 import { planFor } from '../lib/plans';
 import { videoEmbedUrl } from '../lib/video';
 import { imagesFor, descriptionFor, videoFor, stockFor } from '../lib/offer';
@@ -16,6 +18,7 @@ export default function VehicleDetail({
 }) {
   const [i, setI] = useState(0);
   const [tab, setTab] = useState('details');
+  const [viewing, setViewing] = useState(null);   // the photo open bigger, or null
   const images = imagesFor(vehicle, mode);
   const blurb = descriptionFor(vehicle, mode);
   const clip = videoFor(vehicle, mode);
@@ -67,6 +70,7 @@ export default function VehicleDetail({
 
   useEffect(() => {
     const h = (e) => {
+      if (viewing !== null) return;   // the photo viewer has the keys while it is open
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowLeft' && images.length > 1) prev();
       if (e.key === 'ArrowRight' && images.length > 1) next();
@@ -75,7 +79,24 @@ export default function VehicleDetail({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', h); document.body.style.overflow = prevOverflow; };
-  }, [onClose, prev, next, images.length]);
+  }, [onClose, prev, next, images.length, viewing]);
+
+  // A phone opens its own share menu (WhatsApp, status, messages). A laptop
+  // mostly has none, so it copies the link and says so.
+  const share = async () => {
+    const url = carLink(dealership, vehicle);
+    const title = [vehicle.year, vehicle.name].filter(Boolean).join(' ');
+    if (navigator.share) {
+      try { await navigator.share({ title, text: `${title} at ${dealership.name}`, url }); } catch { /* closed the menu */ }
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('Link copied. Paste it anywhere to share this car.');
+    } catch {
+      window.prompt('Copy this link to share the car', url);
+    }
+  };
 
   const specs = [
     ['Year', vehicle.year],
@@ -106,8 +127,11 @@ export default function VehicleDetail({
               aria-roledescription="carousel" aria-label={`${vehicle.name}, ${images.length} photos`}>
               {images.map((src, n) => (
                 <div className="gal-slide" key={src + n} aria-hidden={n !== i}>
-                  <img src={src} alt={`${vehicle.name}, view ${n + 1} of ${images.length}`}
-                    loading={n === 0 ? 'eager' : 'lazy'} draggable={false} />
+                  <button type="button" className="gal-open" onClick={() => setViewing(n)}
+                    tabIndex={n === i ? 0 : -1} aria-label={`Show photo ${n + 1} bigger`}>
+                    <img src={src} alt={`${vehicle.name}, view ${n + 1} of ${images.length}`}
+                      loading={n === 0 ? 'eager' : 'lazy'} draggable={false} />
+                  </button>
                 </div>
               ))}
             </div>
@@ -326,12 +350,11 @@ export default function VehicleDetail({
           )}
         </div>
 
-        {/* Talking price is a WhatsApp conversation in Nigeria, so it sits
-            right above the buttons rather than buried in a tab. */}
+        {/* Most buyers here would rather ask on WhatsApp, so it sits right
+            above the buttons rather than buried in a tab. */}
         {!isOwner && !out && (
           <div className="detail-wa">
-            {priceTermsLabel(vehicle) && <span className="pill pill-accent">{priceTermsLabel(vehicle)}</span>}
-            <WhatsAppLink dealership={dealership} vehicle={vehicle} mode={mode} className="grow" />
+            <WhatsAppLink dealership={dealership} vehicle={vehicle} mode={mode} />
           </div>
         )}
 
@@ -340,6 +363,9 @@ export default function VehicleDetail({
           <button className={`btn btn-ghost${isFav ? ' on' : ''}`} onClick={() => onFav(vehicle.id)}
             style={{ color: isFav ? 'var(--red)' : undefined }} title={isFav ? 'Saved' : 'Save this one'}>
             <IHeart filled={isFav} />
+          </button>
+          <button className="btn btn-ghost" onClick={share} title="Share this car" aria-label="Share this car">
+            <IShare />
           </button>
 
           {isOwner ? (
@@ -370,6 +396,10 @@ export default function VehicleDetail({
           )}
         </div>
       </aside>
+
+      {viewing !== null && (
+        <PhotoViewer images={images} start={viewing} name={vehicle.name} onClose={() => setViewing(null)} />
+      )}
     </>
   );
 }

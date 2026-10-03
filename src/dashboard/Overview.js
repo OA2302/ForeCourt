@@ -43,8 +43,9 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
   const atLimit = vehicles.length >= plan.listings;
   const overflow = overflowCount(vehicles, dealership);
 
-  // WhatsApp chats opened from a car in the last 30 days, and the car people
-  // ask about most: the interest that never reaches the order book.
+  // Taps on the WhatsApp link under each car in the last 30 days, and the car
+  // tapped most: the interest that never reaches the order book. We see the
+  // tap, not whether the message was sent, so it is never called a chat.
   const [chats, setChats] = useState(null);
   useEffect(() => {
     let on = true;
@@ -71,8 +72,8 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
             note={`${bookings.length} booking${bookings.length !== 1 ? 's' : ''} all time`} />
         )}
         {dealership.socialWhatsapp && dealership.waOnCars !== false && (
-          <Stat label="WhatsApp chats" value={chatTotal} icon={<IWhatsApp />}
-            note={chatTotal ? `Last 30 days. Most asked about: ${topCar ? topCar.name : 'a car since removed'}` : 'Last 30 days, from the link on each car'} />
+          <Stat label="WhatsApp taps" value={chatTotal} icon={<IWhatsApp />}
+            note={chatTotal ? `Last 30 days. Most tapped: ${topCar ? topCar.name : 'a car since removed'}` : 'Last 30 days, from the link on each car'} />
         )}
         <Stat label="Needs attention" value={openOrders + openBookings} icon={<IChart />}
           note={openOrders + openBookings === 0 ? 'All caught up' : 'Pending confirmation'} />

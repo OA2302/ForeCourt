@@ -10,7 +10,6 @@
 const { lookup, brandName, money, unit, imageCandidates, fingerprint, UUID } = require('./_shared');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const PRICE_WORDS = { negotiable: 'Negotiable', slightly: 'Slightly negotiable', fixed: 'Fixed price' };
 
 module.exports = async (req, res) => {
   const slug = String(req.query.slug || '');
@@ -34,7 +33,6 @@ module.exports = async (req, res) => {
       v.condition,
       Number(v.mileage) > 0 && `${Number(v.mileage).toLocaleString('en-US')} ${unit(d.currency)}`,
       v.transmission,
-      PRICE_WORDS[v.price_terms],
     ].filter(Boolean).join(' · ');
   } else if (d) {
     title = d.name;

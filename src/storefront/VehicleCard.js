@@ -3,7 +3,7 @@ import { cardSrcSet } from '../lib/image';
 import Availability, { isOut } from '../components/Availability';
 import { distance } from '../lib/format';
 import { moneyIn } from '../lib/money';
-import { financeQuote, depositDue, saleActions, priceTermsLabel } from '../lib/pricing';
+import { financeQuote, depositDue, saleActions } from '../lib/pricing';
 import WhatsAppLink from './WhatsAppLink';
 import { imagesFor, stockFor } from '../lib/offer';
 
@@ -84,7 +84,6 @@ export default function VehicleCard({
 
         <div className="v-pillrow">
           <Availability vehicle={vehicle} mode={mode} held={held} mine={mine} />
-          {priceTermsLabel(vehicle) && <span className="pill pill-accent">{priceTermsLabel(vehicle)}</span>}
           {rent && vehicle.weeklyRate > 0 && (
             <span className="pill pill-grey">{money(vehicle.weeklyRate)} a week</span>
           )}

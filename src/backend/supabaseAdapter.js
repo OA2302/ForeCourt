@@ -59,7 +59,7 @@ const toDealership = (r) => r && ({
 
   reserveHoldHours: r.reserve_hold_hours ?? 48, reserveRefundable: r.reserve_refundable !== false,
   testDrives: r.test_drives !== false, partExchange: r.part_exchange !== false,
-  waOnCars: r.wa_on_cars !== false,
+  waOnCars: r.wa_on_cars !== false, waLabel: r.wa_label || 'ask',
   rentalExcess: r.rental_excess ?? null,
   rentalFuelPolicy: r.rental_fuel_policy || '',
   rentalCancelHours: r.rental_cancel_hours ?? 24,
@@ -91,6 +91,7 @@ const fromDealership = (d) => ({
   social_instagram: d.socialInstagram, social_facebook: d.socialFacebook,
   social_tiktok: d.socialTiktok, social_x: d.socialX, social_whatsapp: d.socialWhatsapp,
   ...(d.waOnCars !== undefined ? { wa_on_cars: d.waOnCars } : {}),
+  ...(d.waLabel !== undefined ? { wa_label: d.waLabel } : {}),
   ...(d.modes ? { sells: d.modes.sale, rents: d.modes.rent } : {}),
 });
 
@@ -112,7 +113,6 @@ const toVehicle = (r) => r && ({
   doors: r.doors ?? null, engine: r.engine || '', reg: r.reg || '', owners: r.owners ?? null,
   serviceHistory: r.service_history || '', warrantyMonths: r.warranty_months ?? null,
   financeAvailable: r.finance_available !== false,
-  priceTerms: r.price_terms || null,
 
   weeklyRate: r.weekly_rate ?? null, monthlyRate: r.monthly_rate ?? null,
   securityDeposit: r.security_deposit ?? null, mileageAllowance: r.mileage_allowance ?? null,
@@ -136,7 +136,6 @@ const fromVehicle = (v) => ({
   was_price: v.wasPrice ?? null, condition: v.condition, colour: v.colour, doors: v.doors ?? null,
   engine: v.engine, reg: v.reg, owners: v.owners ?? null, service_history: v.serviceHistory,
   warranty_months: v.warrantyMonths ?? null, finance_available: v.financeAvailable,
-  price_terms: v.priceTerms || null,
   weekly_rate: v.weeklyRate ?? null, monthly_rate: v.monthlyRate ?? null,
   security_deposit: v.securityDeposit ?? null, mileage_allowance: v.mileageAllowance ?? null,
   min_days: v.minDays ?? null, max_days: v.maxDays ?? null, min_age: v.minAge ?? null,
@@ -227,7 +226,7 @@ export async function updateDealership(id, patch) {
       acceptDeposit: 'accept_deposit', acceptFull: 'accept_full',
       depositPct: 'deposit_pct', depositFlat: 'deposit_flat', payoutAccount: 'payout_account',
       reserveHoldHours: 'reserve_hold_hours', reserveRefundable: 'reserve_refundable',
-      testDrives: 'test_drives', partExchange: 'part_exchange', waOnCars: 'wa_on_cars',
+      testDrives: 'test_drives', partExchange: 'part_exchange', waOnCars: 'wa_on_cars', waLabel: 'wa_label',
       rentalExcess: 'rental_excess', rentalFuelPolicy: 'rental_fuel_policy',
       rentalCancelHours: 'rental_cancel_hours', rentalLateFee: 'rental_late_fee',
       successMessage: 'success_message',
@@ -364,7 +363,7 @@ export async function updateVehicle(id, patch) {
     forSale: 'for_sale', forRent: 'for_rent', wasPrice: 'was_price', condition: 'condition',
     colour: 'colour', doors: 'doors', engine: 'engine', reg: 'reg', owners: 'owners',
     serviceHistory: 'service_history', warrantyMonths: 'warranty_months',
-    financeAvailable: 'finance_available', priceTerms: 'price_terms', weeklyRate: 'weekly_rate', monthlyRate: 'monthly_rate',
+    financeAvailable: 'finance_available', weeklyRate: 'weekly_rate', monthlyRate: 'monthly_rate',
     securityDeposit: 'security_deposit', mileageAllowance: 'mileage_allowance',
     minDays: 'min_days', maxDays: 'max_days', minAge: 'min_age', insuranceIncluded: 'insurance_included',
     video: 'video', rentStock: 'rent_stock', rentDescription: 'rent_description',
