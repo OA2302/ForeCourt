@@ -208,6 +208,9 @@ when a renewal tries it.
 - [ ] Settings, WhatsApp number: type `0813…` and it says chats open on +234…;
       type something wrong and it says so. **Test it** opens the chat.
 - [ ] Switch off "Show a WhatsApp link on every car": the link disappears.
+- [ ] Open a car on your phone and scroll: the photo moves away, **Details /
+      Ways to buy** stops at the top, the car's name stacks under it, and the
+      WhatsApp line and buttons stay at the bottom the whole time.
 - [ ] Open a car and tap a photo: it opens bigger. Swipe through them, and tap
       the dark around the photo or the cross to close.
 - [ ] Open a car and tap the share button beside the heart. On a phone your share
