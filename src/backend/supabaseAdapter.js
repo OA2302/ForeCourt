@@ -797,6 +797,13 @@ export const askAssistant = ({ slug, message, history, lastOffer }) =>
 export const sendFeedback = ({ slug, category, body, contact }) =>
   invokeAssistant({ action: 'feedback', slug, category, body, contact });
 
+/** A signed-in customer's saved chat with this storefront; `adopt` is the one they had signed out. */
+export const assistantHistory = ({ slug, adopt = [] }) =>
+  invokeAssistant({ action: 'history', slug, adopt });
+
+export const clearAssistantChat = ({ slug }) =>
+  invokeAssistant({ action: 'clear', slug });
+
 const toFeedback = (r) => r && ({
   id: r.id, dealershipId: r.dealership_id, customerId: r.customer_id || null,
   category: r.category, body: r.body, contact: r.contact || '', status: r.status, createdAt: r.created_at,

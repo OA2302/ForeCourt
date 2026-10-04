@@ -1972,9 +1972,11 @@ begin
     on conflict (key, window_start) do update set hits = assistant_usage.hits + 1 returning hits into n;
   if n > p_platform_day then return 'platform'; end if;
 
-  -- Keep the table small without a cron job: now and then, clear old windows.
+  -- Keep the tables small without a cron job: now and then, clear old
+  -- counters, and saved chats nobody has come back to in 90 days.
   if random() < 0.01 then
     delete from public.assistant_usage where window_start < now() - interval '3 days';
+    delete from public.assistant_chats where updated_at < now() - interval '90 days';
   end if;
   return null;
 end;
@@ -2045,6 +2047,23 @@ as $$
   on conflict (dealership_id, lower(question))
   do update set asks = public.assistant_gaps.asks + 1, last_at = now(), handled = false;
 $$;
+
+-- A signed-in customer's conversation with one dealership's assistant, so
+-- they can carry on where they left off, on any device. One row per customer
+-- per dealership: a chat with one showroom never turns up on another's. The
+-- assistant function is the only thing that reads or writes it (RLS on, no
+-- policies, nothing granted), so not even the dealership can read what a
+-- customer asked. Kept 90 days from the last message; "New conversation"
+-- deletes it, and so does deleting the account or the dealership.
+-- Signed-out visitors are never saved here.
+create table if not exists public.assistant_chats (
+  user_id       uuid not null references auth.users(id) on delete cascade,
+  dealership_id uuid not null references public.dealerships(id) on delete cascade,
+  messages      jsonb not null default '[]'::jsonb,
+  updated_at    timestamptz not null default now(),
+  primary key (user_id, dealership_id)
+);
+create index if not exists assistant_chats_by_age on public.assistant_chats (updated_at);
 
 -- Suspending a tenant or moving its plan happens as a plain table update from
 -- the console (updateDealership()), not through a dedicated RPC — a trigger
@@ -2915,12 +2934,14 @@ alter table public.assistant_usage         enable row level security;
 alter table public.dealer_feedback         enable row level security;
 alter table public.dealer_knowledge        enable row level security;
 alter table public.assistant_gaps          enable row level security;
+alter table public.assistant_chats         enable row level security;
+revoke all on public.assistant_chats from anon, authenticated;
 
 -- Staff can read what staff did. No insert/update/delete policy exists at
 -- all — log_action() is the only way a row gets written, and it runs as its
 -- owner regardless of RLS, so there is nothing here for a client to bypass.
--- Assistant counters: no policies at all. Only the edge function, running as
--- the service role, reads or writes them.
+-- Assistant counters and saved chats: no policies at all. Only the edge
+-- function, running as the service role, reads or writes them.
 
 -- Feedback belongs to the dealership it was sent to. They can read it and mark
 -- it read or archived; nobody writes it from a browser — the assistant function

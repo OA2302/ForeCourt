@@ -101,6 +101,14 @@
      get clipped mid-word at this size. */
   .filters .search-box .input::placeholder{color:transparent}
   .filters .select-box .input{padding-right:18px;background-position:right 5px center}
+  /* Until it is tapped, or holds a search, the search box is only its
+     magnifier, and the two filters share the rest: "All types" and
+     "Featured" in full, rather than "All b…" and "Feat…". Open, it takes
+     most of the row while they shrink to their icons. */
+  .filters .search-box{flex:0 0 44px;transition:flex-grow .2s ease}
+  .filters .search-box:focus-within,
+  .filters .search-box.has-q{flex:3 1 44px}
+  .filters .search-box:focus-within .input::placeholder{color:var(--faint)}
 }
 
 /* ── Vehicle grid ────────────────────────────────────────────── */
@@ -433,6 +441,14 @@
 }
 @media(max-width:680px){
   .icon-pill.nav-contact{display:grid}
+  /* The account button leads to orders too, and the shop's own name needs
+     the room more: with Orders beside it, it was cut to "Eko …". */
+  .nav-orders{display:none}
+  .store-brand-name{
+    white-space:normal;line-height:1.15;font-size:15px;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  }
+  .store-brand-city{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 }
 .powered{
   display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:var(--r-full);

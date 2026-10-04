@@ -190,6 +190,16 @@ when a renewal tries it.
 - [ ] The audit log shows the plan and status changes you just made.
 - [ ] Change a plan's price: the landing page and Billing show the new price.
 - [ ] On a Scale storefront, ask the assistant about a car. It answers (needs `GROQ_API_KEY`).
+- [ ] Joke with it ("which car gets me the most baddies 😂"). It plays along and
+      names cars, including one a step up, with photo cards. Ask "so only SUVs?"
+      on Eko Crown: it says no and names a saloon.
+- [ ] Ask why you can't negotiate. It never says "fixed price", and points to
+      the link under the car by its real words ("Ask about this car").
+- [ ] Signed in, chat, then open the same storefront on another device: the chat
+      is there. On another storefront it isn't. **New conversation** clears it
+      on both. Sign out: the chat leaves the screen.
+- [ ] `scripts/verify-schema.sql` says OK for `assistant_chats` and for
+      "a customer's saved assistant chat is readable only by the server".
 
 ### 3i. WhatsApp on every car
 

@@ -89,6 +89,7 @@ function db() {
   if (!cache.visitMarks) cache.visitMarks = {};
   if (!cache.waMarks) cache.waMarks = {};
   if (!Array.isArray(cache.waTaps)) cache.waTaps = [];
+  if (!cache.assistantChats) cache.assistantChats = {};
   if (!Array.isArray(cache.visits)) cache.visits = demoVisits(cache.dealerships || []);
   // Demo is local and free, so the assistant is simply on — the kill switch
   // exists for the real, per-message AI bill.
@@ -904,7 +905,34 @@ export async function askAssistant({ slug, message }) {
   } else {
     reply = `In demo mode I only know the basics. The live assistant would answer this from ${d.name}'s listings, so ${reach}.`;
   }
-  return { reply, sig: 'demo', feedbackDraft, offer, cars: shown, carsFor: shown.length ? (wantsHire || /hire/.test(text) ? 'rent' : 'sale') : null };
+  const carsFor = shown.length ? (wantsHire || /hire/.test(text) ? 'rent' : 'sale') : null;
+  const session = getSession();
+  if (session) {
+    // Saved per customer per storefront, as the live function saves it.
+    const key = `${session.userId}:${slug}`;
+    db().assistantChats[key] = [...(db().assistantChats[key] || []),
+      { role: 'user', text: String(message || '') }, { role: 'model', text: reply, offer, cars: shown, carsFor }].slice(-60);
+    save();
+  }
+  return { reply, sig: 'demo', feedbackDraft, offer, cars: shown, carsFor };
+}
+
+/** A signed-in demo customer's chat with one storefront; `adopt` is the one they had signed out. */
+export async function assistantHistory({ slug, adopt = [] }) {
+  await delay(150);
+  const session = getSession();
+  if (!session) return { messages: [], adopted: 0 };
+  const key = `${session.userId}:${slug}`;
+  const add = adopt.filter((m) => m.role === 'user' || m.role === 'model').map(({ role, text }) => ({ role, text }));
+  db().assistantChats[key] = [...(db().assistantChats[key] || []), ...add].slice(-60);
+  save();
+  return { messages: db().assistantChats[key].map((m) => ({ ...m, sig: 'demo' })), adopted: add.length };
+}
+
+export async function clearAssistantChat({ slug }) {
+  const session = getSession();
+  if (session) { delete db().assistantChats[`${session.userId}:${slug}`]; save(); }
+  return { cleared: true };
 }
 
 export async function sendFeedback({ slug, category, body, contact }) {

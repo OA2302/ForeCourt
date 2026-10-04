@@ -19,6 +19,7 @@ t as (
     ('table: platform_payment_secrets','public.platform_payment_secrets','Pasting a platform payment key in the console will fail.'),
     ('table: dealer_knowledge',        'public.dealer_knowledge',        'The assistant page cannot save what you teach it.'),
     ('table: assistant_gaps',          'public.assistant_gaps',          'Questions the assistant could not answer are not recorded.'),
+    ('table: assistant_chats',         'public.assistant_chats',         'Signed-in customers lose their assistant chat when they leave the page.'),
     ('table: dealer_payouts',          'public.dealer_payouts',          'Dealerships cannot set up how they get paid.'),
     ('table: plan_cards',              'public.plan_cards',              'Plans cannot renew by themselves.'),
     ('table: plan_card_secrets',       'public.plan_card_secrets',       'A card cannot be kept for renewals.'),
@@ -143,6 +144,14 @@ results as (
                or has_function_privilege('anon', f, 'execute')
                or has_function_privilege('authenticated', f, 'execute')),
          'Anyone with the public key can run functions meant only for the server. Re-run schema.sql.'
+  union all
+  select 'a customer''s saved assistant chat is readable only by the server',
+         coalesce((select c.relrowsecurity
+                     and not has_table_privilege('anon', c.oid, 'select')
+                     and not has_table_privilege('authenticated', c.oid, 'select')
+                     and not exists (select 1 from pg_policy p where p.polrelid = c.oid)
+                     from pg_class c where c.oid = to_regclass('public.assistant_chats')), false),
+         'What customers asked the assistant could be read from a browser. Re-run schema.sql.'
   union all
   select 'orders and hires are priced by the database, not the buyer',
          (select count(*) = 2 from pg_trigger

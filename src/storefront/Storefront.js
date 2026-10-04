@@ -21,13 +21,15 @@ import VehicleDetail from './VehicleDetail';
 import CheckoutModal from './CheckoutModal';
 import Assistant from './Assistant';
 import Pager, { usePaged } from '../components/Pager';
+import useMediaQuery from '../lib/useMediaQuery';
 
+// `short` is what fits a phone's filter bar, a third of the width.
 const SORTS = [
-  { value: 'featured', label: 'Featured first' },
-  { value: 'price-asc', label: 'Price: low to high' },
-  { value: 'price-desc', label: 'Price: high to low' },
-  { value: 'year-desc', label: 'Newest year' },
-  { value: 'miles-asc', label: 'Lowest mileage' },
+  { value: 'featured', label: 'Featured first', short: 'Featured' },
+  { value: 'price-asc', label: 'Price: low to high', short: 'Lowest price' },
+  { value: 'price-desc', label: 'Price: high to low', short: 'Highest price' },
+  { value: 'year-desc', label: 'Newest year', short: 'Newest' },
+  { value: 'miles-asc', label: 'Lowest mileage', short: 'Lowest mileage' },
 ];
 
 export default function Storefront({ slug, car = null, session, onSession }) {
@@ -35,6 +37,8 @@ export default function Storefront({ slug, car = null, session, onSession }) {
   // answers in two places is what let a dealer be offered a Sign in button
   // while the order form already knew who they were.
   const signedIn = Boolean(session?.userId);
+  // The width the CSS calls a phone: the filters take their short words there.
+  const phone = useMediaQuery('(max-width: 680px)');
   const [dealership, setDealership] = useState(null);
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -371,7 +375,7 @@ export default function Storefront({ slug, car = null, session, onSession }) {
           <div className="store-nav-acts">
             {signedIn ? (
               <>
-                <Link to="/account/orders" className="btn btn-ghost btn-sm">Orders</Link>
+                <Link to="/account/orders" className="btn btn-ghost btn-sm nav-orders">Orders</Link>
                 <Link to="/account" className="icon-pill" title={session.email} aria-label="Your account">
                   <IUser />
                 </Link>
@@ -446,21 +450,22 @@ export default function Storefront({ slug, car = null, session, onSession }) {
       {/* ── Filters ─────────────────────────────────────────── */}
       <div className="filters" id="inventory">
         <div className="wrap filters-in">
-          <div className="search-box">
+          <div className={`search-box${q ? ' has-q' : ''}`}>
             <ISearch />
-            <input className="input" placeholder="Search make, model or body style…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="input" placeholder={phone ? 'Make or model…' : 'Search make, model or body style…'}
+              value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
           </div>
           <div className="select-box">
             <ICar />
             <select className="input" value={body} onChange={(e) => setBody(e.target.value)} aria-label="Body type">
-              <option value="">All body types</option>
+              <option value="">{phone ? 'All types' : 'All body types'}</option>
               {bodyTypes.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </div>
           <div className="select-box">
             <ISort />
             <select className="input" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
-              {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              {SORTS.map((s) => <option key={s.value} value={s.value}>{phone ? s.short : s.label}</option>)}
             </select>
           </div>
         </div>

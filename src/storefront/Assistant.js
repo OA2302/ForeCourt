@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { cardUrl } from '../lib/image';
-import { askAssistant, sendFeedback, LIVE } from '../backend';
+import { askAssistant, sendFeedback, assistantHistory, clearAssistantChat, LIVE } from '../backend';
 import { IChat, IClose, ISend, ICheck, ICar } from '../components/Icons';
 import { Spinner } from '../components/Ui';
 import { moneyIn, daysBetween } from '../lib/format';
@@ -19,17 +19,42 @@ const storeKey = (slug) => `forecourt.assistant.${slug}`;
 // open again when the visitor comes back rather than folded to its button.
 const reopenKey = (slug) => `forecourt.assistant.reopen.${slug}`;
 const TTL_MS = 24 * 60 * 60 * 1000;
-const load = (slug) => {
+// A signed-out chat this recent goes with them when they sign in: they were
+// mid-conversation, likely sent to sign in by the checkout. An older one
+// could be somebody else's at a shared computer, so it stays behind.
+const ADOPT_MS = 2 * 60 * 60 * 1000;
+
+const forget = (slug) => { try { localStorage.removeItem(storeKey(slug)); } catch { /* private mode */ } };
+/**
+ * This browser's copy of a signed-out conversation. Only those are written
+ * here, marked `guest`. A copy without the mark was written signed in, by an
+ * older version of this file, and can hold someone's orders, so it is
+ * deleted rather than shown to whoever uses this computer next.
+ */
+const read = (slug) => {
+  const none = { msgs: [], savedAt: 0 };
   try {
     const raw = JSON.parse(localStorage.getItem(storeKey(slug)));
-    if (!raw?.msgs || !raw.savedAt || Date.now() - raw.savedAt > TTL_MS) return [];
-    return raw.msgs;
-  } catch { return []; }
+    if (raw && !raw.guest) { forget(slug); return none; }
+    if (!raw?.msgs || !raw.savedAt || Date.now() - raw.savedAt > TTL_MS) return none;
+    return { msgs: raw.msgs, savedAt: raw.savedAt };
+  } catch { return none; }
 };
 const keep = (slug, msgs) => {
-  try { localStorage.setItem(storeKey(slug), JSON.stringify({ msgs: msgs.slice(-30), savedAt: Date.now() })); }
+  if (!msgs.length) { forget(slug); return; }
+  try { localStorage.setItem(storeKey(slug), JSON.stringify({ msgs: msgs.slice(-30), savedAt: Date.now(), guest: true })); }
   catch { /* private mode */ }
 };
+
+/**
+ * The conversation as history for the server: what was really said, each
+ * reply with its signature. A question that only ever got an error back (a
+ * limit, a dropped connection) is left out, or the next "hi" gets an answer
+ * to something the visitor has long since moved on from.
+ */
+const asHistory = (msgs) => msgs
+  .filter((m, i) => !m.local && !(m.role === 'user' && (!msgs[i + 1] || msgs[i + 1].error)))
+  .map(({ role, text, sig }) => ({ role, text, sig }));
 
 // Models like typographic hyphens and thin spaces ("2026‑10‑23", "9.9 %");
 // plain ones read the same and let the contact details below be found.
@@ -57,6 +82,7 @@ const digitsPattern = (value) => {
  */
 function linkTargets(d) {
   const targets = contactLinks(d).map((c) => ({
+    kind: c.key,
     re: (['phone', 'socialWhatsapp'].includes(c.key) && digitsPattern(c.display)) || escape(c.display),
     href: c.href,
     external: c.external,
@@ -81,6 +107,14 @@ function Linked({ text, targets }) {
       if (m && (!best || m.index < best.m.index || (m.index === best.m.index && m[0].length > best.m[0].length))) best = { m, t };
     }
     if (!best) { out.push(rest); break; }
+    // One number for calls and WhatsApp: straight after "WhatsApp" it opens
+    // WhatsApp, anywhere else it rings.
+    const lead = rest.slice(Math.max(0, best.m.index - 24), best.m.index);
+    if (best.t.kind === 'phone' && /whats\s?app\W*$/i.test(lead)) {
+      const number = best.m[0];
+      const wa = targets.find((t) => t.kind === 'socialWhatsapp' && t.re.test(number));
+      if (wa) best = { ...best, t: wa };
+    }
     if (best.m.index) out.push(rest.slice(0, best.m.index));
     out.push(
       <a key={out.length} className="asst-link" href={best.t.href}
@@ -159,12 +193,15 @@ function OfferCard({ offer, byId, money, onGo }) {
 /**
  * A dealership's own assistant, bottom-right on its storefront (Scale plan).
  *
- * The conversation lives in this browser's localStorage and nowhere else —
- * the server keeps no transcript. It's kept for 24 hours since the last
- * message, or until "New conversation" clears it. Replies come back signed,
- * and are sent back exactly as received, so the server can tell its own
- * words from anything edited in between. Messages marked `local` (the
- * greeting, errors, "sent") are shown but never sent as history.
+ * Signed out, the conversation lives in this browser's localStorage and
+ * nowhere else, for 24 hours since the last message or until "New
+ * conversation" clears it. Signed in, it is the account's: the server keeps
+ * it with this dealership alone, so it carries on from any device and never
+ * turns up on another showroom's storefront, and none of it is written to
+ * this browser. Replies come back signed, and are sent back exactly as
+ * received, so the server can tell its own words from anything edited in
+ * between. Messages marked `local` (errors, "sent") are shown but never sent
+ * as history.
  *
  * A reply can carry photo cards and a checkout card. Both stay on the message
  * they came with — answering "ok" to an offer doesn't take the button away —
@@ -174,7 +211,12 @@ function OfferCard({ offer, byId, money, onGo }) {
 export default function Assistant({ dealership, signedIn, vehicles = [], mode = 'sale', onOffer, onOpenCar }) {
   const slug = dealership.slug;
   const [open, setOpen] = useState(() => { try { return Boolean(sessionStorage.getItem(reopenKey(slug))); } catch { return false; } });
-  const [msgs, setMsgs] = useState(() => load(slug));
+  const [msgs, setMsgs] = useState(() => (signedIn ? [] : read(slug).msgs));
+  // Fetching the saved conversation, or deleting it: sending waits.
+  const [restoring, setRestoring] = useState(false);
+  // For the effect below that writes to localStorage, which must never write
+  // a signed-in conversation there.
+  const signedInNow = useRef(signedIn);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState(null);   // { category, text, contact }
@@ -190,7 +232,40 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
   const targets = useMemo(() => linkTargets(dealership), [dealership]);
 
   useEffect(() => { try { sessionStorage.removeItem(reopenKey(slug)); } catch { /* private mode */ } }, [slug]);
-  useEffect(() => { keep(slug, msgs); }, [slug, msgs]);
+
+  // Signing in, the account's saved conversation with this dealership comes
+  // back, and the one they were having signed out a moment ago goes on the
+  // end of it rather than vanishing. Signing out, the account's conversation
+  // leaves the screen with them. If the server can't be reached for it, the
+  // chat still works; it just isn't kept past this page.
+  useEffect(() => {
+    const was = signedInNow.current;
+    signedInNow.current = signedIn;
+    if (!signedIn) {
+      if (was) setMsgs(read(slug).msgs);
+      return undefined;
+    }
+    let live = true;
+    const guest = read(slug);
+    const adopt = Date.now() - guest.savedAt < ADOPT_MS ? asHistory(guest.msgs) : [];
+    setMsgs(adopt.length ? guest.msgs : []);
+    setRestoring(true);
+    assistantHistory({ slug, adopt })
+      .then(({ messages = [], adopted = 0 }) => {
+        if (!live) return;
+        forget(slug);
+        // What was handed over stays as it is on screen, photo cards and
+        // all, after everything saved before it. Had the server refused any
+        // of it, its own copy is the one to trust.
+        setMsgs((now) => (adopted === adopt.length ? [...messages.slice(0, messages.length - adopted), ...now] : messages));
+      })
+      .catch(() => { /* not reachable: carry on with what's on screen */ })
+      .finally(() => { if (live) setRestoring(false); });
+    return () => { live = false; };
+  }, [signedIn, slug]);
+
+  // Only a signed-out conversation is ever written to this browser.
+  useEffect(() => { if (!signedInNow.current) keep(slug, msgs); }, [slug, msgs]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [msgs, feedback, open, sending]);
 
   // Toasts live in the same corner; lift them clear while the button is here.
@@ -219,13 +294,9 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
 
   const send = useCallback(async (text) => {
     const message = String(text ?? draft).trim();
-    if (!message || sending) return;
+    if (!message || sending || restoring) return;
     setDraft('');
-    // A question that only ever got an error back (a limit, a dropped
-    // connection) isn't sent again — otherwise the next "hi" gets an answer
-    // to something the visitor has long since moved on from.
-    const answered = msgs.filter((m, i) => !m.local && !(m.role === 'user' && (!msgs[i + 1] || msgs[i + 1].error)));
-    const history = answered.slice(-10).map(({ role, text: t, sig }) => ({ role, text: t, sig }));
+    const history = asHistory(msgs).slice(-10);
     setMsgs((m) => [...m, { role: 'user', text: message }]);
     setSending(true);
     try {
@@ -247,7 +318,7 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
       setMsgs((m) => [...m, { role: 'model', text: err.message, local: true, error: true }]);
     }
     setSending(false);
-  }, [draft, sending, msgs, slug]);
+  }, [draft, sending, restoring, msgs, slug]);
 
   /**
    * Enter sends where there is a real keyboard, and starts a new line where
@@ -285,7 +356,15 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
 
   // "New conversation" starts a clean slate — an unsent feedback draft from
   // the conversation being cleared would be an orphan without it.
-  const resetConversation = () => { setMsgs([]); setFeedback(null); setDraft(''); };
+  const resetConversation = () => {
+    setMsgs([]); setFeedback(null); setDraft('');
+    forget(slug);
+    if (!signedIn) return;
+    // The saved copy goes too, before anything new is sent, so the next
+    // message can't land in the old conversation as it is deleted.
+    setRestoring(true);
+    clearAssistantChat({ slug }).catch(() => {}).finally(() => setRestoring(false));
+  };
 
   const submitFeedback = async () => {
     const body = feedback.text.trim();
@@ -344,7 +423,7 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
         {/* Written here, not by the model — opening the chat costs nothing. */}
         <div className="asst-msg model">{greeting}</div>
 
-        {msgs.length === 0 && (
+        {msgs.length === 0 && !restoring && (
           <div className="asst-starters">
             {starters.map((s) => (
               <button key={s} type="button" className="asst-chip" onClick={() => send(s)}>{s}</button>
@@ -369,7 +448,7 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
           </div>
         ))}
 
-        {sending && <div className="asst-msg model typing"><span /><span /><span /></div>}
+        {(sending || restoring) && <div className="asst-msg model typing"><span /><span /><span /></div>}
 
         {feedback && (
           <div className="asst-fb">
@@ -409,10 +488,10 @@ export default function Assistant({ dealership, signedIn, vehicles = [], mode = 
           onCompositionEnd={() => { composing.current = false; }}
           placeholder="Ask about a car…"
           maxLength={800}
-          disabled={sending}
+          disabled={sending || restoring}
           aria-label="Your message"
         />
-        <button type="submit" className="asst-send" disabled={sending || !draft.trim()} aria-label="Send message">
+        <button type="submit" className="asst-send" disabled={sending || restoring || !draft.trim()} aria-label="Send message">
           <ISend width={17} height={17} />
         </button>
       </form>

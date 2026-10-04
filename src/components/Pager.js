@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { IChevron } from './Icons';
+import useMediaQuery from '../lib/useMediaQuery';
 
 /**
  * Paging for anything long enough to scroll past.
@@ -15,26 +16,7 @@ const NARROW = '(max-width: 820px)';
 
 /** 20 or 21, following the viewport as it changes (a rotated phone counts). */
 export function usePageSize() {
-  const [narrow, setNarrow] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia
-      ? window.matchMedia(NARROW).matches
-      : false
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
-    const mq = window.matchMedia(NARROW);
-    const onChange = (e) => setNarrow(e.matches);
-    // Safari below 14 only has the deprecated form.
-    if (mq.addEventListener) mq.addEventListener('change', onChange);
-    else mq.addListener(onChange);
-    return () => {
-      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
-      else mq.removeListener(onChange);
-    };
-  }, []);
-
-  return narrow ? MOBILE_PAGE : DESKTOP_PAGE;
+  return useMediaQuery(NARROW) ? MOBILE_PAGE : DESKTOP_PAGE;
 }
 
 /**

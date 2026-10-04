@@ -128,7 +128,7 @@ const eko = {
   create: {
     slug: 'eko-crown-motors', name: 'Eko Crown Motors',
     tagline: 'Luxury SUVs and supercars in Lekki — to own, or to arrive in.',
-    city: 'Lagos, Nigeria', email: 'sales@ekocrownmotors.example', phone: '+234 816 400 2211',
+    city: 'Lagos, Nigeria', email: 'sales@ekocrownmotors.example', phone: '+234 813 499 0495',
     logo: '👑', accent: '#8a6d1d', sells: true, rents: true, plan: 'scale',
   },
   update: {
@@ -153,7 +153,7 @@ const eko = {
     success_message: 'Thank you — our team will call you shortly to confirm everything.',
     social_instagram: 'ekocrownmotors',
     social_tiktok: 'ekocrownmotors',
-    social_whatsapp: '+234 816 400 2211',
+    social_whatsapp: '+234 813 499 0495',
   },
   rent: { allowance: null, minAge: 18, insurance: true, minDays: 1 },
 };

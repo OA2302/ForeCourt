@@ -41,6 +41,16 @@ update public.dealerships
    'eko-crown-motors'
  );
 
+-- Eko Crown's phone number was made up, but in the shape of a real Nigerian
+-- mobile, so tapping it could ring a stranger. It rings the platform owner
+-- instead, the same number as its WhatsApp. Only the made-up number is
+-- replaced, so a phone you set yourself survives a re-run. Marlowe & Finch's
+-- London number is in the range Ofcom keeps for drama, so it rings nobody.
+update public.dealerships
+   set phone = '+234 813 499 0495'
+ where slug = 'eko-crown-motors'
+   and phone = '+234 816 400 2211';
+
 -- ── Marina Auto Traders → Free ──────────────────────────────────────────────
 -- An enquiry storefront. No hire, no finance, nothing taken online, and only
 -- the first five cars show to customers. The rest stay in the dashboard, which

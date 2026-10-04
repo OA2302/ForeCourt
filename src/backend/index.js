@@ -105,6 +105,8 @@ export const assistantEnabled    = (...a) => api.assistantEnabled(...a);
 export const setAssistantEnabled = (...a) => api.setAssistantEnabled(...a);
 export const askAssistant        = (...a) => api.askAssistant(...a);
 export const sendFeedback        = (...a) => api.sendFeedback(...a);
+export const assistantHistory    = (...a) => api.assistantHistory(...a);
+export const clearAssistantChat  = (...a) => api.clearAssistantChat(...a);
 export const listFeedback        = (...a) => api.listFeedback(...a);
 export const markFeedback        = (...a) => api.markFeedback(...a);
 export const listKnowledge       = (...a) => api.listKnowledge(...a);
