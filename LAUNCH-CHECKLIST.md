@@ -201,6 +201,10 @@ when a renewal tries it.
 - [ ] `scripts/verify-schema.sql` says OK for `assistant_chats` and for
       "a customer's saved assistant chat is readable only by the server".
 
+- [ ] Car cards show the make's logo top right of the photo (a Toyota, a
+      Mercedes, a Lamborghini). A make with no logo, such as Innoson, shows
+      none and nothing breaks.
+
 ### 3i. WhatsApp on every car
 
 - [ ] On your phone, open a demo showroom and tap **Ask about this car** under

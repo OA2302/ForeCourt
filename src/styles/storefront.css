@@ -124,9 +124,19 @@
 .v-card:hover{border-color:var(--border-strong);box-shadow:var(--sh-md);transform:translateY(-2px)}
 .v-card.out{opacity:.78}
 .v-shot{position:relative;aspect-ratio:16/10;background:var(--surface-2);overflow:hidden}
-.v-shot img{width:100%;height:100%;object-fit:cover;transition:transform .45s cubic-bezier(.2,.8,.3,1)}
-.v-card:hover .v-shot img{transform:scale(1.045)}
-.v-card.out .v-shot img{filter:grayscale(.55)}
+.v-shot-photo{width:100%;height:100%;object-fit:cover;transition:transform .45s cubic-bezier(.2,.8,.3,1)}
+.v-card:hover .v-shot-photo{transform:scale(1.045)}
+.v-card.out .v-shot-photo{filter:grayscale(.55)}
+/* The make's own logo, in its own colours, with nothing behind it. The two
+   shadows are what keep it readable on any photo: a tight one edges a white
+   logo against a bright sky, a soft one lifts a dark one off a dark car. */
+.v-make{
+  position:absolute;top:10px;right:10px;height:28px;width:auto;max-width:64px;object-fit:contain;
+  pointer-events:none;
+  filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.5)) drop-shadow(0 0 5px rgba(0,0,0,.28));
+}
+/* The tags stop short of it rather than run underneath. */
+.v-shot.has-make .v-shot-tags{right:84px}
 .v-shot-tags{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:6px;flex-wrap:wrap}
 .tag{
   padding:3px 9px;border-radius:var(--r-full);font-size:10.5px;font-weight:700;

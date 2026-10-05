@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { IHeart, IGauge, IGear, IUsers, IFuel } from '../components/Icons';
 import { cardSrcSet } from '../lib/image';
 import Availability, { isOut } from '../components/Availability';
@@ -6,6 +7,7 @@ import { moneyIn } from '../lib/money';
 import { financeQuote, depositDue, saleActions } from '../lib/pricing';
 import WhatsAppLink from './WhatsAppLink';
 import { imagesFor, stockFor } from '../lib/offer';
+import { makeOf } from '../lib/makes';
 
 export default function VehicleCard({
   vehicle, dealership, mode, held = 0, mine = false, isOwner, isFav, onFav, onOpen, onAct,
@@ -14,6 +16,11 @@ export default function VehicleCard({
   const out = isOut(vehicle, held, mode);
   const shots = imagesFor(vehicle, mode);
   const shot = shots[0];
+  // The make's logo, top right of the photo. One that fails to load leaves
+  // the card exactly as it is without one.
+  const make = makeOf(vehicle);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const logo = make && !logoFailed ? make.src : null;
   const money = moneyIn(dealership?.currency);
   const can = saleActions(dealership, vehicle);
 
@@ -38,9 +45,9 @@ export default function VehicleCard({
 
   return (
     <article className={`v-card${out ? ' out' : ''}`}>
-      <div className="v-shot">
+      <div className={`v-shot${logo ? ' has-make' : ''}`}>
         {shot
-          ? <img src={shot} alt={vehicle.name} loading="lazy" decoding="async" {...cardSrcSet(shot)} />
+          ? <img className="v-shot-photo" src={shot} alt={vehicle.name} loading="lazy" decoding="async" {...cardSrcSet(shot)} />
           : <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><span className="empty-icon">🚗</span></div>}
 
         <div className="v-shot-tags">
@@ -48,6 +55,9 @@ export default function VehicleCard({
           {reduced && <span className="tag tag-cut">Reduced</span>}
           <span className="tag">{vehicle.bodyType}</span>
         </div>
+
+        {/* The make is written under the name already, so to a screen reader this is decoration. */}
+        {logo && <img className="v-make" src={logo} alt="" loading="lazy" decoding="async" onError={() => setLogoFailed(true)} />}
 
         {shots.length > 1 && <span className="v-shot-count">{shots.length} photos</span>}
 

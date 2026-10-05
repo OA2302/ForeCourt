@@ -1,0 +1,15 @@
+Car maker logos
+
+Each logo here is the trademark of the car maker it belongs to. They appear
+on car cards only to say what make a car is, not to suggest any maker
+endorses a dealer or this platform.
+
+Sources:
+- car-logos-dataset, https://github.com/filippofilip95/car-logos-dataset
+  (its README states MIT licence; its images were collected from carlogos.org)
+- Kia, Peugeot, Renault, Citroen, Dacia and Opel: Simple Icons,
+  https://simpleicons.org (CC0), for their current logos
+
+Each was trimmed to its emblem and resized, and an all-dark logo was turned
+into its white version. To take a make's logo down, delete its file here and
+its line in src/lib/makes.js.
