@@ -10,6 +10,7 @@ Sources:
 - Kia, Peugeot, Renault, Citroen, Dacia and Opel: Simple Icons,
   https://simpleicons.org (CC0), for their current logos
 
-Each was trimmed to its emblem and resized, and an all-dark logo was turned
-into its white version. To take a make's logo down, delete its file here and
-its line in src/lib/makes.js.
+Each was trimmed to its emblem, drawn on the same 34x21 canvas at the same
+visual weight, and silver ones were darkened to read on the white chip they
+sit in. To take a make's logo down, delete its file here and its line in
+src/lib/makes.js.

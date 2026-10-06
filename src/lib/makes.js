@@ -1,14 +1,18 @@
 /**
- * Car makers whose logo a card shows, top right of its photo. Each logo is a
- * small transparent PNG in public/brands, fetched only by a card that needs
- * it. A make that isn't listed here shows no logo, and the card is as it was.
+ * Car makers whose logo a card shows, in a white chip top right of its
+ * photo. Each logo is a small PNG in public/brands, fetched only by a card
+ * that needs it. A make that isn't listed here shows no logo, and the card
+ * is as it was.
  *
  * The logos come from car-logos-dataset (github.com/filippofilip95/
  * car-logos-dataset, MIT; the images are from carlogos.org), except the six
  * makers that changed their logo in 2021-23 (Kia, Peugeot, Renault, Citroën,
  * Dacia, Opel), which are Simple Icons' current outlines. Each was trimmed
- * to its emblem, and an all-dark one turned into the white version the makers
- * use on dark backgrounds. The marks belong to the car makers. They are only
+ * to its emblem and drawn on the same canvas at the same visual weight, so a
+ * wide Toyota doesn't look bigger than a square Mercedes star, and silver
+ * ones were darkened the way makers print them on white. Logos that are only
+ * words, too wide to read at that size (McLaren, Dodge, Hummer, Lucid,
+ * Exeed, Jetour, Omoda), are left out. The marks belong to the car makers. They are only
  * there to say what make a car is, never to suggest a maker backs a dealer:
  * if one asks for its logo to come down, delete its line here.
  *
@@ -34,10 +38,8 @@ const MAKES = [
   { file: 'cupra', name: 'Cupra' },
   { file: 'dacia', name: 'Dacia' },
   { file: 'daihatsu', name: 'Daihatsu' },
-  { file: 'dodge', name: 'Dodge' },
   { file: 'dongfeng', name: 'Dongfeng', also: ['dong feng'] },
   { file: 'ds', name: 'DS', also: ['ds automobiles'] },
-  { file: 'exeed', name: 'Exeed' },
   { file: 'ferrari', name: 'Ferrari' },
   { file: 'fiat', name: 'Fiat' },
   { file: 'ford', name: 'Ford' },
@@ -50,14 +52,12 @@ const MAKES = [
   { file: 'haval', name: 'Haval' },
   { file: 'honda', name: 'Honda' },
   { file: 'hongqi', name: 'Hongqi', also: ['hong qi'] },
-  { file: 'hummer', name: 'Hummer' },
   { file: 'hyundai', name: 'Hyundai' },
   { file: 'infiniti', name: 'Infiniti', also: ['infinity'] },
   { file: 'isuzu', name: 'Isuzu' },
   { file: 'jac', name: 'JAC', also: ['jac motors'] },
   { file: 'jaguar', name: 'Jaguar' },
   { file: 'jeep', name: 'Jeep' },
-  { file: 'jetour', name: 'Jetour' },
   { file: 'kia', name: 'Kia', also: ['kia motors'] },
   { file: 'koenigsegg', name: 'Koenigsegg' },
   { file: 'lamborghini', name: 'Lamborghini', also: ['lambo'] },
@@ -65,18 +65,15 @@ const MAKES = [
   { file: 'lexus', name: 'Lexus' },
   { file: 'lincoln', name: 'Lincoln' },
   { file: 'lotus', name: 'Lotus' },
-  { file: 'lucid', name: 'Lucid' },
   { file: 'mahindra', name: 'Mahindra' },
   { file: 'maserati', name: 'Maserati' },
   { file: 'maybach', name: 'Maybach', also: ['mercedes maybach'] },
   { file: 'mazda', name: 'Mazda' },
-  { file: 'mclaren', name: 'McLaren', also: ['mc laren'] },
   { file: 'mercedes-benz', name: 'Mercedes-Benz', also: ['mercedes', 'mercedesbenz', 'benz', 'merc', 'mercedes amg', 'amg'] },
   { file: 'mg', name: 'MG', also: ['mg motor'] },
   { file: 'mini', name: 'Mini', also: ['mini cooper'] },
   { file: 'mitsubishi', name: 'Mitsubishi' },
   { file: 'nissan', name: 'Nissan' },
-  { file: 'omoda', name: 'Omoda' },
   { file: 'opel', name: 'Opel' },
   { file: 'pagani', name: 'Pagani' },
   { file: 'peugeot', name: 'Peugeot' },
