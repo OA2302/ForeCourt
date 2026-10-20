@@ -147,6 +147,8 @@ export const videoUploadsEnabled = (...a) => api.videoUploadsEnabled(...a);
 export const setVideoUploads     = (...a) => api.setVideoUploads(...a);
 export const verifyPayment       = (...a) => api.verifyPayment(...a);
 export const getPayment          = (...a) => api.getPayment(...a);
+export const paymentReceipt      = (...a) => api.paymentReceipt(...a);
+export const listAccounts        = (...a) => api.listAccounts(...a);
 export const listPayments        = (...a) => api.listPayments(...a);
 
 /** Platform staff — the admins who oversee every tenant. */

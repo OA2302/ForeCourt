@@ -511,11 +511,13 @@ export default function Billing({ dealership, vehicles, reload }) {
                         {p.detail?.auto && <span className="pill pill-grey" style={{ marginLeft: 6 }}>renewed itself</span>}
                         {p.detail?.intent === 'deposit' && <span className="pill pill-grey" style={{ marginLeft: 6 }}>deposit</span>}
                         {(p.provider === 'transfer' || p.detail?.method === 'transfer') && <span className="pill pill-grey" style={{ marginLeft: 6 }}>transfer</span>}
+                        {/* Two checkouts for one order, both paid: this one is the extra, to give back. */}
+                        {p.detail?.overpaid && p.status === 'paid' && <span className="pill pill-red" style={{ marginLeft: 6 }}>paid twice · refund this one</span>}
                       </td>
                       <td className="mono">{money(p.amount, { currency: p.currency })}</td>
                       <td>
-                        <span className={`pill ${p.status === 'paid' ? 'pill-green' : p.status === 'pending' ? 'pill-amber' : p.status === 'failed' ? 'pill-red' : 'pill-grey'}`}>
-                          <span className="pill-dot" />{p.status === 'failed' ? 'declined' : p.status}
+                        <span className={`pill ${p.status === 'paid' ? 'pill-green' : ['pending', 'refunding'].includes(p.status) ? 'pill-amber' : p.status === 'failed' ? 'pill-red' : 'pill-grey'}`}>
+                          <span className="pill-dot" />{p.status === 'failed' ? 'declined' : p.status === 'refunding' ? 'refund in progress' : p.status}
                         </span>
                       </td>
                       <td style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(p.createdAt)}</td>

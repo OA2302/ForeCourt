@@ -1398,6 +1398,32 @@ export async function getPayment(reference) {
   return p ? clone(p) : null;
 }
 
+/** Demo mode has no real sign-ups: the console's accounts list is the live database's. */
+export async function listAccounts() {
+  await delay(60);
+  return [];
+}
+
+/** The receipt a hosted checkout's return page shows, as the live database builds it. */
+export async function paymentReceipt(reference) {
+  await delay(60);
+  const p = db().payments.find((x) => x.reference === reference);
+  if (!p) return null;
+  const d = db().dealerships.find((x) => x.id === p.dealershipId);
+  const row = p.kind === 'order' ? db().orders.find((o) => o.id === p.subjectId)
+    : p.kind === 'booking' ? db().bookings.find((b) => b.id === p.subjectId) : null;
+  return {
+    reference: p.reference, status: p.status, kind: p.kind, amount: Number(p.amount || 0), currency: p.currency,
+    createdAt: p.createdAt, settledAt: p.settledAt || null, refundedAt: p.refundedAt || null,
+    method: p.detail?.method || '', intent: p.detail?.intent || '', item: row?.vehicleName || p.detail?.vehicle || '',
+    plan: p.detail?.plan || '', term: p.detail?.term || '', startsOn: row?.from || null, endsOn: row?.to || null,
+    dealershipName: d?.name || '', dealershipSlug: d?.slug || '',
+    totalPrice: row ? Number(p.kind === 'order' ? row.amount : Number(row.total || 0) + Number(row.depositDue || 0)) : null,
+    paidSoFar: row ? Number(row.amountPaid || 0) : null,
+    testMode: true,
+  };
+}
+
 export async function listPayments(dealershipId) {
   await delay(80);
   const rows = db().payments;

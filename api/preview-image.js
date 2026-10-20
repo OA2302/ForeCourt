@@ -8,6 +8,9 @@
  * for a year: the address carries the photo's fingerprint, so a new photo
  * gets a new address. That is about 70 KB of a buyer's data, once.
  */
+const dns = require('dns');
+const https = require('https');
+const net = require('net');
 const sharp = require('sharp');
 const { lookup, imageCandidates } = require('./_shared');
 
@@ -27,19 +30,69 @@ function safe(raw) {
   }
 }
 
-async function fetchImage(raw) {
-  const url = safe(raw);
-  if (!url) return null;
-  try {
-    // No redirects: a public address that bounces somewhere private is refused, not followed.
-    const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000) });
-    if (!res.ok || !/^image\//i.test(res.headers.get('content-type') || '')) return null;
-    if (Number(res.headers.get('content-length') || 0) > MAX_BYTES) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    return buf.length > MAX_BYTES ? null : buf;
-  } catch {
-    return null;
+/**
+ * Addresses no photo lives at: this machine, private networks, link-local
+ * (where cloud metadata answers), carrier NAT, multicast and the rest of the
+ * reserved ranges, in IPv4 and IPv6, and IPv4 dressed up as IPv6.
+ */
+function privateAddress(ip) {
+  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+  if (net.isIPv4(v4)) {
+    const [a, b] = v4.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224
+      || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19));
   }
+  const low = ip.toLowerCase();
+  return low === '::' || low === '::1' || /^f[cd]/.test(low) || /^fe[89ab]/.test(low) || low.startsWith('ff');
+}
+
+/**
+ * The name resolved and checked at the moment of connecting, not before:
+ * a hostname that looks public but points inside (or is switched to point
+ * inside between a check and the fetch) is refused. Dealers choose their
+ * own photo addresses, so this is the only thing standing between one and
+ * the network this runs on.
+ */
+function checkedLookup(hostname, options, callback) {
+  dns.lookup(hostname, { all: true }, (err, addresses) => {
+    if (err) { callback(err); return; }
+    const list = Array.isArray(addresses) ? addresses : [{ address: addresses, family: net.isIPv6(addresses) ? 6 : 4 }];
+    if (!list.length || list.some((a) => privateAddress(a.address))) {
+      callback(new Error('That address is not on the public internet'));
+      return;
+    }
+    if (options && options.all) callback(null, list);
+    else callback(null, list[0].address, list[0].family);
+  });
+}
+
+function fetchImage(raw) {
+  const url = safe(raw);
+  if (!url) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    // No redirects: a public address that bounces somewhere private is refused, not followed.
+    const req = https.get(url, { lookup: checkedLookup, timeout: 5000, headers: { Accept: 'image/*', 'User-Agent': 'Mozilla/5.0 (compatible; ForecourtPreview/1.0)' } }, (res) => {
+      const big = Number(res.headers['content-length'] || 0) > MAX_BYTES;
+      if (res.statusCode !== 200 || !/^image\//i.test(res.headers['content-type'] || '') || big) {
+        res.resume();
+        resolve(null);
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > MAX_BYTES) { req.destroy(); resolve(null); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => resolve(size > MAX_BYTES ? null : Buffer.concat(chunks)));
+      res.on('error', () => resolve(null));
+    });
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+  });
 }
 
 async function toJpeg(buf, quality) {

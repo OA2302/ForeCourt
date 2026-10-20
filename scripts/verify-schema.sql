@@ -20,6 +20,7 @@ t as (
     ('table: dealer_knowledge',        'public.dealer_knowledge',        'The assistant page cannot save what you teach it.'),
     ('table: assistant_gaps',          'public.assistant_gaps',          'Questions the assistant could not answer are not recorded.'),
     ('table: assistant_chats',         'public.assistant_chats',         'Signed-in customers lose their assistant chat when they leave the page.'),
+    ('table: rate_limits',             'public.rate_limits',             'The payments function cannot limit bank lookups or checkouts.'),
     ('table: dealer_payouts',          'public.dealer_payouts',          'Dealerships cannot set up how they get paid.'),
     ('table: plan_cards',              'public.plan_cards',              'Plans cannot renew by themselves.'),
     ('table: plan_card_secrets',       'public.plan_card_secrets',       'A card cannot be kept for renewals.'),
@@ -87,7 +88,13 @@ f as (
     ('function: record_transfer(...)',      'public.record_transfer(text, uuid, numeric)',      'Dealers cannot record a transfer that arrived.'),
     ('function: record_visit(uuid)',        'public.record_visit(uuid)',                        'Visitors are not counted.'),
     ('function: record_whatsapp_tap(uuid)', 'public.record_whatsapp_tap(uuid)',                 'WhatsApp chats opened from a car are not counted.'),
-    ('function: set_video_uploads(boolean)', 'public.set_video_uploads(boolean)',               'The console cannot switch video uploads.')
+    ('function: set_video_uploads(boolean)', 'public.set_video_uploads(boolean)',               'The console cannot switch video uploads.'),
+    ('function: settle_verified(...)',     'public.settle_verified(text, text)',               'Live payments cannot settle. Re-run schema.sql before redeploying payments.'),
+    ('function: finish_refund(uuid)',      'public.finish_refund(uuid)',                       'Live refunds cannot be recorded.'),
+    ('function: payment_receipt(text)',    'public.payment_receipt(text)',                     'The page buyers come back to after paying cannot show their payment.'),
+    ('function: rate_hit(...)',            'public.rate_hit(text, int, int)',                  'Bank lookups and checkouts are not limited.'),
+    ('function: is_service_call()',        'public.is_service_call()',                         'Plan renewals cannot open their payment.'),
+    ('function: list_accounts()',          'public.list_accounts()',                           'The console cannot list who has signed up.')
   ) as v(thing, sig, detail)
 ),
 results as (
@@ -138,12 +145,18 @@ results as (
              'public.receipts_due()', 'public.plan_renewals_due()',
              'public.assistant_hit(uuid, text, integer, integer, integer, integer)',
              'public.record_assistant_gap(uuid, text)', 'public.fit_to_plan(uuid)',
+             'public.settle_verified(text, text)', 'public.finish_refund(uuid)', 'public.rate_hit(text, int, int)',
              'public.move_down_blocked(uuid, text)', 'public.has_renewal_card(uuid)',
              'public.log_action(text, text, jsonb)']) f
             where to_regprocedure(f) is null
                or has_function_privilege('anon', f, 'execute')
                or has_function_privilege('authenticated', f, 'execute')),
          'Anyone with the public key can run functions meant only for the server. Re-run schema.sql.'
+  union all
+  select 'starting or settling a payment needs a signed-in account',
+         coalesce(not has_function_privilege('anon', to_regprocedure('public.start_payment(text, uuid, uuid, numeric, text, text, jsonb)'), 'execute')
+              and not has_function_privilege('anon', to_regprocedure('public.settle_payment(text, jsonb)'), 'execute'), false),
+         'Anyone with the public key can open or settle payments. Re-run schema.sql.'
   union all
   select 'a customer''s saved assistant chat is readable only by the server',
          coalesce((select c.relrowsecurity

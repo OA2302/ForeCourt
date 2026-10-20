@@ -44,9 +44,10 @@ email arrive. Gmail lets you make as many as you like: `you+growth@gmail.com`,
 | --- | --- |
 | `RESEND_API_KEY` | From Resend. Sends every email except sign-in ones. |
 | `NOTIFY_FROM_EMAIL` | An address on a domain you verified in Resend, e.g. `Forecourt <hello@yourdomain.com>`. |
-| `SITE_URL` | `https://fore-court.vercel.app`, or your own domain once you have one. Emails link back to it, and a finished checkout may only send people back to this address, so change it the same day you move domains. |
+| `SITE_URL` | `https://fore-court.vercel.app`, or your own domain once you have one. Emails link back to it, and a finished checkout may only send people back to this address, so change it the same day you move domains. **Required:** without it live checkout refuses to start. |
 | `NOTIFY_SWEEP_SECRET` | A **new** random string. Not the one pasted in chat earlier. |
-| `PAYMENT_KEYS_SECRET` | A long random string. Set it **before** pasting any payment key, and never change it: changing it locks every saved key. |
+| `PAYMENT_KEYS_SECRET` | A long random string. Set it **before** pasting any payment key, and never change it: changing it locks every saved key. **Required:** without it no key can be saved. Keys saved before it was set still work, and move onto it when saved again. |
+| `PAYMENTS_TEST_KEYS` | **Never on the real site.** Only on a staging copy, set to `allow`, so test keys can take pretend payments. Without it, a test key (`sk_test_`, `FLWSECK_TEST`) is refused for saving, checkout, confirming and webhooks. |
 | `GROQ_API_KEY` | For the chat assistant on Scale storefronts. |
 | `PAYSTACK_SECRET_KEY` | Optional. You can paste it in the console instead (section 4). |
 | `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_WEBHOOK_HASH` | Only if you offer Flutterwave. |
@@ -160,6 +161,12 @@ when a renewal tries it.
 - [ ] The order shows in the dealer's dashboard and in the buyer's **Account → Orders**.
 - [ ] Pay the balance from the account page.
 - [ ] The dealer refunds a card payment. The buyer gets the refund email, and the order updates.
+- [ ] Live: pay by card, and the page you come back to shows **Payment received**
+      with the amount, the car, the dealership, the date and a reference you
+      can copy and print. Pay by transfer and it waits, then updates by itself.
+- [ ] With the order paid, try to pay it again from another tab. It says it is
+      already paid instead of charging twice.
+- [ ] A dealer cannot refund their own plan payment (only orders and hires).
 
 ### 3f. Bank transfers
 
@@ -183,6 +190,8 @@ when a renewal tries it.
 
 ### 3h. Platform console
 
+- [ ] **Accounts** lists everyone who has signed up: dealer or customer, their
+      dealership, or where a customer signed up and which dealerships they used.
 - [ ] Open a storefront in a private window. Its **Visitors** count goes up by one, once a day; your own visits don't count.
 - [ ] Change the plan of an unpaid dealership. It asks first, and says the plan is given free with no renewal date.
 - [ ] Suspend and reactivate a dealership. Delete one (it asks first).

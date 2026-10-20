@@ -1097,6 +1097,55 @@ export async function verifyPayment(reference) {
   return data;
 }
 
+const toReceipt = (r) => r && ({
+  reference: r.reference, status: r.status, kind: r.kind, amount: Number(r.amount || 0), currency: r.currency || 'USD',
+  createdAt: r.created_at, settledAt: r.settled_at || null, refundedAt: r.refunded_at || null,
+  method: r.method || '', intent: r.intent || '', item: r.item || '', plan: r.plan || '', term: r.term || '',
+  startsOn: r.starts_on || null, endsOn: r.ends_on || null,
+  dealershipName: r.dealership_name || '', dealershipSlug: r.dealership_slug || '',
+  totalPrice: r.total_price == null ? null : Number(r.total_price),
+  paidSoFar: r.paid_so_far == null ? null : Number(r.paid_so_far),
+  testMode: Boolean(r.test_mode),
+});
+
+/**
+ * What a receipt link shows, to anyone holding the reference. The page a
+ * hosted checkout returns to reads this: the payments table itself is only
+ * readable by the dealership, so a buyer reading it was always told their
+ * payment could not be found. A database without payment_receipt yet falls
+ * back to the old read, which still works for the dealership's own staff.
+ */
+export async function paymentReceipt(reference) {
+  const { data, error } = await supabase.rpc('payment_receipt', { p_reference: reference });
+  if (!error) return toReceipt(Array.isArray(data) ? data[0] : data);
+  const p = await getPayment(reference).catch(() => null);
+  return p && {
+    reference: p.reference, status: p.status, kind: p.kind, amount: p.amount, currency: p.currency,
+    createdAt: p.createdAt, settledAt: p.settledAt || null, refundedAt: null,
+    method: p.detail?.method || '', intent: p.detail?.intent || '', item: p.detail?.vehicle || '',
+    plan: p.detail?.plan || '', term: p.detail?.term || '', startsOn: null, endsOn: null,
+    dealershipName: p.detail?.dealership || '', dealershipSlug: '', totalPrice: null, paidSoFar: null,
+    testMode: p.provider === 'simulated',
+  };
+}
+
+const toAccount = (r) => r && ({
+  id: r.user_id, email: r.email || '', name: r.full_name || '', phone: r.phone || '',
+  createdAt: r.created_at, lastSignInAt: r.last_sign_in_at || null, confirmed: Boolean(r.confirmed),
+  role: r.role, dealershipName: r.dealership_name || '', dealershipSlug: r.dealership_slug || '',
+  signedUpAt: r.signed_up_at || '',
+  used: (Array.isArray(r.used) ? r.used : []).map((u) => ({
+    name: u.name, slug: u.slug, orders: Number(u.orders || 0), bookings: Number(u.bookings || 0), saved: Number(u.saved || 0),
+  })),
+});
+
+/** Staff: everyone who has signed up, newest first, and where they belong. */
+export async function listAccounts() {
+  const { data, error } = await supabase.rpc('list_accounts');
+  if (error) fail('listAccounts')(error);
+  return (data || []).map(toAccount);
+}
+
 export async function getPayment(reference) {
   const { data, error } = await supabase.from('payments').select('*').eq('reference', reference).maybeSingle();
   if (error) fail('getPayment')(error);
@@ -1185,7 +1234,7 @@ export function getSession() { return cachedSession; }
  * the tenant can be created the moment there is a session — now if the project
  * signs people straight in, or at first sign-in if it confirms emails first.
  */
-export async function signUp({ email, password, fullName, dealership }) {
+export async function signUp({ email, password, fullName, dealership, signedUpAt }) {
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
@@ -1197,6 +1246,8 @@ export async function signUp({ email, password, fullName, dealership }) {
       data: {
         full_name: fullName || '',
         ...(dealership ? { pending_dealership: fromDealership(dealership) } : {}),
+        // The storefront a customer signed up on, so the console can say where they came from.
+        ...(signedUpAt?.slug ? { signed_up_at: { slug: signedUpAt.slug, name: signedUpAt.name || '' } } : {}),
       },
     },
   });

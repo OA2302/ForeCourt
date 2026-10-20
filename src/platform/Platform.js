@@ -20,6 +20,7 @@ import { isOut } from '../components/Availability';
 import { setAdminTenant } from './adminTenant';
 import Identity from './Identity';
 import Activity from './Activity';
+import Accounts from './Accounts';
 import PlatformKeys from './PlatformKeys';
 import PlanPricing from './PlanPricing';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
@@ -521,6 +522,7 @@ export default function Platform({ session, onSignOut }) {
             )}
           </div>
 
+          <Accounts />
 
           {/* ── Payments ────────────────────────────────────────── */}
           <div className="sec">
@@ -684,11 +686,14 @@ export default function Platform({ session, onSignOut }) {
                         <tr key={p.id}>
                           <td className="mono wide" data-label="Reference" style={{ whiteSpace: 'nowrap' }}>{p.reference}</td>
                           <td data-label="Dealership">{rows.find((d) => d.id === p.dealershipId)?.name || '—'}</td>
-                          <td data-label="For">{p.kind === 'plan' ? 'Subscription' : p.detail?.vehicle || p.kind}</td>
+                          <td data-label="For">
+                            {p.kind === 'plan' ? 'Subscription' : p.detail?.vehicle || p.kind}
+                            {p.detail?.overpaid && p.status === 'paid' && <span className="pill pill-red" style={{ marginLeft: 6 }}>paid twice</span>}
+                          </td>
                           <td className="mono" data-label="Amount">{money(p.amount, { currency: p.currency })}</td>
                           <td data-label="Status">
-                            <span className={`pill ${p.status === 'paid' ? 'pill-green' : p.status === 'pending' ? 'pill-amber' : 'pill-grey'}`}>
-                              <span className="pill-dot" />{p.status}
+                            <span className={`pill ${p.status === 'paid' ? 'pill-green' : ['pending', 'refunding'].includes(p.status) ? 'pill-amber' : 'pill-grey'}`}>
+                              <span className="pill-dot" />{p.status === 'refunding' ? 'refund in progress' : p.status}
                             </span>
                           </td>
                           <td data-label="When" style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(p.createdAt)}</td>

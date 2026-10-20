@@ -69,7 +69,10 @@ export default function CustomerAuth({ dealership, defaultEmail = '', onDone, on
     setBusy(true);
     try {
       rememberReturn();
-      const out = await signUp({ email: email.trim(), password, fullName: fullName.trim() });
+      const out = await signUp({
+        email: email.trim(), password, fullName: fullName.trim(),
+        signedUpAt: dealership ? { slug: dealership.slug, name: dealership.name } : null,
+      });
       if (out.confirmationRequired) { setMode('sent'); setBusy(false); return; }
       window.dispatchEvent(new Event('forecourt:session'));
       onDone?.(out.session);

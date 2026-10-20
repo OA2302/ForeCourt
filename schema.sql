@@ -881,6 +881,18 @@ begin
 end;
 $$;
 
+-- Whether the caller is one of the platform's own edge functions, holding the
+-- service-role key. Read from the request's token, because inside a security
+-- definer function current_user is always the owner, whoever called.
+create or replace function public.is_service_call()
+returns boolean
+language sql
+stable
+set search_path = public
+as $$
+  select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'role', '') = 'service_role';
+$$;
+
 create or replace function public.start_payment(
   p_kind text, p_dealership uuid, p_subject uuid,
   p_amount numeric, p_currency text, p_email text, p_detail jsonb default '{}'::jsonb
@@ -892,11 +904,14 @@ set search_path = public
 as $$
 declare
   pay public.payments;
-  subject_dealer uuid;
-  owed           numeric;
-  cur            public.dealerships;
-  v_credit       numeric := 0;
-  v_block        text;
+  subject_dealer   uuid;
+  subject_customer uuid;
+  subject_status   text;
+  owed             numeric;
+  still_due        numeric;
+  cur              public.dealerships;
+  v_credit         numeric := 0;
+  v_block          text;
 begin
   if p_kind not in ('plan', 'order', 'booking') then
     raise exception 'Unknown payment kind: %', p_kind;
@@ -909,6 +924,14 @@ begin
   -- this, paying 1 of anything with detail.plan = 'scale' bought Scale. A plan
   -- is billed in the platform's own currency, at its full price, or not at all.
   if p_kind = 'plan' then
+    -- Only the dealership's own people, platform staff, or the renewal run
+    -- (the payments function, on the service key). Anyone could open a plan
+    -- payment against any dealership before, and in test mode settle it for
+    -- nothing: another showroom moved onto a smaller plan in two calls.
+    if not (coalesce(p_dealership = public.my_dealership(), false)
+            or public.is_platform_staff() or public.is_service_call()) then
+      raise exception 'Only that dealership can pay for its plan' using errcode = '42501';
+    end if;
     if coalesce(p_detail->>'plan', '') not in ('starter', 'growth', 'scale') then
       raise exception 'Unknown plan: %', p_detail->>'plan';
     end if;
@@ -965,22 +988,24 @@ begin
     -- full of THENs -- so `if x < case when ... then ... end then` is a
     -- syntax error, which is exactly how this arrived the first time.
     if p_kind = 'order' then
-      select o.dealership_id,
+      select o.dealership_id, o.customer_id, o.status,
              case when o.intent = 'full' then o.amount
                   when coalesce(d.deposit_flat, 0) > 0 then least(d.deposit_flat, o.amount)
-                  else round(o.amount * coalesce(d.deposit_pct, 10) / 100.0) end
-        into subject_dealer, owed
+                  else round(o.amount * coalesce(d.deposit_pct, 10) / 100.0) end,
+             o.amount - coalesce(o.amount_paid, 0)
+        into subject_dealer, subject_customer, subject_status, owed, still_due
         from public.orders o
         join public.dealerships d on d.id = o.dealership_id
        where o.id = p_subject;
     else
       -- bookings.total is the hire subtotal; paying "in full" also collects
       -- the security deposit on top, so the subtotal is the floor either way.
-      select b.dealership_id,
+      select b.dealership_id, b.customer_id, b.status,
              case when b.intent = 'full' then b.total
                   when coalesce(d.deposit_flat, 0) > 0 then least(d.deposit_flat, b.total)
-                  else round(b.total * coalesce(d.deposit_pct, 10) / 100.0) end
-        into subject_dealer, owed
+                  else round(b.total * coalesce(d.deposit_pct, 10) / 100.0) end,
+             b.total + coalesce(b.deposit_due, 0) - coalesce(b.amount_paid, 0)
+        into subject_dealer, subject_customer, subject_status, owed, still_due
         from public.bookings b
         join public.dealerships d on d.id = b.dealership_id
        where b.id = p_subject;
@@ -1000,8 +1025,27 @@ begin
       raise exception 'That payment does not belong to that dealership' using errcode = '42501';
     end if;
 
+    -- Paid for by the customer who placed it, its dealership, or staff.
+    if not (coalesce(subject_customer = auth.uid(), false)
+            or coalesce(subject_dealer = public.my_dealership(), false)
+            or public.is_platform_staff() or public.is_service_call()) then
+      raise exception 'That is not yours to pay for' using errcode = '42501';
+    end if;
+    if subject_status in ('cancelled', 'refunded') then
+      raise exception 'That % has been cancelled, so there is nothing to pay', p_kind using errcode = '22023';
+    end if;
+    -- Never more than is still owed. A second checkout opened for the same
+    -- order used to be for the whole price again, so a buyer with two tabs
+    -- open could pay for one car twice.
+    if coalesce(still_due, 0) <= 0.5 then
+      raise exception 'This % is already paid', p_kind using errcode = '22023';
+    end if;
+    if p_amount > still_due + 0.5 then
+      raise exception 'That is more than is still owed on this %', p_kind using errcode = '22023';
+    end if;
     -- Half a unit of slack, the same rounding allowance apply_payment uses.
-    if p_amount + 0.5 < coalesce(owed, 0) then
+    -- What is left can be less than a deposit once some has been paid.
+    if p_amount + 0.5 < least(coalesce(owed, 0), still_due) then
       raise exception 'That is less than is owed on this %', p_kind using errcode = '22023';
     end if;
   end if;
@@ -1015,7 +1059,9 @@ begin
     -- schema — invisible to a function pinned to search_path = public, which
     -- these all are on purpose. Sidestepping the extension avoids relying on
     -- exactly where it happens to be installed.
-    'FC-' || upper(left(replace(gen_random_uuid()::text, '-', ''), 14)),
+    -- 24 hex characters of an md5 over a random uuid: 96 random bits. It is
+    -- the key to a receipt link, so it must not be guessable.
+    'FC-' || upper(left(md5(gen_random_uuid()::text || clock_timestamp()::text), 24)),
     p_amount, coalesce(nullif(p_currency, ''), 'USD'), coalesce(p_email, ''), coalesce(p_detail, '{}'::jsonb)
   )
   returning * into pay;
@@ -1046,6 +1092,18 @@ begin
   if provider <> 'simulated' then
     raise exception 'Payments are live — only the provider webhook can settle a payment' using errcode = '42501';
   end if;
+
+  -- Even in test mode, only whoever the payment is for: the buyer of an
+  -- order or hire, or the dealership paying for its plan.
+  select * into pay from public.payments where reference = p_reference;
+  if pay.id is not null and not (
+       public.is_platform_staff()
+       or coalesce(pay.dealership_id = public.my_dealership(), false)
+       or (pay.kind = 'order' and exists (select 1 from public.orders o where o.id = pay.subject_id and o.customer_id = auth.uid()))
+       or (pay.kind = 'booking' and exists (select 1 from public.bookings b where b.id = pay.subject_id and b.customer_id = auth.uid()))) then
+    raise exception 'That is not your payment' using errcode = '42501';
+  end if;
+  pay := null;
 
   update public.payments
      set status = 'paid', settled_at = now(),
@@ -1222,6 +1280,11 @@ begin
   -- deposit included — the rest is still owed) — with the real figure in
   -- amount_paid for the dealer to see.
   if p.kind = 'order' then
+    -- Two checkouts for one order, both paid: the money is real, so it still
+    -- counts, but the second is marked for the dealer to give back.
+    if exists (select 1 from public.orders where id = p.subject_id and coalesce(amount_paid, 0) + 0.5 >= amount) then
+      update public.payments set detail = coalesce(detail, '{}'::jsonb) || '{"overpaid": true}'::jsonb where id = p.id;
+    end if;
     update public.orders
        set payment_status = case when coalesce(amount_paid, 0) + p.amount + 0.5 >= amount then 'paid' else 'deposit_paid' end,
            amount_paid    = coalesce(amount_paid, 0) + p.amount,
@@ -1231,6 +1294,10 @@ begin
      where id = p.subject_id;
 
   elsif p.kind = 'booking' then
+    if exists (select 1 from public.bookings where id = p.subject_id
+                and coalesce(amount_paid, 0) + 0.5 >= total + coalesce(deposit_due, 0)) then
+      update public.payments set detail = coalesce(detail, '{}'::jsonb) || '{"overpaid": true}'::jsonb where id = p.id;
+    end if;
     update public.bookings
        set payment_status = case when coalesce(amount_paid, 0) + p.amount + 0.5 >= total then 'paid' else 'deposit_paid' end,
            amount_paid    = coalesce(amount_paid, 0) + p.amount,
@@ -1305,6 +1372,151 @@ begin
       on conflict (dealership_id) do update set secret = excluded.secret, updated_at = excluded.updated_at;
     end if;
   end if;
+end;
+$$;
+
+-- A payment the provider has confirmed, settled and applied in one go. The
+-- payments function used to mark it paid and then apply it as two writes: if
+-- the second failed, every retry saw "paid" and stopped there, and the order
+-- or plan was never moved on. Now both happen in one transaction, and a
+-- payment an older version left paid but unapplied is applied on the next
+-- try. True only for the call that moved it to paid, so the receipt and a
+-- kept card happen once. Service role only: the provider's word, checked by
+-- the payments function, is the one thing allowed to call it.
+create or replace function public.settle_verified(p_reference text, p_provider_ref text default null)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  pay public.payments;
+begin
+  update public.payments
+     set status = 'paid', settled_at = now(),
+         detail = coalesce(detail, '{}'::jsonb) || jsonb_build_object('provider_reference', p_provider_ref)
+   where reference = p_reference and status in ('pending', 'failed')
+  returning * into pay;
+  if pay.id is not null then
+    perform public.apply_payment(pay.id);
+    return true;
+  end if;
+  select * into pay from public.payments where reference = p_reference;
+  if pay.id is null then
+    raise exception 'Unknown payment reference';
+  end if;
+  if pay.status = 'paid' then
+    perform public.apply_payment(pay.id);    -- does nothing once applied
+  end if;
+  return false;
+end;
+$$;
+
+-- A refund the provider has accepted, written down in one go: the payment
+-- marked refunded and what it paid taken off its order or hire. These were
+-- separate writes, so a failure between them left a refunded payment on an
+-- order still reading as paid. Safe to call twice. Service role only.
+create or replace function public.finish_refund(p_payment uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  p public.payments;
+begin
+  update public.payments set status = 'refunded', refunded_at = now()
+   where id = p_payment and status in ('paid', 'refunding')
+  returning * into p;
+  if p.id is null then return; end if;
+
+  if p.kind = 'order' then
+    update public.orders
+       set amount_paid    = greatest(coalesce(amount_paid, 0) - p.amount, 0),
+           payment_status = case
+             when greatest(coalesce(amount_paid, 0) - p.amount, 0) + 0.5 >= amount
+                  and greatest(coalesce(amount_paid, 0) - p.amount, 0) > 0 then 'paid'
+             when greatest(coalesce(amount_paid, 0) - p.amount, 0) > 0.5 then 'deposit_paid'
+             else 'refunded' end
+     where id = p.subject_id;
+  elsif p.kind = 'booking' then
+    update public.bookings
+       set amount_paid    = greatest(coalesce(amount_paid, 0) - p.amount, 0),
+           payment_status = case
+             when greatest(coalesce(amount_paid, 0) - p.amount, 0) + 0.5 >= total
+                  and greatest(coalesce(amount_paid, 0) - p.amount, 0) > 0 then 'paid'
+             when greatest(coalesce(amount_paid, 0) - p.amount, 0) > 0.5 then 'deposit_paid'
+             else 'refunded' end
+     where id = p.subject_id;
+  end if;
+end;
+$$;
+
+-- What a receipt link shows, to whoever holds the reference: the long random
+-- reference is the key, the way a provider's own receipt link is. A buyer
+-- coming back from checkout could not read their payment before, because
+-- only the dealership can read the payments table, so every one of them was
+-- told it could not be found. Status, amount, what it was for and who was
+-- paid; never the payer's email, the provider's keys or anything else of the
+-- dealership's but its name.
+create or replace function public.payment_receipt(p_reference text)
+returns table (
+  reference text, status text, kind text, amount numeric, currency text,
+  created_at timestamptz, settled_at timestamptz, refunded_at timestamptz,
+  method text, intent text, item text, plan text, term text, starts_on date, ends_on date,
+  dealership_name text, dealership_slug text, total_price numeric, paid_so_far numeric, test_mode boolean
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.reference, p.status, p.kind, p.amount, p.currency, p.created_at, p.settled_at, p.refunded_at,
+         coalesce(p.detail->>'method', case when p.provider = 'transfer' then 'direct' end),
+         p.detail->>'intent',
+         coalesce(o.vehicle_name, b.vehicle_name, p.detail->>'vehicle'),
+         p.detail->>'plan', p.detail->>'term',
+         b.starts_on, b.ends_on,
+         d.name, d.slug,
+         coalesce(o.amount, b.total + coalesce(b.deposit_due, 0)),
+         coalesce(o.amount_paid, b.amount_paid),
+         p.provider = 'simulated' or coalesce((p.detail->>'test_mode')::boolean, false)
+    from public.payments p
+    left join public.dealerships d on d.id = p.dealership_id
+    left join public.orders o   on p.kind = 'order'   and o.id = p.subject_id
+    left join public.bookings b on p.kind = 'booking' and b.id = p.subject_id
+   where p.reference = p_reference and length(p_reference) >= 10;
+$$;
+
+-- Counters for the payments function's limits: how often one person or one
+-- connection may look up a bank account, start a checkout or check a
+-- payment. Keyed by a user id or a hash of the IP, never the IP itself.
+create table if not exists public.rate_limits (
+  key          text not null,
+  window_start timestamptz not null,
+  hits         int not null default 0,
+  primary key (key, window_start)
+);
+
+-- True while under the limit. Old windows are cleared now and then, so the
+-- table stays small without a cron job.
+create or replace function public.rate_hit(p_key text, p_window_seconds int, p_limit int)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  w timestamptz := to_timestamp(floor(extract(epoch from now()) / greatest(p_window_seconds, 1)) * greatest(p_window_seconds, 1));
+  n int;
+begin
+  insert into public.rate_limits (key, window_start, hits) values (left(p_key, 200), w, 1)
+  on conflict (key, window_start) do update set hits = rate_limits.hits + 1
+  returning hits into n;
+  if random() < 0.01 then
+    delete from public.rate_limits where window_start < now() - interval '2 days';
+  end if;
+  return n <= p_limit;
 end;
 $$;
 
@@ -1563,6 +1775,67 @@ as $$
     from public.platform_admin_invites i
    where public.is_platform_staff()
    order by 3, 4;
+$$;
+
+-- Every account that has signed up, for platform staff only: what each one
+-- is on the platform and which dealership it belongs to or has used. A
+-- dealer is the dealership they run, or the one they started signing up
+-- (dealer_pending: email not confirmed yet, so no storefront). A customer is
+-- the storefront they signed up on, where that was recorded, and every
+-- dealership they have ordered from, hired from or saved a car at.
+create or replace function public.list_accounts()
+returns table (
+  user_id uuid, email text, full_name text, phone text,
+  created_at timestamptz, last_sign_in_at timestamptz, confirmed boolean,
+  role text, dealership_name text, dealership_slug text, signed_up_at text, used jsonb
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select u.id, u.email::text,
+         coalesce(nullif(cp.full_name, ''), u.raw_user_meta_data->>'full_name', ''),
+         coalesce(cp.phone, ''),
+         u.created_at, u.last_sign_in_at, u.email_confirmed_at is not null,
+         case when m.role = 'platform' then 'platform'
+              when m.role = 'dealer' then 'dealer'
+              when u.raw_user_meta_data ? 'pending_dealership' then 'dealer_pending'
+              else 'customer' end,
+         coalesce(d.name, u.raw_user_meta_data->'pending_dealership'->>'name'),
+         d.slug,
+         u.raw_user_meta_data->'signed_up_at'->>'name',
+         coalesce((
+           select jsonb_agg(jsonb_build_object('name', x.name, 'slug', x.slug, 'orders', x.orders,
+                                               'bookings', x.bookings, 'saved', x.saved) order by x.last desc)
+             from (
+               select dd.name, dd.slug,
+                      count(*) filter (where t.k = 'order')   as orders,
+                      count(*) filter (where t.k = 'booking') as bookings,
+                      count(*) filter (where t.k = 'saved')   as saved,
+                      max(t.at) as last
+                 from (
+                   select 'order' as k, o.dealership_id as dealer, o.created_at as at
+                     from public.orders o where o.customer_id = u.id
+                   union all
+                   select 'booking', b.dealership_id, b.created_at
+                     from public.bookings b where b.customer_id = u.id
+                   union all
+                   select 'saved', v.dealership_id, s.created_at
+                     from public.saved_vehicles s join public.vehicles v on v.id = s.vehicle_id
+                    where s.user_id = u.id
+                 ) t
+                 join public.dealerships dd on dd.id = t.dealer
+                group by dd.name, dd.slug
+             ) x
+         ), '[]'::jsonb)
+    from auth.users u
+    left join public.memberships m       on m.user_id = u.id
+    left join public.dealerships d       on d.id = m.dealership_id
+    left join public.customer_profiles cp on cp.user_id = u.id
+   where public.is_platform_staff()
+   order by u.created_at desc
+   limit 5000;
 $$;
 
 -- ── Audit log ─────────────────────────────────────────────────────────────
@@ -2678,7 +2951,7 @@ begin
   insert into public.payments (dealership_id, kind, subject_id, provider, reference, amount, currency,
                                email, status, settled_at, collected_by, detail)
   values (dealer, p_kind, p_subject, 'transfer',
-          'TR-' || upper(left(replace(gen_random_uuid()::text, '-', ''), 14)),
+          'TR-' || upper(left(md5(gen_random_uuid()::text || clock_timestamp()::text), 24)),
           p_amount, cur, coalesce(email, ''), 'paid', now(), 'dealer',
           jsonb_build_object('method', 'direct', 'recorded_by', auth.uid()))
   returning * into pay;
@@ -2858,6 +3131,7 @@ revoke all on function public.claim_membership()               from public, anon
 revoke all on function public.grant_platform_admin(text)       from public, anon, authenticated;
 revoke all on function public.revoke_platform_admin(text)      from public, anon, authenticated;
 revoke all on function public.list_platform_admins()           from public, anon, authenticated;
+revoke all on function public.list_accounts()                  from public, anon, authenticated;
 revoke all on function public.log_action(text, text, jsonb)    from public, anon, authenticated;
 revoke all on function public.list_audit_log(int)               from public, anon, authenticated;
 revoke all on function public.set_assistant_enabled(boolean)     from public, anon, authenticated;
@@ -2865,6 +3139,11 @@ revoke all on function public.assistant_hit(uuid, text, int, int, int, int) from
 -- No grant follows: only the assistant function, as the service role, records
 -- a gap. A browser has nothing to say about what the assistant couldn't answer.
 revoke all on function public.record_assistant_gap(uuid, text)   from public, anon, authenticated;
+-- The payments function's own steps for real money: nobody else, ever.
+revoke all on function public.settle_verified(text, text)        from public, anon, authenticated;
+revoke all on function public.finish_refund(uuid)                from public, anon, authenticated;
+revoke all on function public.rate_hit(text, int, int)           from public, anon, authenticated;
+revoke all on function public.payment_receipt(text)              from public, anon, authenticated;
 
 -- Availability is public information; the rows behind it are not.
 grant execute on function public.dealership_availability(uuid)          to anon, authenticated;
@@ -2875,6 +3154,8 @@ grant execute on function public.claim_membership()           to authenticated;
 grant execute on function public.grant_platform_admin(text)   to authenticated;
 grant execute on function public.revoke_platform_admin(text)  to authenticated;
 grant execute on function public.list_platform_admins()       to authenticated;
+-- Staff only: the function itself returns nothing to anyone else.
+grant execute on function public.list_accounts()              to authenticated;
 -- log_action stays uncallable from outside; only staff read the log it fills.
 grant execute on function public.list_audit_log(int)          to authenticated;
 grant execute on function public.set_payments_provider(text)  to authenticated;
@@ -2900,16 +3181,24 @@ grant execute on function public.receipts_due()                to service_role;
 grant execute on function public.plan_renewals_due()           to service_role;
 grant execute on function public.assistant_hit(uuid, text, int, int, int, int) to service_role;
 grant execute on function public.record_assistant_gap(uuid, text) to service_role;
+grant execute on function public.settle_verified(text, text)    to service_role;
+grant execute on function public.finish_refund(uuid)            to service_role;
+grant execute on function public.rate_hit(text, int, int)       to service_role;
+-- A receipt is for whoever holds its reference, signed in or not: a buyer
+-- back from a hosted checkout may have lost their session on the way.
+grant execute on function public.payment_receipt(text)          to anon, authenticated, service_role;
 grant execute on function public.resume_plan()                 to authenticated;
 grant execute on function public.set_brand_name(text)          to authenticated;
 grant execute on function public.set_legal(text, text)         to authenticated;
 grant execute on function public.set_assistant_enabled(boolean) to authenticated;
 grant execute on function public.set_commission(numeric)      to authenticated;
--- Shoppers are anonymous when they pay, so these two are open to anon. Neither
--- can invent money: start_payment only opens a pending row, and settle_payment
--- refuses the moment a real provider is connected.
-grant execute on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) to anon, authenticated;
-grant execute on function public.settle_payment(text, jsonb)  to anon, authenticated;
+-- Paying means being signed in: an order or a hire can only be placed signed
+-- in, and a plan is a dealer's. So these two are not open to anon any more,
+-- and each checks the payment is the caller's own. Neither can invent money:
+-- start_payment only opens a pending row for what is still owed, and
+-- settle_payment refuses the moment a real provider is connected.
+grant execute on function public.start_payment(text, uuid, uuid, numeric, text, text, jsonb) to authenticated;
+grant execute on function public.settle_payment(text, jsonb)  to authenticated;
 -- Refunding is a dealer/platform action, never a shopper one — anon excluded
 -- on purpose, and the function itself still checks ownership before doing anything.
 grant execute on function public.refund_payment(text, uuid)   to authenticated;
@@ -2936,6 +3225,8 @@ alter table public.dealer_knowledge        enable row level security;
 alter table public.assistant_gaps          enable row level security;
 alter table public.assistant_chats         enable row level security;
 revoke all on public.assistant_chats from anon, authenticated;
+alter table public.rate_limits             enable row level security;
+revoke all on public.rate_limits from anon, authenticated;
 
 -- Staff can read what staff did. No insert/update/delete policy exists at
 -- all — log_action() is the only way a row gets written, and it runs as its

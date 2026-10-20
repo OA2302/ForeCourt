@@ -4,9 +4,12 @@
  * Deploy:   supabase functions deploy payments --no-verify-jwt
  * Secrets:  supabase secrets set PAYSTACK_SECRET_KEY=sk_live_…
  *      or:  supabase secrets set STRIPE_SECRET_KEY=sk_live_… STRIPE_WEBHOOK_SECRET=whsec_…
- * Optional: PAYMENT_KEYS_SECRET — any long random string; locks away the keys
- *           dealers paste in. Set it once and never change it (falls back to
- *           the service-role key if unset).
+ * Required before any key is saved: PAYMENT_KEYS_SECRET — any long random
+ *           string; locks away the keys dealers and staff paste in. Set it
+ *           once and never change it. Keys saved before it existed still open.
+ * Required for live checkout: SITE_URL, where a finished checkout returns.
+ * Staging only: PAYMENTS_TEST_KEYS=allow lets sandbox keys take and settle
+ *           pretend payments. Without it a test key is refused everywhere.
  * Webhook:  point Paystack/Stripe at  <project>.functions.supabase.co/payments
  * Then flip the provider in the Forecourt platform console.
  *
@@ -51,7 +54,12 @@
  * settle_payment() in Postgres refuses, and only this function holds the
  * service-role key that bypasses it. A webhook is only acted on after its
  * signature is verified against the right secret, and a payment is only
- * settled once the provider itself confirms the amount and currency owed.
+ * settled once the provider itself confirms the amount and currency owed,
+ * through a live key: a sandbox key's "success" moves no real money.
+ * Settling and refunding are each one transaction in Postgres
+ * (settle_verified, finish_refund), so a failure half-way is retried rather
+ * than left half-done, and a refund is claimed before it is sent, so two
+ * clicks can't send two. A plan is never refunded through here.
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
@@ -68,7 +76,10 @@ const FLUTTERWAVE_KEY = Deno.env.get('FLUTTERWAVE_SECRET_KEY') ?? '';
 // string you typed into its dashboard, in a verif-hash header — so this is a
 // shared password compared in constant time, not a signature.
 const FLUTTERWAVE_HASH = Deno.env.get('FLUTTERWAVE_WEBHOOK_HASH') ?? '';
-const VAULT_SECRET = Deno.env.get('PAYMENT_KEYS_SECRET') || SERVICE_KEY;
+const KEYS_SECRET = (Deno.env.get('PAYMENT_KEYS_SECRET') ?? '').trim();
+// A sandbox key takes pretend money, and its "success" must never confirm a
+// real order or plan. Allowed only where someone has said so: a staging copy.
+const ALLOW_TEST_KEYS = (Deno.env.get('PAYMENTS_TEST_KEYS') ?? '').trim().toLowerCase() === 'allow';
 // Paying out into a bank uses Forecourt's own Paystack, which settles in one
 // country's currency — Nigeria's, unless Forecourt's Paystack is elsewhere.
 const PAYOUT_CURRENCY = (Deno.env.get('PAYSTACK_CURRENCY') || 'NGN').toUpperCase();
@@ -112,25 +123,72 @@ const hmac = async (secret: string, message: string, hash: 'SHA-256' | 'SHA-512'
 // A dealer's secret key can move their money, so it is never stored as typed:
 // AES-GCM with a key only this function can derive, and read back only at the
 // moment a payment needs it. The table it lives in has no policies at all.
-let vaultKey: CryptoKey | null = null;
-async function vault() {
-  vaultKey ??= await crypto.subtle.importKey(
-    'raw', await crypto.subtle.digest('SHA-256', enc.encode(`forecourt-payment-keys:${VAULT_SECRET}`)),
-    'AES-GCM', false, ['encrypt', 'decrypt'],
-  );
-  return vaultKey;
+//
+// v2 is locked with PAYMENT_KEYS_SECRET alone, which nothing else uses, and
+// nothing can be saved until it is set. v1 is what was saved before: locked
+// with PAYMENT_KEYS_SECRET if it was set then, or else with the service-role
+// key. Those still open, and become v2 the next time they are saved.
+const vaultKeys = new Map<string, CryptoKey>();
+async function vaultFor(secret: string) {
+  if (!vaultKeys.has(secret)) {
+    vaultKeys.set(secret, await crypto.subtle.importKey(
+      'raw', await crypto.subtle.digest('SHA-256', enc.encode(`forecourt-payment-keys:${secret}`)),
+      'AES-GCM', false, ['encrypt', 'decrypt'],
+    ));
+  }
+  return vaultKeys.get(secret)!;
 }
 const b64 = (u8: Uint8Array) => btoa(String.fromCharCode(...u8));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 async function seal(plain: string) {
+  if (!KEYS_SECRET) {
+    throw new Error('PAYMENT_KEYS_SECRET is not set on the payments function, so a key cannot be stored safely. Set it in Supabase (Edge Functions, Secrets), then save again.');
+  }
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await vault(), enc.encode(plain)));
-  return `v1:${b64(iv)}:${b64(sealed)}`;
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await vaultFor(KEYS_SECRET), enc.encode(plain)));
+  return `v2:${b64(iv)}:${b64(sealed)}`;
 }
 async function unseal(stored: string) {
-  const [, iv, body] = stored.split(':');
-  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await vault(), unb64(body)));
+  const [version, iv, body] = stored.split(':');
+  const tries = version === 'v2' ? [KEYS_SECRET] : [KEYS_SECRET, SERVICE_KEY];
+  for (const secret of tries.filter(Boolean)) {
+    try {
+      return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await vaultFor(secret), unb64(body)));
+    } catch { /* not this one */ }
+  }
+  throw new Error('A stored payment key could not be opened. PAYMENT_KEYS_SECRET may have changed since it was saved: save the key again.');
 }
+
+// ── Sandbox keys ─────────────────────────────────────────────────────────────
+/** A sandbox key: its payments are pretend. */
+const isTestKey = (provider: string, key: string) =>
+  provider === 'flutterwave' ? /^FLWSECK_TEST/i.test(key) : /_test_/.test(key);
+
+/** Refused while payments are live, unless this is a staging copy that allows them. */
+function noTestKey(provider: string, key: string) {
+  if (!ALLOW_TEST_KEYS && isTestKey(provider, key)) {
+    throw new Error(`That ${PROVIDER_NAME[provider] ?? provider} key is a test key. Payments here are real, so it can't take or confirm one. Use the live key; for a staging copy, set PAYMENTS_TEST_KEYS=allow on the payments function.`);
+  }
+}
+
+// ── Limits ───────────────────────────────────────────────────────────────────
+/** The connection, hashed: counted per network, never stored as an IP. */
+async function ipKey(req: Request) {
+  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || req.headers.get('cf-connecting-ip') || 'unknown';
+  return hex(await crypto.subtle.digest('SHA-256', enc.encode(`forecourt-ip:${ip}`))).slice(0, 32);
+}
+
+/**
+ * Under the limit? A missing table (schema.sql not re-run) must not stop
+ * payments, so that reads as yes, and says so in the logs.
+ */
+async function underLimit(key: string, seconds: number, limit: number) {
+  const { data, error } = await db.rpc('rate_hit', { p_key: key, p_window_seconds: seconds, p_limit: limit });
+  if (error) { console.error('payments: limits unavailable', error.message); return true; }
+  return data !== false;
+}
+
+const SLOW_DOWN = (what: string) => json({ error: `Too many ${what} in a short time. Wait a little and try again.` }, 429);
 
 // ── Signatures ───────────────────────────────────────────────────────────────
 /**
@@ -178,15 +236,15 @@ async function verifyStripeSignature(rawBody: string, header: string | null, sec
  * which is exactly where a fake "enter your card again" page would sit.
  * Local development addresses are allowed so the app can be tried locally.
  */
-function safeReturn(raw: unknown, origin: string, reference: string) {
-  const home = SITE_URL || origin;
-  const fallback = `${home}/pay/return?reference=${encodeURIComponent(reference)}`;
+//
+// SITE_URL has to be set: without it the browser's own claim was trusted,
+// and any https address passed. Checkout refuses to start until it is.
+function safeReturn(raw: unknown, reference: string) {
+  const fallback = `${SITE_URL}/pay/return?reference=${encodeURIComponent(reference)}`;
   if (typeof raw !== 'string' || !raw) return fallback;
   try {
     const u = new URL(raw);
-    const local = u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname);
-    const ours = SITE_URL ? u.origin === new URL(SITE_URL).origin : u.protocol === 'https:';
-    return ours || local ? u.toString() : fallback;
+    return u.origin === new URL(SITE_URL).origin ? u.toString() : fallback;
   } catch {
     return fallback;
   }
@@ -274,8 +332,9 @@ async function platformRoute(provider: string): Promise<Route> {
     throw new Error(`${PROVIDER_NAME[provider] ?? provider} isn't one the platform bills through. Choose Paystack or Flutterwave in the console.`);
   }
   const { secret } = await platformKeys(provider);
-  if (secret) return { provider: provider as Provider, key: secret, collectedBy: 'platform' };
-  throw new Error(`The ${PROVIDER_NAME[provider] ?? provider} key isn't set up yet — add it in the platform console under Payments.`);
+  if (!secret) throw new Error(`The ${PROVIDER_NAME[provider] ?? provider} key isn't set up yet — add it in the platform console under Payments.`);
+  noTestKey(provider, secret);
+  return { provider: provider as Provider, key: secret, collectedBy: 'platform' };
 }
 
 /** Decided fresh for every checkout, from what the dealership has set up — never from the browser. */
@@ -284,11 +343,17 @@ async function routeFor(payment: Record<string, any>, platformProvider: string):
   const { data: payout } = await db.from('dealer_payouts').select('*').eq('dealership_id', payment.dealership_id).maybeSingle();
   if (KEYED_PROVIDERS.includes(payout?.method)) {
     const keys = await dealerKeys(payment.dealership_id);
-    if (keys) return { provider: payout.method, key: keys.secret, collectedBy: 'dealer' };
+    if (keys) {
+      noTestKey(payout.method, keys.secret);
+      return { provider: payout.method, key: keys.secret, collectedBy: 'dealer' };
+    }
   }
   if (payout?.method === 'bank' && payout.subaccount_code) {
     const { secret } = await platformKeys('paystack');
-    if (secret) return { provider: 'paystack', key: secret, collectedBy: 'platform', subaccount: payout.subaccount_code };
+    if (secret) {
+      noTestKey('paystack', secret);
+      return { provider: 'paystack', key: secret, collectedBy: 'platform', subaccount: payout.subaccount_code };
+    }
   }
   return await platformRoute(platformProvider);
 }
@@ -298,6 +363,7 @@ async function routeOfPayment(payment: Record<string, any>): Promise<Route> {
   if (payment.collected_by === 'dealer') {
     const keys = await dealerKeys(payment.dealership_id);
     if (!keys) throw new Error("This dealership's own payment keys have been removed, so this payment can't be checked here.");
+    noTestKey(payment.provider, keys.secret);
     return { provider: payment.provider, key: keys.secret, collectedBy: 'dealer' };
   }
   return await platformRoute(payment.provider);
@@ -316,24 +382,19 @@ async function sendReceipt(reference: string) {
   }).catch(() => {});
 }
 
-/** The one write that matters. Idempotent: a replayed webhook changes nothing. */
+/**
+ * The one write that matters, and it is one: settle_verified marks the
+ * payment paid and moves its order, hire or plan along in the same
+ * transaction. A replayed webhook changes nothing; a payment an earlier
+ * failure left paid but unapplied is applied now.
+ */
 async function settle(reference: string, providerRef: string | null, card: SavedCard | null = null) {
   const payment = await loadPayment(reference);
-  if (payment.status === 'paid') return payment;
+  if (payment.status === 'paid' && payment.applied_at) return payment;
 
-  const { error } = await db
-    .from('payments')
-    .update({
-      status: 'paid',
-      settled_at: new Date().toISOString(),
-      detail: { ...(payment.detail ?? {}), provider_reference: providerRef },
-    })
-    .eq('id', payment.id);
+  const { data: newly, error } = await db.rpc('settle_verified', { p_reference: reference, p_provider_ref: providerRef });
   if (error) throw new Error(error.message);
-
-  // apply_payment moves the order, booking or subscription along.
-  const { error: applyError } = await db.rpc('apply_payment', { p_payment: payment.id });
-  if (applyError) throw new Error(applyError.message);
+  if (!newly) return payment;
 
   // A plan paid by card, where the dealer asked for it to renew itself:
   // keep what the provider handed back. Only the last four and the expiry
@@ -362,12 +423,15 @@ type SavedCard = {
 const matches = (payment: Record<string, any>, c: Confirmed) =>
   Boolean(c && c.amount === minor(payment.amount) && c.currency.toUpperCase() === String(payment.currency).toUpperCase());
 
-const VERIFY: Record<Provider, (reference: string, key: string) => Promise<Confirmed>> = {
-  paystack: paystackVerify, stripe: stripeVerify, flutterwave: flutterwaveVerify,
+const VERIFY: Record<Provider, (payment: Record<string, any>, key: string) => Promise<Confirmed>> = {
+  paystack: (p, key) => paystackVerify(p.reference, key),
+  stripe: stripeVerify,
+  flutterwave: (p, key) => flutterwaveVerify(p.reference, key),
 };
 
 async function confirm(payment: Record<string, any>, route: Route) {
-  const c = await VERIFY[route.provider](payment.reference, route.key);
+  noTestKey(route.provider, route.key);
+  const c = await VERIFY[route.provider](payment, route.key);
   if (c && !matches(payment, c)) {
     console.error('payments: amount or currency did not match — not settled', { reference: payment.reference, confirmed: c });
     return null;
@@ -375,27 +439,43 @@ async function confirm(payment: Record<string, any>, route: Route) {
   return c;
 }
 
+/** What each provider says when asked to refund something already refunded. */
+const ALREADY_REFUNDED = /already (been )?(fully )?(refunded|reversed)|fully reversed|has been reversed|charge_already_refunded|refund already/i;
+
+/**
+ * A refund, in three steps that can each be retried. First the payment is
+ * claimed (paid → refunding), so a second click finds it taken and stops.
+ * Then the provider is asked; one that says it already did it counts as
+ * done, which is what makes a retry after a timeout safe. Last,
+ * finish_refund marks it refunded and takes it off the order in one
+ * transaction. If the provider refuses, the payment goes back to paid.
+ */
 async function refund(payment: Record<string, any>, route: Route) {
-  if (route.provider === 'paystack') await paystackRefund(payment.reference, route.key);
-  else if (route.provider === 'flutterwave') await flutterwaveRefund(payment.reference, route.key);
-  else await stripeRefund(payment.reference, route.key);
+  if (payment.status === 'paid') {
+    const { data: claimed, error } = await db.from('payments')
+      .update({ status: 'refunding' }).eq('id', payment.id).eq('status', 'paid').select('id');
+    if (error) throw new Error(error.message);
+    if (!claimed?.length) throw new Error('This payment is already being refunded.');
+  }
 
-  const { error } = await db
-    .from('payments')
-    .update({ status: 'refunded', refunded_at: new Date().toISOString() })
-    .eq('id', payment.id);
-  if (error) throw new Error(error.message);
+  try {
+    if (route.provider === 'paystack') await paystackRefund(payment.reference, route.key);
+    else if (route.provider === 'flutterwave') await flutterwaveRefund(payment.reference, route.key);
+    else await stripeRefund(payment, route.key);
+  } catch (err) {
+    const message = (err as Error).message;
+    if (!ALREADY_REFUNDED.test(message)) {
+      await db.from('payments').update({
+        status: 'paid',
+        detail: { ...(payment.detail ?? {}), refund_error: message.slice(0, 300), refund_failed_at: new Date().toISOString() },
+      }).eq('id', payment.id).eq('status', 'refunding');
+      throw err;
+    }
+  }
 
-  const table = payment.kind === 'order' ? 'orders' : payment.kind === 'booking' ? 'bookings' : null;
-  if (table) {
-    // Take off what went back, not everything: a card deposit refunded on an
-    // order whose balance came by bank transfer still has that balance paid.
-    const { data: row } = await db.from(table).select('*').eq('id', payment.subject_id).maybeSingle();
-    const left = Math.max(0, Number(row?.amount_paid || 0) - Number(payment.amount));
-    const owed = Number(table === 'orders' ? row?.amount : row?.total) || 0;
-    const status = left > 0 && left + 0.5 >= owed ? 'paid' : left > 0.5 ? 'deposit_paid' : 'refunded';
-    const { error: rowErr } = await db.from(table).update({ payment_status: status, amount_paid: left }).eq('id', payment.subject_id);
-    if (rowErr) throw new Error(rowErr.message);
+  const { error } = await db.rpc('finish_refund', { p_payment: payment.id });
+  if (error) {
+    throw new Error(`${PROVIDER_NAME[route.provider]} has given the money back, but recording it failed (${error.message}). Press refund again to finish.`);
   }
 }
 
@@ -460,7 +540,37 @@ async function paystackRefund(transactionReference: string, key: string) {
 }
 
 // ── Stripe ─────────────────────────────────────────────────────────────────
+async function stripeApi(key: string, path: string, form?: URLSearchParams, idempotency?: string) {
+  const res = await fetch(`https://api.stripe.com/v1${path}`, {
+    method: form ? 'POST' : 'GET',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+      ...(idempotency ? { 'Idempotency-Key': idempotency } : {}),
+    },
+    body: form,
+  });
+  return await res.json().catch(() => ({}));
+}
+
+/** The Checkout Sessions opened for this payment, newest last. */
+const stripeSessionsOf = (payment: Record<string, any>): string[] =>
+  (Array.isArray(payment.detail?.stripe_sessions) ? payment.detail.stripe_sessions : []).filter((s: unknown) => typeof s === 'string');
+
+/** Raised when an earlier session for this payment turns out to be paid. */
+class AlreadyPaid extends Error {}
+
+/**
+ * Opening a new session closes the payment's earlier ones first, so at most
+ * one can ever be paid: each checkout click used to open another, all with
+ * the same reference, and a buyer could pay two of them.
+ */
 async function stripeCheckout(payment: Record<string, any>, returnUrl: string, key: string) {
+  for (const id of stripeSessionsOf(payment)) {
+    const s = await stripeApi(key, `/checkout/sessions/${encodeURIComponent(id)}`);
+    if (s?.payment_status === 'paid') throw new AlreadyPaid('That payment has already gone through.');
+    if (s?.status === 'open') await stripeApi(key, `/checkout/sessions/${encodeURIComponent(id)}/expire`, new URLSearchParams());
+  }
   const form = new URLSearchParams({
     mode: 'payment',
     success_url: returnUrl,
@@ -475,42 +585,43 @@ async function stripeCheckout(payment: Record<string, any>, returnUrl: string, k
   });
   if (payment.email) form.set('customer_email', payment.email);
 
-  const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form,
-  });
-  const body = await res.json();
+  const body = await stripeApi(key, '/checkout/sessions', form);
   if (body.error) throw new Error(body.error.message);
-  return body.url as string;
+  return { url: body.url as string, id: String(body.id) };
 }
 
-async function findStripeSession(reference: string, key: string) {
-  const res = await fetch(
-    `https://api.stripe.com/v1/checkout/sessions?limit=1&client_reference_id=${encodeURIComponent(reference)}`,
-    { headers: { Authorization: `Bearer ${key}` } },
-  );
-  const body = await res.json();
-  return body?.data?.[0] ?? null;
+/** The one session among this payment's that was paid, checked by its own id. */
+async function paidStripeSession(payment: Record<string, any>, key: string) {
+  const ids = stripeSessionsOf(payment);
+  // Paid before sessions were kept: the old lookup by reference, as it was.
+  if (!ids.length) {
+    const list = await stripeApi(key, `/checkout/sessions?limit=10&client_reference_id=${encodeURIComponent(payment.reference)}`);
+    return (list?.data || []).find((s: Record<string, any>) => s.payment_status === 'paid') ?? null;
+  }
+  for (const id of [...ids].reverse()) {
+    const s = await stripeApi(key, `/checkout/sessions/${encodeURIComponent(id)}`);
+    if (s?.client_reference_id === payment.reference && s?.payment_status === 'paid') return s;
+  }
+  // Two checkouts opened in the same moment can leave one unrecorded; it is
+  // still this payment's if it carries this payment's reference.
+  const list = await stripeApi(key, `/checkout/sessions?limit=10&client_reference_id=${encodeURIComponent(payment.reference)}`);
+  return (list?.data || []).find((s: Record<string, any>) => s.client_reference_id === payment.reference && s.payment_status === 'paid') ?? null;
 }
 
-async function stripeVerify(reference: string, key: string): Promise<Confirmed> {
-  const s = await findStripeSession(reference, key);
-  return s?.payment_status === 'paid' ? { id: s.id, amount: Number(s.amount_total), currency: String(s.currency) } : null;
+async function stripeVerify(payment: Record<string, any>, key: string): Promise<Confirmed> {
+  const s = await paidStripeSession(payment, key);
+  return s ? { id: s.id, amount: Number(s.amount_total), currency: String(s.currency) } : null;
 }
 
-/** A Checkout Session cannot be refunded directly — its payment_intent can. */
-async function stripeRefund(reference: string, key: string) {
-  const session = await findStripeSession(reference, key);
+/**
+ * A Checkout Session cannot be refunded directly — its payment_intent can.
+ * Keyed for Stripe's idempotency, so a retry is the same refund, not another.
+ */
+async function stripeRefund(payment: Record<string, any>, key: string) {
+  const session = await paidStripeSession(payment, key);
   if (!session?.payment_intent) throw new Error('Could not find the original Stripe payment to refund');
-
-  const res = await fetch('https://api.stripe.com/v1/refunds', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ payment_intent: session.payment_intent }),
-  });
-  const body = await res.json();
-  if (body.error) throw new Error(body.error.message);
+  const body = await stripeApi(key, '/refunds', new URLSearchParams({ payment_intent: String(session.payment_intent) }), `refund-${payment.reference}`);
+  if (body.error) throw new Error(body.error.code === 'charge_already_refunded' ? 'charge_already_refunded' : body.error.message);
 }
 
 // ── Flutterwave ────────────────────────────────────────────────────────────
@@ -587,18 +698,25 @@ async function needPlatformPaystack() {
   return secret;
 }
 
+// The list changes rarely; asked once an hour per running copy, not per click.
+let bankCache: { at: number; banks: { code: string; name: string }[] } | null = null;
+
 async function payoutBanks() {
+  if (bankCache && Date.now() - bankCache.at < 3_600_000) return bankCache.banks;
   const key = await needPlatformPaystack();
   const country = PAYSTACK_COUNTRY[PAYOUT_CURRENCY] || 'nigeria';
   const rows = await paystack(key, `/bank?country=${encodeURIComponent(country)}&currency=${PAYOUT_CURRENCY}&perPage=200`);
-  return (rows || [])
+  const banks = (rows || [])
     .filter((b: Record<string, unknown>) => b.active !== false && !b.is_deleted)
     .map((b: Record<string, unknown>) => ({ code: String(b.code), name: String(b.name) }));
+  bankCache = { at: Date.now(), banks };
+  return banks;
 }
 
 async function resolveAccount(bankCode: string, accountNumber: string) {
   const key = await needPlatformPaystack();
   if (!/^\d{6,20}$/.test(accountNumber)) throw new Error('That account number looks wrong — digits only.');
+  if (!(await payoutBanks()).some((b) => b.code === bankCode)) throw new Error('Choose the bank from the list.');
   const d = await paystack(key,
     `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`)
     .catch(() => { throw new Error("Paystack couldn't find that account at that bank — check the number and the bank."); });
@@ -672,6 +790,7 @@ async function checkKeys(provider: string, secretKey: string, webhookSecret: str
       ? await fetch('https://api.flutterwave.com/v3/subaccounts?page=1', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json()).then((b) => b?.status === 'success').catch(() => false)
       : await fetch('https://api.stripe.com/v1/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.ok).catch(() => false);
   if (!ok) throw new Error(`${PROVIDER_NAME[provider]} didn't accept that key — copy it again from your dashboard.`);
+  noTestKey(provider, key);
 
   return {
     key,
@@ -752,6 +871,35 @@ async function useOwnKeys(dealershipId: string, provider: string, secretKey: str
 async function clearPayout(dealershipId: string) {
   await db.from('dealer_payment_secrets').delete().eq('dealership_id', dealershipId);
   await db.from('dealer_payouts').delete().eq('dealership_id', dealershipId);
+}
+
+/**
+ * What is still owed on a payment's order or hire, read fresh: another
+ * checkout may have paid it since this one was opened. Null for a plan.
+ */
+async function stillOwing(payment: Record<string, any>) {
+  if (payment.kind === 'order') {
+    const { data: o } = await db.from('orders').select('amount, amount_paid, status').eq('id', payment.subject_id).maybeSingle();
+    if (!o || ['cancelled', 'refunded'].includes(o.status)) return 0;
+    return Number(o.amount) - Number(o.amount_paid || 0);
+  }
+  if (payment.kind === 'booking') {
+    const { data: b } = await db.from('bookings').select('total, deposit_due, amount_paid, status').eq('id', payment.subject_id).maybeSingle();
+    if (!b || ['cancelled', 'refunded'].includes(b.status)) return 0;
+    return Number(b.total) + Number(b.deposit_due || 0) - Number(b.amount_paid || 0);
+  }
+  return null;
+}
+
+/**
+ * Account-name lookups spend the platform's Paystack key: ten an hour and
+ * forty a day for one person, thirty an hour from one connection.
+ */
+async function lookupsAllowed(userId: string, req: Request) {
+  const ip = await ipKey(req);
+  return await underLimit(`resolve:u:${userId}:h`, 3600, 10)
+    && await underLimit(`resolve:u:${userId}:d`, 86400, 40)
+    && await underLimit(`resolve:ip:${ip}`, 3600, 30);
 }
 
 // ── Ways to pay ─────────────────────────────────────────────────────────────
@@ -1047,7 +1195,9 @@ Deno.serve(async (req) => {
         const ours = payment && payment.provider === provider && (dealerId
           ? payment.collected_by === 'dealer' && payment.dealership_id === dealerId
           : payment.collected_by !== 'dealer');
-        if (ours) {
+        if (ours && !ALLOW_TEST_KEYS && isTestKey(provider, key)) {
+          console.warn('payments: webhook from a test key ignored', { reference, provider });
+        } else if (ours) {
           // Belt and braces even with a verified signature: ask the provider
           // directly, and settle only for the amount and currency owed.
           const c = await confirm(payment, { provider, key, collectedBy: dealerId ? 'dealer' : 'platform' });
@@ -1061,15 +1211,16 @@ Deno.serve(async (req) => {
 
     // Setting up how a dealer is paid works whether or not Forecourt is live —
     // a dealer should be ready before the first real customer arrives.
-    if (action === 'payout_banks') return json({ banks: await payoutBanks() });
-    if (action === 'payout_resolve') {
-      // Looking up whose name an account number belongs to is only for a
-      // dealership setting up its own details. Open to anyone, it turned the
-      // platform's Paystack key into a free name lookup for any account.
+    if (action === 'payout_banks' || action === 'payout_resolve') {
+      // Both spend the platform's Paystack key, so both are for a dealership
+      // setting up its own details, or for staff. Open to anyone, the lookup
+      // was a free way to find the name on any bank account; open to any
+      // signed-in role, it still had no limit.
       const caller = await callerOf(req);
-      if (!caller || !['dealer', 'platform'].includes(caller.role ?? '')) {
-        return json({ error: 'Sign in to your dealership to check an account.' }, 401);
-      }
+      const setsUp = caller && (caller.role === 'platform' || (caller.role === 'dealer' && caller.dealershipId));
+      if (!setsUp) return json({ error: 'Sign in to your dealership to check an account.' }, 401);
+      if (action === 'payout_banks') return json({ banks: await payoutBanks() });
+      if (!(await lookupsAllowed(caller.userId, req))) return SLOW_DOWN('account lookups');
       return json({ accountName: await resolveAccount(String(payload.bankCode || ''), String(payload.accountNumber || '')) });
     }
     // The platform's own keys. Staff only, and never readable back — the
@@ -1095,7 +1246,11 @@ Deno.serve(async (req) => {
     if (['transfer_account', 'transfer_account_clear'].includes(action)) {
       const dealershipId = String(payload.dealershipId || '');
       if (!dealershipId || !(await mayManage(req, dealershipId))) return json({ error: 'Only this dealership can change its bank details.' }, 403);
-      if (action === 'transfer_account') return json({ account: await saveTransferAccount(dealershipId, payload) });
+      if (action === 'transfer_account') {
+        const caller = await callerOf(req);
+        if (caller && !(await lookupsAllowed(caller.userId, req))) return SLOW_DOWN('account lookups');
+        return json({ account: await saveTransferAccount(dealershipId, payload) });
+      }
       await db.from('dealer_transfer_accounts').delete().eq('dealership_id', dealershipId);
       return json({ account: null });
     }
@@ -1104,6 +1259,8 @@ Deno.serve(async (req) => {
       const dealershipId = String(payload.dealershipId || '');
       if (!dealershipId || !(await mayManage(req, dealershipId))) return json({ error: 'Only this dealership can change how it gets paid.' }, 403);
       if (action === 'payout_bank') {
+        const caller = await callerOf(req);
+        if (caller && !(await lookupsAllowed(caller.userId, req))) return SLOW_DOWN('account lookups');
         return json({ payout: await payIntoBank(dealershipId, String(payload.bankCode || ''), String(payload.accountNumber || '')) });
       }
       if (action === 'payout_keys') {
@@ -1119,16 +1276,35 @@ Deno.serve(async (req) => {
     }
 
     const { reference, returnUrl } = payload;
-    if (!reference) return json({ error: 'A reference is required' }, 400);
+    if (!reference || typeof reference !== 'string' || reference.length > 64) return json({ error: 'A reference is required' }, 400);
+    // Open to shoppers, so limited: generous per connection, since a whole
+    // mobile network can share one address, and tighter per payment.
+    const ip = await ipKey(req);
 
     if (action === 'methods') {
+      if (!(await underLimit(`methods:ip:${ip}`, 3600, 600))) return SLOW_DOWN('requests');
       const payment = await loadPayment(reference);
       return json(methodsFor(await routeFor(payment, settings.provider), payment));
     }
 
     if (action === 'checkout') {
+      if (!SITE_URL) {
+        return json({ error: 'SITE_URL is not set on the payments function, so a checkout has nowhere safe to come back to. Set it in Supabase (Edge Functions, Secrets).' }, 503);
+      }
+      if (!(await underLimit(`checkout:ip:${ip}`, 3600, 120)) || !(await underLimit(`checkout:ref:${reference}`, 3600, 20))) {
+        return SLOW_DOWN('checkout attempts');
+      }
       const payment = await loadPayment(reference);
-      if (payment.status === 'paid') return json({ error: 'That payment is already settled' }, 409);
+      if (payment.status !== 'pending') {
+        return json({ error: payment.status === 'paid' ? 'That payment is already settled' : 'That payment can no longer be made. Start again from the car.' }, 409);
+      }
+      // Paid already by another checkout since this one was opened: stopped
+      // here, before a buyer is charged twice for one car.
+      const owing = await stillOwing(payment);
+      if (owing !== null && (owing <= 0.5 || Number(payment.amount) > owing + 0.5)) {
+        await db.from('payments').update({ status: 'failed' }).eq('id', payment.id).eq('status', 'pending');
+        return json({ error: 'This has already been paid. Check your orders before paying again.' }, 409);
+      }
       const method: Method = payload.method === 'transfer' ? 'transfer' : 'card';
 
       const route = await routeFor(payment, settings.provider);
@@ -1141,26 +1317,51 @@ Deno.serve(async (req) => {
         }, 400);
       }
 
-      const back = safeReturn(returnUrl, req.headers.get('origin') ?? '', reference);
-      const url = route.provider === 'paystack'
-        ? await paystackCheckout(payment, back, route, settings.commission, method)
-        : route.provider === 'flutterwave'
-          ? await flutterwaveCheckout(payment, back, route.key, method)
-          : await stripeCheckout(payment, back, route.key);
+      const back = safeReturn(returnUrl, reference);
+      let url: string;
+      let sessions = stripeSessionsOf(payment);
+      try {
+        if (route.provider === 'paystack') url = await paystackCheckout(payment, back, route, settings.commission, method);
+        else if (route.provider === 'flutterwave') url = await flutterwaveCheckout(payment, back, route.key, method);
+        else {
+          const s = await stripeCheckout(payment, back, route.key);
+          url = s.url;
+          sessions = [...sessions, s.id].slice(-10);
+        }
+      } catch (err) {
+        if (!(err instanceof AlreadyPaid)) throw err;
+        const c = await confirm(payment, route);
+        if (c) await settle(reference, c.id, c.card ?? null);
+        return json({ error: err.message }, 409);
+      }
 
       // Keeping the card is the dealer's choice, made on the payment screen,
       // and only means anything for a plan paid by card.
       const saveCard = payment.kind === 'plan' && method === 'card' && payload.saveCard === true;
       await db.from('payments').update({
         provider: route.provider, collected_by: route.collectedBy,
-        detail: { ...(payment.detail ?? {}), method, save_card: saveCard },
+        detail: {
+          ...(payment.detail ?? {}), method, save_card: saveCard,
+          ...(route.provider === 'stripe' ? { stripe_sessions: sessions } : {}),
+          // Only reachable on a staging copy that allows sandbox keys.
+          ...(isTestKey(route.provider, route.key) ? { test_mode: true } : {}),
+        },
       }).eq('id', payment.id);
       return json({ url, provider: route.provider });
     }
 
     if (action === 'verify') {
+      if (!(await underLimit(`verify:ip:${ip}`, 3600, 600)) || !(await underLimit(`verify:ref:${reference}`, 3600, 60))) {
+        return SLOW_DOWN('checks');
+      }
       const payment = await loadPayment(reference);
-      if (payment.status === 'paid') return json({ status: 'paid', reference });
+      if (payment.status === 'paid') {
+        // Paid but never applied, by an older version that failed half-way:
+        // applied now.
+        if (!payment.applied_at) await settle(reference, payment.detail?.provider_reference ?? null);
+        return json({ status: 'paid', reference });
+      }
+      if (!['pending', 'failed'].includes(payment.status)) return json({ status: payment.status, reference });
       const c = await confirm(payment, await routeOfPayment(payment));
       if (c) await settle(reference, c.id, c.card ?? null);
       return json({ status: c ? 'paid' : 'pending', reference });
@@ -1168,11 +1369,18 @@ Deno.serve(async (req) => {
 
     if (action === 'refund') {
       const payment = await loadPayment(reference);
-      if (payment.status !== 'paid') return json({ error: 'Only a settled payment can be refunded' }, 409);
+      if (!payment.dealership_id || !(await mayManage(req, payment.dealership_id))) return json({ error: 'Not your payment to refund' }, 403);
+      // A plan is paid to the platform. Refunding one from here sent the
+      // dealer's money back and left the plan running, so it can't be:
+      // a plan refund is the platform team's, and they end the plan with it.
+      if (payment.kind === 'plan') {
+        return json({ error: 'Plan payments are refunded by the platform team, not from here. Get in touch with support.' }, 403);
+      }
+      // Refunding is a retry of one already under way, or a fresh one.
+      if (!['paid', 'refunding'].includes(payment.status)) return json({ error: 'Only a settled payment can be refunded' }, 409);
       if (payment.provider === 'transfer') {
         return json({ error: 'That was a bank transfer to you. Send it back from your bank, then mark it refunded.' }, 409);
       }
-      if (!payment.dealership_id || !(await mayManage(req, payment.dealership_id))) return json({ error: 'Not your payment to refund' }, 403);
 
       await refund(payment, await routeOfPayment(payment));
       return json({ refunded: true, reference });
