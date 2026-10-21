@@ -1666,7 +1666,7 @@ begin
     return jsonb_build_object('role', m.role, 'dealership_id', m.dealership_id);
   end if;
 
-  select email, raw_user_meta_data into u from auth.users where id = uid;
+  select email, raw_user_meta_data, email_confirmed_at into u from auth.users where id = uid;
 
   if exists (select 1 from public.platform_admin_invites i where lower(i.email) = lower(u.email)) then
     insert into public.memberships (user_id, dealership_id, role)
@@ -1681,6 +1681,18 @@ begin
     d := public.new_dealership_for(uid, pending);
     update auth.users set raw_user_meta_data = raw_user_meta_data - 'pending_dealership' where id = uid;
     return jsonb_build_object('role', 'dealer', 'dealership_id', d.id);
+  end if;
+
+  -- An account manager: every dealership they were put on by email is linked
+  -- to this account, once the address is confirmed (so nobody can claim one
+  -- by signing up with somebody else's email). They get no membership, so
+  -- they are never a dealer anywhere; manages() is what lets them in.
+  if u.email_confirmed_at is not null then
+    update public.account_managers set user_id = uid
+     where user_id is null and email = lower(u.email);
+  end if;
+  if exists (select 1 from public.account_managers where user_id = uid) then
+    return jsonb_build_object('role', 'manager', 'dealership_id', null);
   end if;
 
   -- Everyone else is a shopper. Give them a profile so the app has somewhere
@@ -2072,6 +2084,79 @@ create policy dealer_transfer_accounts_read on public.dealer_transfer_accounts
 alter table public.orders   add column if not exists transfer_sent_at timestamptz;
 alter table public.bookings add column if not exists transfer_sent_at timestamptz;
 
+-- ── Account managers (the table and its checks) ──────────────────────────
+-- Defined here, ahead of every access rule that names a manager; the
+-- functions that set them up are further down, with the console's others.
+-- Limits Forecourt can agree with one dealership beyond its plan: more photos
+-- per car, and video files even while uploads are off for everyone else.
+-- Null and false mean "what the plan gives". Only staff set them, through
+-- set_custom_limits(); the billing guard below refuses a dealer changing their own.
+alter table public.dealerships
+  add column if not exists custom_photo_limit   int,
+  add column if not exists custom_video_uploads boolean not null default false;
+alter table public.dealerships drop constraint if exists custom_photo_limit_range;
+alter table public.dealerships add constraint custom_photo_limit_range
+  check (custom_photo_limit is null or custom_photo_limit between 1 and 60);
+
+create table if not exists public.account_managers (
+  dealership_id uuid primary key references public.dealerships(id) on delete cascade,
+  email         text not null,
+  name          text not null default '',
+  phone         text not null default '',
+  -- Set once the person has an account with this email, confirmed.
+  user_id       uuid references auth.users(id) on delete set null,
+  assigned_at   timestamptz not null default now()
+);
+create index if not exists account_managers_by_user on public.account_managers (user_id);
+create index if not exists account_managers_by_email on public.account_managers (email);
+alter table public.account_managers enable row level security;
+revoke all on public.account_managers from anon, authenticated;
+
+-- Whether the caller is the account manager of that dealership. Used by the
+-- access rules below, so it is callable by everyone, and it is false for
+-- anyone who isn't.
+create or replace function public.manages(p_dealership uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p_dealership is not null and auth.uid() is not null and exists (
+    select 1 from public.account_managers am
+     where am.dealership_id = p_dealership and am.user_id = auth.uid());
+$$;
+
+-- The same, for a storage folder named after a dealership. Compared as text,
+-- so a folder that isn't an id can never make the rule throw.
+create or replace function public.manages_folder(p_folder text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null and exists (
+    select 1 from public.account_managers am
+     where am.user_id = auth.uid() and am.dealership_id::text = p_folder);
+$$;
+
+-- Video files are off for everyone until the platform turns them on, unless
+-- a dealership has them as an agreed custom limit. (The switch itself is
+-- explained further down, where uploads are; it is added here too because
+-- this function reads it.)
+alter table public.platform_settings add column if not exists video_uploads boolean not null default false;
+create or replace function public.video_uploads_for(p_folder text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((select video_uploads from public.platform_settings where id = 1), false)
+      or exists (select 1 from public.dealerships d where d.id::text = p_folder and d.custom_video_uploads);
+$$;
+
 -- ── Storefront visitors ───────────────────────────────────────────────────
 -- A count per dealership per hour, of people rather than page loads: each
 -- visitor is counted once a day. Telling them apart uses a scrambled form of
@@ -2103,7 +2188,7 @@ create table if not exists public.storefront_visits (
 alter table public.storefront_visits enable row level security;
 drop policy if exists storefront_visits_read on public.storefront_visits;
 create policy storefront_visits_read on public.storefront_visits
-  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 -- ── WhatsApp from a car ───────────────────────────────────────────────────
 -- Each car can carry a WhatsApp link to the dealer's own number, with the
@@ -2139,7 +2224,7 @@ create index if not exists whatsapp_taps_by_dealership on public.whatsapp_taps (
 alter table public.whatsapp_taps enable row level security;
 drop policy if exists whatsapp_taps_read on public.whatsapp_taps;
 create policy whatsapp_taps_read on public.whatsapp_taps
-  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 -- Video files are the most expensive thing to host: one 30 MB walkaround
 -- watched 150 times is half a free Supabase plan's month of downloads. So
@@ -2527,6 +2612,15 @@ begin
       perform public.log_action('dealership.plan', new.slug, jsonb_build_object('from', old.plan, 'to', new.plan));
     end if;
   end if;
+  -- An account manager acts on a dealership that isn't theirs, so what they
+  -- change is written down field by field: the owner, and the console, can
+  -- always see who changed, say, the WhatsApp number.
+  if public.manages(new.id) and not public.is_platform_staff() then
+    perform public.log_action('manager.edited', new.slug, jsonb_build_object('fields', (
+      select coalesce(jsonb_agg(n.key order by n.key), '[]'::jsonb)
+        from jsonb_each(to_jsonb(new)) n
+       where n.key <> 'updated_at' and n.value is distinct from (to_jsonb(old) -> n.key))));
+  end if;
   return new;
 end;
 $$;
@@ -2535,6 +2629,7 @@ drop trigger if exists dealership_change_audit on public.dealerships;
 create trigger dealership_change_audit
   after update on public.dealerships
   for each row execute function public.log_dealership_change();
+
 
 -- dealerships_write limits a dealer to their own row, but not to any columns
 -- on it — so a dealer could open the browser console and give themselves
@@ -2562,6 +2657,10 @@ begin
     -- clearing the demos deletes every row that carries the flag.
     if new.is_demo is distinct from old.is_demo then
       raise exception 'Only Forecourt marks a storefront as a demo' using errcode = '42501';
+    end if;
+    if new.custom_photo_limit is distinct from old.custom_photo_limit
+       or new.custom_video_uploads is distinct from old.custom_video_uploads then
+      raise exception 'Custom limits are agreed with Forecourt, and set by them' using errcode = '42501';
     end if;
     if new.plan_status    is distinct from old.plan_status
        or new.plan_renews_at is distinct from old.plan_renews_at
@@ -2638,15 +2737,16 @@ as $$
 declare
   cap int;
 begin
-  select public.plan_photos(plan) into cap from public.dealerships where id = new.dealership_id;
+  -- An agreed custom limit replaces the plan's.
+  select coalesce(custom_photo_limit, public.plan_photos(plan)) into cap from public.dealerships where id = new.dealership_id;
   cap := coalesce(cap, 8);
   if coalesce(cardinality(new.images), 0) > cap
      and coalesce(cardinality(new.images), 0) > coalesce(cardinality(case when tg_op = 'UPDATE' then old.images end), 0) then
-    raise exception 'Your plan takes up to % photos per car', cap using errcode = '22023';
+    raise exception 'This storefront takes up to % photos per car', cap using errcode = '22023';
   end if;
   if coalesce(cardinality(new.rent_images), 0) > cap
      and coalesce(cardinality(new.rent_images), 0) > coalesce(cardinality(case when tg_op = 'UPDATE' then old.rent_images end), 0) then
-    raise exception 'Your plan takes up to % hire photos per car', cap using errcode = '22023';
+    raise exception 'This storefront takes up to % hire photos per car', cap using errcode = '22023';
   end if;
   return new;
 end;
@@ -3154,7 +3254,7 @@ declare
   who  text;
 begin
   if p_dealership is null then return; end if;
-  if public.my_dealership() = p_dealership or public.is_platform_staff() then return; end if;
+  if public.my_dealership() = p_dealership or public.is_platform_staff() or public.manages(p_dealership) then return; end if;
   if not exists (select 1 from public.dealerships where id = p_dealership and status = 'active') then return; end if;
 
   begin
@@ -3211,7 +3311,7 @@ begin
    where v.id = p_vehicle and d.status = 'active'
      and not public.plan_lapsed(d.plan, d.plan_renews_at, d.plan_status);
   if v_dealer is null then return; end if;
-  if coalesce(public.my_dealership() = v_dealer, false) or public.is_platform_staff() then return; end if;
+  if coalesce(public.my_dealership() = v_dealer, false) or public.is_platform_staff() or public.manages(v_dealer) then return; end if;
 
   begin
     hdrs := nullif(current_setting('request.headers', true), '')::json;
@@ -3255,6 +3355,198 @@ begin
   return coalesce(p_on, false);
 end;
 $$;
+
+-- ── Support, account managers and custom limits ───────────────────────────
+-- Where dealers get help: one email and one WhatsApp number for the
+-- platform, set in the console. A dealership can also have an account
+-- manager: a named person on Forecourt's side, with their own sign-in, who
+-- can open that dealership's dashboard to help. Cars, photos, storefront
+-- settings, orders and bookings, yes. Bank details, payment keys, refunds,
+-- recording a transfer, the plan and the team, no: those rules simply don't
+-- name managers. A manager is never put in memberships, so they are not a
+-- dealer anywhere and the payments function, which checks memberships,
+-- refuses them too.
+alter table public.platform_settings
+  add column if not exists support_email    text,
+  add column if not exists support_whatsapp text;
+
+create or replace function public.set_support_contact(p_email text, p_whatsapp text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  addr  text := lower(btrim(coalesce(p_email, '')));
+  phone text := btrim(coalesce(p_whatsapp, ''));
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can change the support contacts' using errcode = '42501';
+  end if;
+  if addr <> '' and addr !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'That email address doesn''t look right';
+  end if;
+  if phone <> '' and regexp_replace(phone, '[^0-9]', '', 'g') !~ '^[0-9]{8,15}$' then
+    raise exception 'A WhatsApp number is 8 to 15 digits, with the country code';
+  end if;
+  update public.platform_settings
+     set support_email = nullif(addr, ''), support_whatsapp = nullif(phone, ''), updated_at = now()
+   where id = 1;
+  perform public.log_action('platform.support', addr, jsonb_build_object('whatsapp', nullif(phone, '')));
+  return jsonb_build_object('email', nullif(addr, ''), 'whatsapp', nullif(phone, ''));
+end;
+$$;
+
+create or replace function public.set_account_manager(p_dealership uuid, p_email text, p_name text, p_phone text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  addr   text := lower(btrim(coalesce(p_email, '')));
+  target record;
+  role   text;
+  d      public.dealerships;
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can assign account managers' using errcode = '42501';
+  end if;
+  select * into d from public.dealerships where id = p_dealership;
+  if d.id is null then raise exception 'No such dealership'; end if;
+  if addr !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'That email address doesn''t look right';
+  end if;
+  select id, email_confirmed_at into target from auth.users where lower(email) = addr limit 1;
+  if target.id is not null then
+    select m.role into role from public.memberships m where m.user_id = target.id;
+    if role = 'platform' then
+      raise exception 'That is a platform admin, who can already open every dealership';
+    elsif role is not null then
+      raise exception 'That email runs a dealership of its own. Use a different address for managing';
+    end if;
+  end if;
+  insert into public.account_managers (dealership_id, email, name, phone, user_id, assigned_at)
+  values (p_dealership, addr, left(btrim(coalesce(p_name, '')), 80), left(btrim(coalesce(p_phone, '')), 30),
+          case when target.email_confirmed_at is not null then target.id end, now())
+  on conflict (dealership_id) do update
+    set email = excluded.email, name = excluded.name, phone = excluded.phone,
+        user_id = excluded.user_id, assigned_at = now();
+  perform public.log_action('manager.assigned', d.slug, jsonb_build_object('email', addr));
+  return jsonb_build_object('dealership_id', p_dealership, 'email', addr, 'linked', target.email_confirmed_at is not null);
+end;
+$$;
+
+create or replace function public.clear_account_manager(p_dealership uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  gone public.account_managers;
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can remove account managers' using errcode = '42501';
+  end if;
+  delete from public.account_managers where dealership_id = p_dealership returning * into gone;
+  if gone.dealership_id is not null then
+    perform public.log_action('manager.removed', (select slug from public.dealerships where id = p_dealership),
+      jsonb_build_object('email', gone.email));
+  end if;
+end;
+$$;
+
+-- Staff: every assignment, for the console.
+create or replace function public.list_account_managers()
+returns table (dealership_id uuid, email text, name text, phone text, linked boolean, assigned_at timestamptz)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select am.dealership_id, am.email, am.name, am.phone, am.user_id is not null, am.assigned_at
+    from public.account_managers am
+   where public.is_platform_staff();
+$$;
+
+-- A dealership's own people: who their account manager is, for Get help.
+create or replace function public.my_account_manager()
+returns table (name text, email text, phone text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select am.name, am.email, am.phone
+    from public.account_managers am
+   where am.dealership_id = public.my_dealership();
+$$;
+
+-- A manager: the dealerships they look after.
+create or replace function public.managed_dealerships()
+returns table (id uuid, name text, slug text, plan text, logo text, accent text, city text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select d.id, d.name, d.slug, d.plan, d.logo, d.accent, d.city
+    from public.account_managers am
+    join public.dealerships d on d.id = am.dealership_id
+   where am.user_id = auth.uid()
+   order by d.name;
+$$;
+
+create or replace function public.set_custom_limits(p_dealership uuid, p_photos int, p_video boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d public.dealerships;
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can set custom limits' using errcode = '42501';
+  end if;
+  if p_photos is not null and (p_photos < 1 or p_photos > 60) then
+    raise exception 'Photos per car is between 1 and 60';
+  end if;
+  update public.dealerships
+     set custom_photo_limit = p_photos, custom_video_uploads = coalesce(p_video, false)
+   where id = p_dealership
+  returning * into d;
+  if d.id is null then raise exception 'No such dealership'; end if;
+  perform public.log_action('dealership.limits', d.slug,
+    jsonb_build_object('photos', p_photos, 'video', coalesce(p_video, false)));
+  return jsonb_build_object('photos', d.custom_photo_limit, 'video', d.custom_video_uploads);
+end;
+$$;
+
+revoke all on function public.set_support_contact(text, text)               from public, anon, authenticated;
+revoke all on function public.manages(uuid)                                 from public, anon, authenticated;
+revoke all on function public.manages_folder(text)                          from public, anon, authenticated;
+revoke all on function public.video_uploads_for(text)                       from public, anon, authenticated;
+revoke all on function public.set_account_manager(uuid, text, text, text)   from public, anon, authenticated;
+revoke all on function public.clear_account_manager(uuid)                   from public, anon, authenticated;
+revoke all on function public.list_account_managers()                       from public, anon, authenticated;
+revoke all on function public.my_account_manager()                          from public, anon, authenticated;
+revoke all on function public.managed_dealerships()                         from public, anon, authenticated;
+revoke all on function public.set_custom_limits(uuid, int, boolean)         from public, anon, authenticated;
+-- The three predicates run inside access rules that anyone's request can hit,
+-- a storefront visitor's included, so anyone may call them; they only ever
+-- say "no" to someone who isn't a manager.
+grant execute on function public.manages(uuid)                to anon, authenticated, service_role;
+grant execute on function public.manages_folder(text)         to anon, authenticated, service_role;
+grant execute on function public.video_uploads_for(text)      to anon, authenticated, service_role;
+grant execute on function public.set_support_contact(text, text)             to authenticated;
+grant execute on function public.set_account_manager(uuid, text, text, text) to authenticated;
+grant execute on function public.clear_account_manager(uuid)                 to authenticated;
+grant execute on function public.list_account_managers()                     to authenticated;
+grant execute on function public.my_account_manager()                        to authenticated;
+grant execute on function public.managed_dealerships()                       to authenticated;
+grant execute on function public.set_custom_limits(uuid, int, boolean)       to authenticated;
 
 -- Postgres grants EXECUTE to PUBLIC by default, and Supabase goes further:
 -- every new function in this schema is also granted straight to anon and
@@ -3413,12 +3705,12 @@ revoke all on public.account_closures from anon, authenticated;
 -- inserts it, and only once the visitor has pressed Send.
 drop policy if exists feedback_read on public.dealer_feedback;
 create policy feedback_read on public.dealer_feedback
-  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 drop policy if exists feedback_update on public.dealer_feedback;
 create policy feedback_update on public.dealer_feedback
-  for update using (dealership_id = public.my_dealership() or public.is_platform_staff())
-  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for update using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id))
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 -- What a dealership has told its assistant is theirs to write, edit and
 -- delete. The assistant function reads it with the service key, so nothing
@@ -3426,24 +3718,24 @@ create policy feedback_update on public.dealer_feedback
 drop policy if exists knowledge_manage on public.dealer_knowledge;
 create policy knowledge_manage on public.dealer_knowledge
   for all
-  using (dealership_id = public.my_dealership() or public.is_platform_staff())
-  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+  using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id))
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 -- Gaps are written only by record_assistant_gap(), which runs as its owner.
 -- A dealer reads their own and marks one handled; there is no insert policy
 -- because nothing should be able to plant a question from a browser.
 drop policy if exists gaps_read on public.assistant_gaps;
 create policy gaps_read on public.assistant_gaps
-  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 drop policy if exists gaps_update on public.assistant_gaps;
 create policy gaps_update on public.assistant_gaps
-  for update using (dealership_id = public.my_dealership() or public.is_platform_staff())
-  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for update using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id))
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 drop policy if exists gaps_delete on public.assistant_gaps;
 create policy gaps_delete on public.assistant_gaps
-  for delete using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for delete using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 drop policy if exists audit_log_read on public.audit_log;
 create policy audit_log_read on public.audit_log
@@ -3457,7 +3749,7 @@ create policy blocks_read on public.vehicle_blocks
     exists (
       select 1 from public.vehicles v
        where v.id = vehicle_id
-         and (v.dealership_id = public.my_dealership() or public.is_platform_staff())
+         and (v.dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(v.dealership_id))
     )
   );
 
@@ -3468,14 +3760,14 @@ create policy blocks_write on public.vehicle_blocks
     exists (
       select 1 from public.vehicles v
        where v.id = vehicle_id
-         and (v.dealership_id = public.my_dealership() or public.is_platform_staff())
+         and (v.dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(v.dealership_id))
     )
   )
   with check (
     exists (
       select 1 from public.vehicles v
        where v.id = vehicle_id
-         and (v.dealership_id = public.my_dealership() or public.is_platform_staff())
+         and (v.dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(v.dealership_id))
     )
   );
 
@@ -3510,7 +3802,7 @@ create policy saved_delete on public.saved_vehicles
 -- provider webhook, which runs as the service role and bypasses RLS).
 drop policy if exists payments_read on public.payments;
 create policy payments_read on public.payments
-  for select using (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for select using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 -- Everyone needs to know whether money is real here; nobody but staff sets it.
 drop policy if exists settings_read on public.platform_settings;
@@ -3521,12 +3813,12 @@ create policy settings_read on public.platform_settings for select using (true);
 -- which also writes the membership row — so there is no direct client insert.
 drop policy if exists dealerships_read on public.dealerships;
 create policy dealerships_read on public.dealerships
-  for select using (status = 'active' or id = public.my_dealership() or public.is_platform_staff());
+  for select using (status = 'active' or id = public.my_dealership() or public.is_platform_staff() or public.manages(id));
 
 drop policy if exists dealerships_write on public.dealerships;
 create policy dealerships_write on public.dealerships
-  for update using (id = public.my_dealership() or public.is_platform_staff())
-  with check (id = public.my_dealership() or public.is_platform_staff());
+  for update using (id = public.my_dealership() or public.is_platform_staff() or public.manages(id))
+  with check (id = public.my_dealership() or public.is_platform_staff() or public.manages(id));
 
 drop policy if exists dealerships_insert on public.dealerships;
 create policy dealerships_insert on public.dealerships
@@ -3563,13 +3855,14 @@ create policy vehicles_read on public.vehicles
     )
     or dealership_id = public.my_dealership()
     or public.is_platform_staff()
+    or public.manages(dealership_id)
   );
 
 drop policy if exists vehicles_write on public.vehicles;
 create policy vehicles_write on public.vehicles
   for all
-  using (dealership_id = public.my_dealership() or public.is_platform_staff())
-  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+  using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id))
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 -- Orders and bookings. Placing one means being signed in as the customer on
 -- the row: an anonymous insert used to be accepted from anyone holding the
@@ -3597,13 +3890,14 @@ create policy orders_manage on public.orders
   for select using (
     dealership_id = public.my_dealership()
     or public.is_platform_staff()
+    or public.manages(dealership_id)
     or customer_id = auth.uid()
   );
 
 drop policy if exists orders_update on public.orders;
 create policy orders_update on public.orders
-  for update using (dealership_id = public.my_dealership() or public.is_platform_staff())
-  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for update using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id))
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 drop policy if exists bookings_insert on public.bookings;
 create policy bookings_insert on public.bookings
@@ -3626,13 +3920,14 @@ create policy bookings_manage on public.bookings
   for select using (
     dealership_id = public.my_dealership()
     or public.is_platform_staff()
+    or public.manages(dealership_id)
     or customer_id = auth.uid()
   );
 
 drop policy if exists bookings_update on public.bookings;
 create policy bookings_update on public.bookings
-  for update using (dealership_id = public.my_dealership() or public.is_platform_staff())
-  with check (dealership_id = public.my_dealership() or public.is_platform_staff());
+  for update using (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id))
+  with check (dealership_id = public.my_dealership() or public.is_platform_staff() or public.manages(dealership_id));
 
 -- ── Storage: uploaded dealership logos ────────────────────────────────────
 -- Public bucket, 2 MB, images only. Files live under <dealership_id>/… so the
@@ -3652,21 +3947,21 @@ drop policy if exists brand_insert on storage.objects;
 create policy brand_insert on storage.objects
   for insert to authenticated with check (
     bucket_id = 'brand'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff() or public.manages_folder((storage.foldername(name))[1]))
   );
 
 drop policy if exists brand_update on storage.objects;
 create policy brand_update on storage.objects
   for update to authenticated using (
     bucket_id = 'brand'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff() or public.manages_folder((storage.foldername(name))[1]))
   );
 
 drop policy if exists brand_delete on storage.objects;
 create policy brand_delete on storage.objects
   for delete to authenticated using (
     bucket_id = 'brand'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff() or public.manages_folder((storage.foldername(name))[1]))
   );
 
 -- Vehicle photography. Same folder rule, roomier limit — these are car photos,
@@ -3686,21 +3981,21 @@ drop policy if exists photos_insert on storage.objects;
 create policy photos_insert on storage.objects
   for insert to authenticated with check (
     bucket_id = 'photos'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff() or public.manages_folder((storage.foldername(name))[1]))
   );
 
 drop policy if exists photos_update on storage.objects;
 create policy photos_update on storage.objects
   for update to authenticated using (
     bucket_id = 'photos'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff() or public.manages_folder((storage.foldername(name))[1]))
   );
 
 drop policy if exists photos_delete on storage.objects;
 create policy photos_delete on storage.objects
   for delete to authenticated using (
     bucket_id = 'photos'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff() or public.manages_folder((storage.foldername(name))[1]))
   );
 
 -- Vehicle walkaround videos — Growth plan and above (checked in the app, not
@@ -3721,23 +4016,24 @@ drop policy if exists videos_insert on storage.objects;
 create policy videos_insert on storage.objects
   for insert to authenticated with check (
     bucket_id = 'videos'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
-    -- Off until the platform turns uploads on; see platform_settings.video_uploads.
-    and coalesce((select video_uploads from public.platform_settings where id = 1), false)
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff() or public.manages_folder((storage.foldername(name))[1]))
+    -- Off until the platform turns uploads on (platform_settings.video_uploads),
+    -- or this dealership has them as an agreed custom limit.
+    and public.video_uploads_for((storage.foldername(name))[1])
   );
 
 drop policy if exists videos_update on storage.objects;
 create policy videos_update on storage.objects
   for update to authenticated using (
     bucket_id = 'videos'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff() or public.manages_folder((storage.foldername(name))[1]))
   );
 
 drop policy if exists videos_delete on storage.objects;
 create policy videos_delete on storage.objects
   for delete to authenticated using (
     bucket_id = 'videos'
-    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff())
+    and ((storage.foldername(name))[1] = public.my_dealership()::text or public.is_platform_staff() or public.manages_folder((storage.foldername(name))[1]))
   );
 
 -- ── The nightly sweep ─────────────────────────────────────────────────────

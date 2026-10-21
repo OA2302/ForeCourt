@@ -71,6 +71,13 @@ export const setPaymentOptions   = (...a) => api.setPaymentOptions(...a);
 /** The platform's own name and legal pages — staff-written, read by everyone. */
 export const platformBrand       = (...a) => api.platformBrand(...a);
 export const setStoreDomain      = (...a) => api.setStoreDomain(...a);
+export const setSupportContact   = (...a) => api.setSupportContact(...a);
+export const listAccountManagers = (...a) => api.listAccountManagers(...a);
+export const setAccountManager   = (...a) => api.setAccountManager(...a);
+export const clearAccountManager = (...a) => api.clearAccountManager(...a);
+export const myAccountManager    = (...a) => api.myAccountManager(...a);
+export const setCustomLimits     = (...a) => api.setCustomLimits(...a);
+export const signInAsManager     = (...a) => (LIVE ? Promise.reject(new Error('Account managers sign in with email')) : demo.signInAsManager(...a));
 export const setBrandName        = (...a) => api.setBrandName(...a);
 export const setLegal            = (...a) => api.setLegal(...a);
 export const setPlanPricing      = (...a) => api.setPlanPricing(...a);

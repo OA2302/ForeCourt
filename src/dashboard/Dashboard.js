@@ -4,7 +4,7 @@ import { getDealership, listVehicles, listOrders, listBookings, listFeedback, si
 import { navigate, Link } from '../lib/router';
 import { storeHref } from '../lib/site';
 import { Loading, Empty, toast } from '../components/Ui';
-import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers, IChat, IBank, IBook } from '../components/Icons';
+import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers, IChat, IBank, IBook, IMail } from '../components/Icons';
 import Mark from '../components/Mark';
 import useBrand from '../storefront/useBrand';
 import AccountSettings from '../components/AccountSettings';
@@ -17,6 +17,7 @@ import Feedback from './Feedback';
 import Payouts from './Payouts';
 import AssistantNotes from './AssistantNotes';
 import PlanNotice from './PlanNotice';
+import HelpPanel from './HelpPanel';
 import { planFor } from '../lib/plans';
 
 const TITLES = {
@@ -25,7 +26,12 @@ const TITLES = {
   feedback: 'Feedback', assistant: 'The assistant',
 };
 
-export default function Dashboard({ session, tab, openId, onSignOut }) {
+// What stays with a dealership's owner: an account manager never sees these.
+const OWNER_ONLY = ['payouts', 'billing', 'account'];
+
+export default function Dashboard({ session, tab, openId, onSignOut, onSwitch }) {
+  const manager = Boolean(session.manager);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [dealership, setDealership] = useState(null);
   const [vehicles, setVehicles] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -53,8 +59,8 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
     // once the address is confirmed, so there is nobody to write to until
     // here. Safe to call every load: the function records that it went and
     // refuses to send a second one.
-    notify({ type: 'welcome', dealershipId: d.id });
-  }, [session.dealershipId]);
+    if (!session.manager && !session.admin) notify({ type: 'welcome', dealershipId: d.id });
+  }, [session.dealershipId, session.manager, session.admin]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -106,13 +112,13 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
     { id: 'payouts', label: 'Getting paid', icon: <IBank /> },
     { id: 'billing', label: 'Plan & billing', icon: <ICard /> },
     { id: 'account', label: 'Account', icon: <IUsers /> },
-  ];
+  ].filter((item) => !(manager && OWNER_ONLY.includes(item.id)));
 
   const body = {
     overview: <Overview dealership={dealership} vehicles={vehicles} orders={orders} bookings={bookings} onGo={go} />,
     inventory: <Inventory dealership={dealership} vehicles={vehicles} orders={orders} bookings={bookings} reload={load} />,
-    orders: <Orders kind="sale" rows={orders} dealership={dealership} reload={load} openId={openId} />,
-    rentals: <Orders kind="rent" rows={bookings} dealership={dealership} reload={load} openId={openId} />,
+    orders: <Orders kind="sale" rows={orders} dealership={dealership} reload={load} openId={openId} canMoney={!manager} />,
+    rentals: <Orders kind="rent" rows={bookings} dealership={dealership} reload={load} openId={openId} canMoney={!manager} />,
     storefront: <StoreSettings dealership={dealership} reload={load} />,
     payouts: <Payouts dealership={dealership} />,
     billing: <Billing dealership={dealership} vehicles={vehicles} reload={load} />,
@@ -120,6 +126,9 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
     feedback: <Feedback rows={feedback} reload={load} />,
     assistant: <AssistantNotes dealership={dealership} />,
   }[tab] || <Empty icon="🧭" title="Nothing here" message="Pick a section from the sidebar." />;
+  const shown = manager && OWNER_ONLY.includes(tab)
+    ? <Empty icon="🔒" title={`That stays with ${dealership.name}`} message="Bank details, the plan and the team are for the dealership's owner, not its account manager." />
+    : body;
 
   const Item = ({ item }) => (
     <button className={`side-link${tab === item.id ? ' on' : ''}`} onClick={() => go(item.id)}>
@@ -153,6 +162,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
         </nav>
 
         <div className="side-ft">
+          <button type="button" className="side-link" onClick={() => setHelpOpen(true)}><IMail />Get help</button>
           <Link to={storeHref(dealership.slug)} className="side-link"><IExternal />View storefront</Link>
           <button className="side-link" onClick={leave}>
             <ILogout />{session.admin ? 'Back to console' : 'Sign out'}
@@ -161,6 +171,13 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
       </aside>
 
       <div className="dash-main">
+        {manager && (
+          <div className="admin-bar">
+            <IShield />
+            <span>You're looking after <strong>{dealership.name}</strong> as their account manager. Bank details, refunds and the plan stay with the owner.</span>
+            {onSwitch && <button className="btn btn-sm" onClick={onSwitch}>Switch dealership</button>}
+          </div>
+        )}
         {session.admin && (
           <div className="admin-bar">
             <IShield />
@@ -179,8 +196,17 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
           <div style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--muted)' }}>{session.name}</div>
         </header>
 
-        <div className="dash-body">{body}</div>
+        <div className="dash-body">{shown}</div>
       </div>
+
+      {helpOpen && (
+        <HelpPanel
+          dealership={dealership}
+          session={session}
+          onClose={() => setHelpOpen(false)}
+          onPlans={manager ? null : () => { setHelpOpen(false); go('billing'); }}
+        />
+      )}
     </div>
   );
 }

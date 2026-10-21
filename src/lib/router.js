@@ -10,6 +10,7 @@ import { hostSlug } from './site';
  *   /d/:slug           a dealership storefront
  *   /dashboard[/:tab]  dealer CMS for the signed-in dealership
  *   /platform          Forecourt staff console
+ *   /manage            where an account manager signs up or in
  *   /account           a shopper's own details, saved vehicles and settings
  *   /account/orders    the same shopper's orders and rental bookings
  *   /auth/callback     where emailed confirm and reset links land
@@ -67,6 +68,8 @@ export function parse(path) {
   // /dashboard/orders/:id opens one order on its own page rather than a row.
   if (parts[0] === 'dashboard') return { name: 'dashboard', tab: parts[1] || 'overview', id: parts[2] || null, path };
   if (parts[0] === 'platform') return { name: 'platform', path };
+  // Where an account manager signs up or in.
+  if (parts[0] === 'manage') return { name: 'manage', path };
   if (parts[0] === 'account') return { name: 'account', tab: parts[1] === 'orders' ? 'orders' : 'profile', path };
   if (parts[0] === 'auth') return { name: 'auth', path };
   if (parts[0] === 'pay') return { name: 'pay', path };

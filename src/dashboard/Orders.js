@@ -31,7 +31,9 @@ const daysLate = (r) => Math.max(1, Math.round((Date.now() - new Date(`${r.to}T0
  * Sales orders and rental bookings are the same table with different columns,
  * so one component renders both — `kind` picks the shape.
  */
-export default function Orders({ kind, rows, dealership, reload, openId }) {
+// canMoney is false for an account manager: the database refuses them a
+// refund or a recorded transfer anyway, so the buttons aren't offered.
+export default function Orders({ kind, rows, dealership, reload, openId, canMoney = true }) {
   const [busy, setBusy] = useState(null);
   const [open, setOpen] = useState(null);
   const [refundTarget, setRefundTarget] = useState(null);
@@ -299,13 +301,13 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
             {flow.map((s) => <option key={s} value={s} style={{ textTransform: 'capitalize' }}>{s}</option>)}
           </select>
 
-          {stillOwed(one) > 0 && !['cancelled', 'refunded'].includes(one.status) && (
+          {canMoney && stillOwed(one) > 0 && !['cancelled', 'refunded'].includes(one.status) && (
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy === one.id} onClick={() => openReceive(one)}>
               Record a bank transfer
             </button>
           )}
 
-          {PAID_STATES.includes(one.paymentStatus) && !CLOSED.includes(one.status) && (
+          {canMoney && PAID_STATES.includes(one.paymentStatus) && !CLOSED.includes(one.status) && (
             <button type="button" className="btn btn-danger btn-sm" style={{ marginLeft: 'auto' }}
               disabled={busy === one.id} onClick={() => askRefund(one)}>
               Refund {money(one.amountPaid, { currency: one.currency })}
@@ -440,7 +442,7 @@ export default function Orders({ kind, rows, dealership, reload, openId }) {
                       {PAID_STATES.includes(r.paymentStatus) && (
                         CLOSED.includes(r.status)
                           ? <span className="row-note">{rent ? 'hire closed' : 'sale closed'}</span>
-                          : (
+                          : canMoney && (
                             <button type="button" className="row-note link" disabled={busy === r.id}
                               onClick={() => askRefund(r)}>
                               refund

@@ -34,7 +34,7 @@ export const PLANS = {
   // photos must match plan_photos() in schema.sql, which refuses any more.
   scale: { id: 'scale', name: 'Scale', price: 399, listings: Infinity, seats: Infinity, photos: 20,
     deposits: true, rentals: true, finance: true, video: true, assistant: true,
-    features: ['Unlimited listings, 20 photos each', 'Everything in Growth', 'Chat assistant on your storefront', 'Dedicated account manager', 'Custom contract terms'] },
+    features: ['Unlimited listings, 20 photos each', 'Everything in Growth', 'Chat assistant on your storefront', 'Dedicated account manager', 'Custom photo and video limits'] },
 };
 
 /**

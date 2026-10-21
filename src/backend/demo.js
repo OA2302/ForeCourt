@@ -105,6 +105,13 @@ function db() {
   // Demo is local and free, so the assistant is simply on — the kill switch
   // exists for the real, per-message AI bill.
   if (!cache.settings) cache.settings = { assistantEnabled: true };
+  // An account manager looking after the Scale showroom, so the demo can
+  // show what a manager sees, and what Get help shows a Scale dealer.
+  if (!cache.accountManagers) {
+    cache.accountManagers = {
+      dl_apex: { email: 'ada@forecourt.demo', name: 'Ada Obi', phone: '+234 801 234 5678' },
+    };
+  }
   // Kept from the first visit, not only from the first change, so the made-up
   // history and the seeded dates stay put across reloads.
   save();
@@ -659,9 +666,80 @@ export async function platformBrand() {
     prices: set.planPrices || null,
     currency: set.planCurrency || null,
     yearlyMonths: set.yearlyMonths ?? null,
+    supportEmail: set.supportEmail || '',
+    supportWhatsapp: set.supportWhatsapp || '',
     domain: set.storeDomain || '',
     subdomains: Boolean(set.storeDomain && set.storeSubdomains),
   };
+}
+
+/** Mirrors set_support_contact() in schema.sql. */
+export async function setSupportContact(email, whatsapp) {
+  await delay(140);
+  const addr = String(email || '').trim().toLowerCase();
+  const phone = String(whatsapp || '').trim();
+  if (addr && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr)) throw new Error('That email address doesn\'t look right');
+  if (phone && !/^[0-9]{8,15}$/.test(phone.replace(/\D/g, ''))) throw new Error('A WhatsApp number is 8 to 15 digits, with the country code');
+  db().settings.supportEmail = addr;
+  db().settings.supportWhatsapp = phone;
+  save();
+  return { email: addr, whatsapp: phone };
+}
+
+// ── Account managers (mirrors schema.sql) ──────────────────────────────────
+export async function listAccountManagers() {
+  await delay(60);
+  return Object.entries(db().accountManagers || {}).map(([dealershipId, m]) => ({
+    dealershipId, email: m.email, name: m.name || '', phone: m.phone || '', linked: true,
+  }));
+}
+
+export async function setAccountManager({ dealershipId, email, name, phone }) {
+  await delay(160);
+  const addr = String(email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr)) throw new Error('That email address doesn\'t look right');
+  if (!db().dealerships.some((d) => d.id === dealershipId)) throw new Error('No such dealership');
+  db().accountManagers[dealershipId] = { email: addr, name: String(name || '').trim(), phone: String(phone || '').trim() };
+  save();
+  return { linked: true };
+}
+
+export async function clearAccountManager(dealershipId) {
+  await delay(120);
+  delete db().accountManagers[dealershipId];
+  save();
+}
+
+export async function myAccountManager() {
+  await delay(60);
+  const me = getSession();
+  const m = me?.dealershipId && db().accountManagers?.[me.dealershipId];
+  return m ? { name: m.name || '', email: m.email, phone: m.phone || '' } : null;
+}
+
+/** Demo has no passwords: this signs in as the demo's account manager. */
+export async function signInAsManager() {
+  await delay(200);
+  const email = 'ada@forecourt.demo';
+  const manages = Object.entries(db().accountManagers || {})
+    .filter(([, m]) => m.email === email)
+    .map(([id]) => db().dealerships.find((d) => d.id === id))
+    .filter(Boolean)
+    .map((d) => ({ id: d.id, name: d.name, slug: d.slug, plan: d.plan, logo: d.logo, accent: d.accent, city: d.city }));
+  if (!manages.length) throw new Error('Nobody in the demo has an account manager. Assign one from the console first.');
+  return setSession({ role: 'manager', userId: 'mgr_demo', email, name: 'Ada Obi (account manager)', manages });
+}
+
+export async function setCustomLimits(dealershipId, { photos, video }) {
+  await delay(140);
+  const n = photos == null || photos === '' ? null : Number(photos);
+  if (n != null && !(n >= 1 && n <= 60)) throw new Error('Photos per car is between 1 and 60');
+  const d = db().dealerships.find((x) => x.id === dealershipId);
+  if (!d) throw new Error('No such dealership');
+  d.customPhotoLimit = n;
+  d.customVideoUploads = Boolean(video);
+  save();
+  return { photos: n, video: Boolean(video) };
 }
 
 /** Mirrors set_store_domain() in schema.sql. */

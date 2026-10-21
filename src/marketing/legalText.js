@@ -17,6 +17,9 @@
  * a [bracketed] gap back is still caught.
  */
 
+/** Where to reach the operator. Also Get help's address until the console sets one. */
+export const CONTACT_EMAIL = 'okikiadenekan3@gmail.com';
+
 export const LEGAL_PLACEHOLDERS = [
   '[date]', '[company name and address]', '[support email]', '[jurisdiction]',
 ];

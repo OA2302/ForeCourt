@@ -53,11 +53,15 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
   const plan = planFor(dealership);
   // Video files only when the platform allows them; a link always works.
   const [videoFiles, setVideoFiles] = useState(false);
+  const customVideo = Boolean(dealership?.customVideoUploads);
   useEffect(() => {
     let live = true;
-    if (LIVE) videoUploadsEnabled().then((on) => { if (live) setVideoFiles(on); }).catch(() => {});
+    // On for everyone once the platform turns uploads on, or for this
+    // dealership alone when it has them as an agreed custom limit.
+    if (LIVE && customVideo) setVideoFiles(true);
+    else if (LIVE) videoUploadsEnabled().then((on) => { if (live) setVideoFiles(on); }).catch(() => {});
     return () => { live = false; };
-  }, []);
+  }, [customVideo]);
 
   const [form, setForm] = useState(() => {
     const seeded = {
@@ -455,7 +459,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                   photos={form.images}
                   onChange={(images) => set('images', images)}
                   onUpload={(file, card) => uploadPhoto(dealership.id, file, card)}
-                  max={plan.photos || 8}
+                  max={dealership?.customPhotoLimit || plan.photos || 8}
                   disabled={saving}
                 />
               </div>
@@ -615,7 +619,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
                   photos={form.rentImages}
                   onChange={(rentImages) => set('rentImages', rentImages)}
                   onUpload={(file, card) => uploadPhoto(dealership.id, file, card)}
-                  max={plan.photos || 8}
+                  max={dealership?.customPhotoLimit || plan.photos || 8}
                   disabled={saving}
                 />
               </div>

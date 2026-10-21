@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { brand } from '../lib/brand';
-import { signIn, signInAsDealer, signInAsPlatform, resetPassword, LIVE } from '../backend';
+import { signIn, signInAsDealer, signInAsPlatform, signInAsManager, resetPassword, LIVE } from '../backend';
 import { Modal, Spinner, toast } from '../components/Ui';
 import { IKey, IArrow } from '../components/Icons';
 import { navigate } from '../lib/router';
@@ -23,6 +23,7 @@ export default function SignIn({ stores, onClose }) {
     setBusy(id);
     try {
       if (id === 'platform') await signInAsPlatform();
+      else if (id === 'manager') await signInAsManager();
       else await signInAsDealer(id);
       window.dispatchEvent(new Event('forecourt:session'));
       onClose();
@@ -43,7 +44,7 @@ export default function SignIn({ stores, onClose }) {
       window.dispatchEvent(new Event('forecourt:session'));
       onClose();
       if (session?.role === 'platform') navigate('/platform');
-      else if (session?.role === 'dealer') navigate('/dashboard/overview');
+      else if (session?.role === 'dealer' || session?.role === 'manager') navigate('/dashboard/overview');
       else { navigate('/'); toast('Signed in. Open any storefront to start browsing', 'info'); }
     } catch (err) {
       // Supabase says "Invalid login credentials" for a wrong password and for
@@ -126,6 +127,9 @@ export default function SignIn({ stores, onClose }) {
         <div style={{ borderTop: '1px solid var(--border)', marginTop: 6, paddingTop: 12 }}>
           <button className="btn btn-ghost btn-block" onClick={() => enter('platform')} disabled={busy}>
             {busy === 'platform' ? <Spinner size={14} /> : <IKey />}{brand()} staff console
+          </button>
+          <button className="btn btn-quiet btn-block" style={{ marginTop: 6 }} onClick={() => enter('manager')} disabled={busy}>
+            {busy === 'manager' ? <Spinner size={14} /> : null}An account manager
           </button>
         </div>
       </div>

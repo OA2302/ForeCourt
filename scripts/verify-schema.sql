@@ -23,6 +23,7 @@ t as (
     ('table: rate_limits',             'public.rate_limits',             'The payments function cannot limit bank lookups or checkouts.'),
     ('table: account_closures',        'public.account_closures',        'Customers cannot close their account.'),
     ('table: platform_owner',          'public.platform_owner',          'Nothing stops the platform owner being removed as an admin.'),
+    ('table: account_managers',        'public.account_managers',        'Account managers cannot be assigned.'),
     ('table: dealer_payouts',          'public.dealer_payouts',          'Dealerships cannot set up how they get paid.'),
     ('table: plan_cards',              'public.plan_cards',              'Plans cannot renew by themselves.'),
     ('table: plan_card_secrets',       'public.plan_card_secrets',       'A card cannot be kept for renewals.'),
@@ -42,6 +43,8 @@ c as (
     ('column: platform_settings.plan_currency', 'platform_settings', 'plan_currency', 'Billing currency cannot be changed.'),
     ('column: platform_settings.yearly_months', 'platform_settings', 'yearly_months', 'The yearly discount has nowhere to live.'),
     ('column: platform_settings.store_domain',  'platform_settings', 'store_domain',  'Storefronts cannot move to subdomains.'),
+    ('column: platform_settings.support_email', 'platform_settings', 'support_email', 'Get help has no address to show.'),
+    ('column: dealerships.custom_photo_limit',  'dealerships',       'custom_photo_limit', 'Custom photo limits cannot be set.'),
     ('column: platform_settings.brand_name',    'platform_settings', 'brand_name',    'Renaming the platform will fail.'),
     ('column: platform_settings.payment_options','platform_settings','payment_options','Dealerships see every payment option regardless.'),
     ('column: dealerships.plan_cancelled_at',   'dealerships',       'plan_cancelled_at', 'Cancelling cannot be limited to once a month.'),
@@ -100,7 +103,13 @@ f as (
     ('function: list_accounts()',          'public.list_accounts()',                           'The console cannot list who has signed up.'),
     ('function: platform_money()',         'public.platform_money()',                          'The console counts test payments as real money.'),
     ('function: set_store_domain()',       'public.set_store_domain(text, boolean)',           'The console cannot move storefronts to subdomains.'),
-    ('function: reserved_slug()',          'public.reserved_slug(text)',                       'A dealership could take www or app as its address.')
+    ('function: reserved_slug()',          'public.reserved_slug(text)',                       'A dealership could take www or app as its address.'),
+    ('function: manages()',                'public.manages(uuid)',                             'Account managers cannot open the dealerships they look after.'),
+    ('function: set_account_manager()',    'public.set_account_manager(uuid, text, text, text)', 'The console cannot assign account managers.'),
+    ('function: managed_dealerships()',    'public.managed_dealerships()',                     'A manager signing in sees no dealerships.'),
+    ('function: my_account_manager()',     'public.my_account_manager()',                      'Get help cannot name a dealer''s account manager.'),
+    ('function: set_custom_limits()',      'public.set_custom_limits(uuid, int, boolean)',     'Custom photo and video limits cannot be set.'),
+    ('function: set_support_contact()',    'public.set_support_contact(text, text)',           'The console cannot set the support email.')
   ) as v(thing, sig, detail)
 ),
 results as (

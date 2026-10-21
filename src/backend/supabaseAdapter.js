@@ -35,6 +35,9 @@ const toDealership = (r) => r && ({
   // never accidentally label itself a sample.
   isDemo: r.is_demo === true,
   currency: r.currency || 'USD',
+  // Agreed with Forecourt beyond the plan, set only from the console.
+  customPhotoLimit: r.custom_photo_limit ?? null,
+  customVideoUploads: r.custom_video_uploads === true,
 
   // Their words. Null means "use the default the storefront supplies".
   heroEyebrow: r.hero_eyebrow ?? null, heroTitle: r.hero_title ?? null, heroBlurb: r.hero_blurb ?? null,
@@ -651,10 +654,60 @@ export async function platformBrand() {
     prices: data?.plan_prices || null,
     currency: data?.plan_currency || null,
     yearlyMonths: data?.yearly_months ?? null,
+    // Where dealers get help: Get help in the dashboard.
+    supportEmail: data?.support_email || '',
+    supportWhatsapp: data?.support_whatsapp || '',
     // Where storefronts live. A database without the columns yet: /d/ links.
     domain: data?.store_domain || '',
     subdomains: Boolean(data?.store_domain && data?.store_subdomains),
   };
+}
+
+/** Staff: the email and WhatsApp number dealers see under Get help. */
+export async function setSupportContact(email, whatsapp) {
+  const { data, error } = await supabase.rpc('set_support_contact', { p_email: email || '', p_whatsapp: whatsapp || '' });
+  if (error) throw new Error(error.message);
+  return { email: data?.email || '', whatsapp: data?.whatsapp || '' };
+}
+
+/** Staff: every account manager, by dealership. */
+export async function listAccountManagers() {
+  const { data, error } = await supabase.rpc('list_account_managers');
+  if (error) return [];
+  return (data || []).map((r) => ({
+    dealershipId: r.dealership_id, email: r.email, name: r.name || '', phone: r.phone || '',
+    linked: Boolean(r.linked), assignedAt: r.assigned_at,
+  }));
+}
+
+/** Staff: put someone in charge of looking after a dealership, or change who. */
+export async function setAccountManager({ dealershipId, email, name, phone }) {
+  const { data, error } = await supabase.rpc('set_account_manager', {
+    p_dealership: dealershipId, p_email: email || '', p_name: name || '', p_phone: phone || '',
+  });
+  if (error) throw new Error(error.message);
+  return { linked: Boolean(data?.linked) };
+}
+
+export async function clearAccountManager(dealershipId) {
+  const { error } = await supabase.rpc('clear_account_manager', { p_dealership: dealershipId });
+  if (error) throw new Error(error.message);
+}
+
+/** A dealership's own people: who looks after them, or null. */
+export async function myAccountManager() {
+  const { data, error } = await supabase.rpc('my_account_manager');
+  if (error || !data?.length) return null;
+  return { name: data[0].name || '', email: data[0].email || '', phone: data[0].phone || '' };
+}
+
+/** Staff: photos per car and video files, beyond what the plan gives. */
+export async function setCustomLimits(dealershipId, { photos, video }) {
+  const { data, error } = await supabase.rpc('set_custom_limits', {
+    p_dealership: dealershipId, p_photos: photos == null || photos === '' ? null : Number(photos), p_video: Boolean(video),
+  });
+  if (error) throw new Error(error.message);
+  return { photos: data?.photos ?? null, video: Boolean(data?.video) };
 }
 
 /** Staff: the platform's own domain, and whether storefronts use subdomains of it. */
@@ -1238,6 +1291,16 @@ export async function loadSession() {
     if (claimed) member = { role: claimed.role, dealership_id: claimed.dealership_id };
   }
 
+  // An account manager has no membership; claim_membership() says so, and
+  // these are the dealerships they may open.
+  let manages = [];
+  if (member?.role === 'manager') {
+    const { data } = await supabase.rpc('managed_dealerships');
+    manages = (data || []).map((d) => ({
+      id: d.id, name: d.name, slug: d.slug, plan: d.plan, logo: d.logo || '🚘', accent: d.accent || '#2451d6', city: d.city || '',
+    }));
+  }
+
   cachedSession = {
     // Signed in but not a member of anything yet: the app offers to open a storefront.
     role: member?.role || 'none',
@@ -1245,6 +1308,7 @@ export async function loadSession() {
     userId: user.id,
     email: user.email,
     name: user.user_metadata?.full_name || user.email,
+    ...(member?.role === 'manager' ? { manages } : {}),
   };
   return cachedSession;
 }

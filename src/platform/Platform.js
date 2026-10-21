@@ -7,14 +7,14 @@ import {
   listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
   paymentsMode, setPaymentsProvider, setCommission, setPaymentOptions, listPayments, listAuditLog,
   assistantEnabled, setAssistantEnabled, listRenewals, runRenewalsNow, listVisits,
-  videoUploadsEnabled, setVideoUploads, platformMoney,
+  videoUploadsEnabled, setVideoUploads, platformMoney, listAccountManagers,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
 import { storeHref } from '../lib/site';
 import { Loading, Empty, Confirm, Spinner, toast } from '../components/Ui';
 import {
   IStore, ICar, ICard, IChart, ILogout, IExternal, ITrash, ISearch, IUsers, IPlus, IShield, IArrow, ICheck,
-  ICal, IGlobe, IChat, IVideo, IBook, IMenu, IClose, IGauge, IClock,
+  ICal, IGlobe, IChat, IVideo, IBook, IMenu, IClose, IGauge, IClock, IMail,
 } from '../components/Icons';
 import Mark from '../components/Mark';
 import { date, tint } from '../lib/format';
@@ -25,6 +25,8 @@ import Identity from './Identity';
 import Activity from './Activity';
 import Accounts from './Accounts';
 import Domains from './Domains';
+import TenantCare from './TenantCare';
+import SupportSettings from './SupportSettings';
 import PlatformKeys from './PlatformKeys';
 import PlanPricing from './PlanPricing';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
@@ -50,6 +52,7 @@ const SECTIONS = [
   { group: 'Settings', items: [
     { id: 'identity', label: 'Name & legal', icon: <IBook /> },
     { id: 'domain', label: 'Addresses', icon: <IGlobe /> },
+    { id: 'support', label: 'Support', icon: <IMail /> },
     { id: 'assistant', label: 'Assistant', icon: <IChat /> },
     { id: 'video', label: 'Video uploads', icon: <IVideo /> },
     { id: 'staff', label: 'Staff', icon: <IShield /> },
@@ -93,6 +96,8 @@ export default function Platform({ session, onSignOut }) {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [confirm, setConfirm] = useState(null);
+  const [managers, setManagers] = useState({});
+  const [care, setCare] = useState(null);
   const [confirmName, setConfirmName] = useState('');   // typed back, for a delete
   const [confirmSuspend, setConfirmSuspend] = useState(null);
   const [confirmAssistant, setConfirmAssistant] = useState(false);
@@ -140,11 +145,13 @@ export default function Platform({ session, onSignOut }) {
   };
 
   const load = useCallback(async () => {
-    const [dealers, vehicles, orders, bookings, cash] = await Promise.all([
+    const [dealers, vehicles, orders, bookings, cash, mgrs] = await Promise.all([
       listDealerships(), listVehicles(), listOrders(), listBookings(),
       // A database without platform_money yet: null, and the old figures.
       platformMoney().catch(() => null),
+      listAccountManagers().catch(() => []),
     ]);
+    setManagers(Object.fromEntries(mgrs.map((m) => [m.dealershipId, m])));
     setRealMoney(Boolean(cash));
     const byDealer = new Map((cash || []).map((c) => [c.dealershipId, c]));
     setRows(dealers.map((d) => {
@@ -576,6 +583,18 @@ export default function Platform({ session, onSignOut }) {
                                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                                   /d/{d.slug} · {d.modes.sale && d.modes.rent ? 'Sales & rentals' : d.modes.rent ? 'Rentals' : 'Sales'}
                                 </div>
+                                {(managers[d.id] || d.customPhotoLimit || d.customVideoUploads) && (
+                                  <div className="care-tags">
+                                    {managers[d.id] && (
+                                      <span title={managers[d.id].linked ? 'Signed in' : 'Has not signed up yet'}>
+                                        Manager: {managers[d.id].name || managers[d.id].email}{managers[d.id].linked ? '' : ' (invited)'}
+                                      </span>
+                                    )}
+                                    {(d.customPhotoLimit || d.customVideoUploads) && (
+                                      <span>Custom: {[d.customPhotoLimit && `${d.customPhotoLimit} photos`, d.customVideoUploads && 'video'].filter(Boolean).join(' · ')}</span>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </td>
@@ -622,6 +641,7 @@ export default function Platform({ session, onSignOut }) {
                               <button className="btn btn-ghost btn-sm" onClick={() => manage(d)} title="Work inside this dealership">
                                 Open<IArrow />
                               </button>
+                              <button className="mini" onClick={() => setCare(d)} title="Account manager and custom limits"><IUsers /></button>
                               <Link to={storeHref(d.slug)} className="mini" title="Open storefront"><IExternal /></Link>
                               <button className="mini danger" onClick={() => { setConfirmName(''); setConfirm(d); }} title="Remove tenant"><ITrash /></button>
                             </div>
@@ -821,6 +841,7 @@ export default function Platform({ session, onSignOut }) {
 
           <div id="identity"><Identity /></div>
           <Domains example={(real[0] || rows[0])?.slug} />
+          <SupportSettings />
 
           {/* ── Storefront assistant ───────────────────────────── */}
           <div className="sec" id="assistant">
@@ -1035,6 +1056,15 @@ export default function Platform({ session, onSignOut }) {
           confirmLabel="Suspend them"
           onConfirm={() => setStatus(confirmSuspend, 'suspended')}
           onCancel={() => setConfirmSuspend(null)}
+        />
+      )}
+
+      {care && (
+        <TenantCare
+          dealership={rows.find((r) => r.id === care.id) || care}
+          manager={managers[care.id] || null}
+          onClose={() => setCare(null)}
+          onSaved={() => { load(); }}
         />
       )}
 

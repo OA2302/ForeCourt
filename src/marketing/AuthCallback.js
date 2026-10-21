@@ -29,7 +29,7 @@ export default function AuthCallback() {
 
   const land = useCallback((s) => {
     if (s?.role === 'platform') { navigate('/platform'); }
-    else if (s?.role === 'dealer') { navigate('/dashboard/overview'); }
+    else if (s?.role === 'dealer' || s?.role === 'manager') { navigate('/dashboard/overview'); }
     else {
       // A shopper who signed in by clicking the emailed link goes back to the
       // storefront they were on, rather than being dropped on the home page.

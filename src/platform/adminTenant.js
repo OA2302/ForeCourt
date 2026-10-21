@@ -12,6 +12,18 @@ export function getAdminTenant() {
   try { return sessionStorage.getItem(KEY); } catch { return null; }
 }
 
+/** The same, for an account manager who looks after more than one dealership. */
+const MANAGER_KEY = 'forecourt.manager.tenant';
+export function getManagerTenant() {
+  try { return sessionStorage.getItem(MANAGER_KEY); } catch { return null; }
+}
+export function setManagerTenant(id) {
+  try {
+    if (id) sessionStorage.setItem(MANAGER_KEY, id);
+    else sessionStorage.removeItem(MANAGER_KEY);
+  } catch { /* the manager just has to pick again */ }
+}
+
 export function setAdminTenant(id) {
   try {
     if (id) sessionStorage.setItem(KEY, id);

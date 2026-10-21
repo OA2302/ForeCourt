@@ -15,7 +15,9 @@ import AuthCallback from './marketing/AuthCallback';
 import PayReturn from './marketing/PayReturn';
 import AccountPage from './customer/AccountPage';
 import Legal from './marketing/Legal';
-import { getAdminTenant, setAdminTenant } from './platform/adminTenant';
+import { getAdminTenant, setAdminTenant, getManagerTenant, setManagerTenant } from './platform/adminTenant';
+import ManagerPicker from './dashboard/ManagerPicker';
+import ManagerJoin from './marketing/ManagerJoin';
 
 import './styles/tokens.css';
 import './styles/marketing.css';
@@ -131,6 +133,33 @@ export default function App() {
       );
     }
 
+    // An account manager opens the dealership they look after, picking one
+    // first if there are several. What they may do there is decided in the
+    // database, by manages(); this only chooses which dashboard to draw.
+    if (session?.role === 'manager') {
+      const list = session.manages || [];
+      if (!list.length) return <Redirect to="/manage" />;
+      const chosen = list.find((d) => d.id === getManagerTenant()) || (list.length === 1 ? list[0] : null);
+      if (!chosen) {
+        return (
+          <ManagerPicker
+            session={session}
+            onPick={(id) => { setManagerTenant(id); bumpBrand((n) => n + 1); }}
+            onSignOut={async () => { setManagerTenant(null); await signOut(); refresh(); navigate('/'); }}
+          />
+        );
+      }
+      return (
+        <Dashboard
+          session={{ ...session, role: 'dealer', dealershipId: chosen.id, manager: true }}
+          tab={route.tab}
+          openId={route.id}
+          onSwitch={list.length > 1 ? () => { setManagerTenant(null); bumpBrand((n) => n + 1); } : null}
+          onSignOut={() => { setManagerTenant(null); setSession(null); }}
+        />
+      );
+    }
+
     // Signed in, but the storefront was never finished — offer to open it now.
     if (session?.role === 'none') {
       return (
@@ -165,6 +194,9 @@ export default function App() {
 
       case 'pay':
         return <PayReturn />;
+
+      case 'manage':
+        return <ManagerJoin session={session?.userId ? session : null} onSession={refresh} />;
 
       case 'legal':
         return <Legal doc={route.doc} />;
