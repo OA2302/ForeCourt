@@ -52,7 +52,7 @@ export default function VehicleCard({
 
         <div className="v-shot-tags">
           {vehicle.featured && !out && <span className="tag tag-featured">Featured</span>}
-          {reduced && <span className="tag tag-cut">Reduced</span>}
+          {reduced && <span className="tag tag-cut">Exclusive</span>}
           <span className="tag">{vehicle.bodyType}</span>
         </div>
 
