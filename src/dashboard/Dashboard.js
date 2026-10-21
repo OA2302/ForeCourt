@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { brand } from '../lib/brand';
 import { getDealership, listVehicles, listOrders, listBookings, listFeedback, signOut, notify } from '../backend';
 import { navigate, Link } from '../lib/router';
+import { storeHref } from '../lib/site';
 import { Loading, Empty, toast } from '../components/Ui';
 import { IChart, ICar, ITag, IKey, IStore, ICard, ILogout, IExternal, IMenu, IClose, IShield, IUsers, IChat, IBank, IBook } from '../components/Icons';
 import Mark from '../components/Mark';
@@ -152,7 +153,7 @@ export default function Dashboard({ session, tab, openId, onSignOut }) {
         </nav>
 
         <div className="side-ft">
-          <Link to={`/d/${dealership.slug}`} className="side-link"><IExternal />View storefront</Link>
+          <Link to={storeHref(dealership.slug)} className="side-link"><IExternal />View storefront</Link>
           <button className="side-link" onClick={leave}>
             <ILogout />{session.admin ? 'Back to console' : 'Sign out'}
           </button>

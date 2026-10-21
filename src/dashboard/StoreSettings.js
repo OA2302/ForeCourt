@@ -9,6 +9,7 @@ import { prepareLogo, isImageLogo } from '../lib/image';
 import { planFor } from '../lib/plans';
 import { SOCIAL_FIELDS, WA_LABELS, waNumber } from '../lib/social';
 import { Link } from '../lib/router';
+import { storeHref, storeLabel, addressParts } from '../lib/site';
 import Mark from '../components/Mark';
 
 /** A short, plain lock note under a toggle the current plan doesn't include. */
@@ -125,7 +126,7 @@ export default function StoreSettings({ dealership, reload }) {
             <div className="sec-h">Storefront</div>
             <div className="sec-s">How your dealership looks to customers.</div>
           </div>
-          <Link to={`/d/${dealership.slug}`} className="btn btn-ghost btn-sm"><IExternal />View live</Link>
+          <Link to={storeHref(dealership.slug)} className="btn btn-ghost btn-sm"><IExternal />View live</Link>
         </div>
 
         <div className="sec-bd">
@@ -139,13 +140,14 @@ export default function StoreSettings({ dealership, reload }) {
 
             <div className="field">
               <label className="label">Web address *</label>
-              <div className="url-row">
-                <span className="url-prefix">/d/</span>
+              <div className={`url-row${addressParts().after ? ' suffixed' : ''}`}>
+                {addressParts().before && <span className="url-prefix">{addressParts().before}</span>}
                 <input className={`input${errors.slug ? ' bad' : ''}`} value={form.slug}
                   onChange={(e) => set('slug', slugify(e.target.value))} disabled={saving} />
+                {addressParts().after && <span className="url-prefix url-suffix">{addressParts().after}</span>}
               </div>
               {errors.slug ? <span className="err">{errors.slug}</span>
-                : <span className="hint">Customers reach you at /d/{form.slug || '…'}</span>}
+                : <span className="hint">Customers reach you at {storeLabel(form.slug)}</span>}
             </div>
 
             <div className="field full">

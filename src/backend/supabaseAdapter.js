@@ -640,7 +640,7 @@ export async function paymentsMode() {
 
 export async function platformBrand() {
   const { data } = await supabase.from('platform_settings')
-    .select('brand_name, legal_privacy, legal_terms, plan_prices, plan_currency, yearly_months')
+    .select('*')
     .eq('id', 1).maybeSingle();
   return {
     name: data?.brand_name || '',
@@ -651,7 +651,17 @@ export async function platformBrand() {
     prices: data?.plan_prices || null,
     currency: data?.plan_currency || null,
     yearlyMonths: data?.yearly_months ?? null,
+    // Where storefronts live. A database without the columns yet: /d/ links.
+    domain: data?.store_domain || '',
+    subdomains: Boolean(data?.store_domain && data?.store_subdomains),
   };
+}
+
+/** Staff: the platform's own domain, and whether storefronts use subdomains of it. */
+export async function setStoreDomain(domain, subdomains) {
+  const { data, error } = await supabase.rpc('set_store_domain', { p_domain: domain || null, p_subdomains: Boolean(subdomains) });
+  if (error) throw new Error(error.message);
+  return { domain: data?.domain || '', subdomains: Boolean(data?.subdomains) };
 }
 
 export async function setPlanPricing({ prices, currency, yearlyMonths }) {
@@ -1106,6 +1116,7 @@ const toReceipt = (r) => r && ({
   totalPrice: r.total_price == null ? null : Number(r.total_price),
   paidSoFar: r.paid_so_far == null ? null : Number(r.paid_so_far),
   testMode: Boolean(r.test_mode),
+  successMessage: r.success_message || '',
 });
 
 /**
@@ -1139,6 +1150,17 @@ const toAccount = (r) => r && ({
   })),
 });
 
+/** Staff: real and test money per dealership, so test checkouts never read as income. */
+export async function platformMoney() {
+  const { data, error } = await supabase.rpc('platform_money');
+  if (error) throw new Error(error.message);
+  return (data || []).map((r) => ({
+    dealershipId: r.dealership_id, currency: r.currency || 'USD',
+    realPaid: Number(r.real_paid || 0), testPaid: Number(r.test_paid || 0),
+    realPlan: Boolean(r.real_plan), isDemo: Boolean(r.is_demo),
+  }));
+}
+
 /** Staff: everyone who has signed up, newest first, and where they belong. */
 export async function listAccounts() {
   const { data, error } = await supabase.rpc('list_accounts');
@@ -1165,7 +1187,7 @@ export async function listPlatformAdmins() {
   const { data, error } = await supabase.rpc('list_platform_admins');
   if (error) fail('listPlatformAdmins')(error);
   return (data || []).map((r) => ({
-    userId: r.user_id, email: r.email, pending: Boolean(r.pending), createdAt: r.created_at,
+    userId: r.user_id, email: r.email, pending: Boolean(r.pending), createdAt: r.created_at, isOwner: Boolean(r.is_owner),
   }));
 }
 
@@ -1265,6 +1287,8 @@ export async function signUp({ email, password, fullName, dealership, signedUpAt
 
 export async function signIn(email, password) {
   const { error } = await supabase.auth.signInWithPassword({ email, password });
+  // A closed account is banned in Supabase until it is deleted.
+  if (error && /banned/i.test(error.message)) throw new Error('This account has been closed.');
   if (error) throw error;
   return loadSession();
 }

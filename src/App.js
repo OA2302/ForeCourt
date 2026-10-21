@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { brand, applyBrand } from './lib/brand';
 import { applyPricing } from './lib/planPricing';
 import { useRoute, navigate, Link } from './lib/router';
+import { applySite, needsSite, site, hostSlug, onMainDomain, storeUrl, mainHref } from './lib/site';
 import { loadSession, signOut, platformBrand } from './backend';
 import { ToastHost, Loading, Empty } from './components/Ui';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -26,6 +27,9 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [ready, setReady] = useState(false);
   const [opening, setOpening] = useState(false);
+  // A first visit straight to a storefront's subdomain can't be routed until
+  // the platform's domain is known; every other visit routes at once.
+  const [placed, setPlaced] = useState(() => !needsSite());
 
   const [, bumpBrand] = useState(0);
 
@@ -43,9 +47,12 @@ export default function App() {
         const moved = applyBrand(s.name);
         // Prices ride on the same call; either changing is worth one re-render.
         const priced = applyPricing({ prices: s.prices, currency: s.currency, yearlyMonths: s.yearlyMonths });
-        if (moved || priced) bumpBrand((n) => n + 1);
+        // So does where storefronts live, which the router reads.
+        const sited = applySite({ domain: s.domain, subdomains: s.subdomains });
+        setPlaced(true);
+        if (moved || priced || sited) bumpBrand((n) => n + 1);
       })
-      .catch(() => { /* what we already have is good enough */ });
+      .catch(() => { setPlaced(true); /* what we already have is good enough */ });
   }, []);
 
   // A number input scrolled over while focused silently changes its value —
@@ -62,6 +69,13 @@ export default function App() {
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  // The console moving storefronts to subdomains changes every storefront link.
+  useEffect(() => {
+    const h = () => bumpBrand((n) => n + 1);
+    window.addEventListener('forecourt:site', h);
+    return () => window.removeEventListener('forecourt:site', h);
+  }, []);
+
   // Sign-in and signup happen deep in the tree; they announce themselves here.
   useEffect(() => {
     const h = () => refresh();
@@ -69,8 +83,21 @@ export default function App() {
     return () => window.removeEventListener('forecourt:session', h);
   }, [refresh]);
 
-  if (!ready) {
+  if (!ready || !placed) {
     return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label={`Starting ${brand()}…`} /></div>;
+  }
+
+  // With storefronts on subdomains, an old /d/ link on the platform's own
+  // domain forwards to the storefront's new address. And the dashboard and
+  // console stay on the platform's domain, where their sign-in lives.
+  // (Previews and local copies are left alone, so they stay testable.)
+  if (route.name === 'store' && site().subdomains && onMainDomain()) {
+    window.location.replace(storeUrl(route.slug, route.car) + window.location.search);
+    return <Centered><Loading label="One moment…" /></Centered>;
+  }
+  if (hostSlug() && (route.name === 'dashboard' || route.name === 'platform')) {
+    window.location.replace(mainHref(window.location.pathname + window.location.search));
+    return <Centered><Loading label="One moment…" /></Centered>;
   }
 
   const dashboard = () => {

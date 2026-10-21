@@ -6,12 +6,14 @@ import {
   listPlatformAdmins, grantPlatformAdmin, revokePlatformAdmin, LIVE,
   paymentsMode, setPaymentsProvider, setCommission, setPaymentOptions, listPayments, listAuditLog,
   assistantEnabled, setAssistantEnabled, listRenewals, runRenewalsNow, listVisits,
-  videoUploadsEnabled, setVideoUploads,
+  videoUploadsEnabled, setVideoUploads, platformMoney,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
+import { storeHref } from '../lib/site';
 import { Loading, Empty, Confirm, Spinner, toast } from '../components/Ui';
 import {
   IStore, ICar, ICard, IChart, ILogout, IExternal, ITrash, ISearch, IUsers, IPlus, IShield, IArrow, ICheck,
+  ICal, IGlobe, IChat, IVideo, IBook, IMenu, IClose, IGauge, IClock,
 } from '../components/Icons';
 import Mark from '../components/Mark';
 import { date, tint } from '../lib/format';
@@ -21,11 +23,39 @@ import { setAdminTenant } from './adminTenant';
 import Identity from './Identity';
 import Activity from './Activity';
 import Accounts from './Accounts';
+import Domains from './Domains';
 import PlatformKeys from './PlatformKeys';
 import PlanPricing from './PlanPricing';
 import { downgradeConsequences, planChangePatch } from '../lib/plans';
 import { ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 import { planPrice, planCurrency } from '../lib/planPricing';
+
+/**
+ * The console is one long page; the sidebar is its table of contents, the
+ * same sidebar the dealer dashboard has. Each link jumps to its section,
+ * and the one on screen is lit as you scroll.
+ */
+const SECTIONS = [
+  { group: 'Overview', items: [
+    { id: 'overview', label: 'Overview', icon: <IGauge /> },
+    { id: 'activity', label: 'Activity', icon: <IChart /> },
+    { id: 'renewals', label: 'Renewals', icon: <ICal /> },
+  ] },
+  { group: 'Business', items: [
+    { id: 'tenants', label: 'Tenants', icon: <IStore /> },
+    { id: 'accounts', label: 'Accounts', icon: <IUsers /> },
+    { id: 'payments', label: 'Payments', icon: <ICard /> },
+  ] },
+  { group: 'Settings', items: [
+    { id: 'identity', label: 'Name & legal', icon: <IBook /> },
+    { id: 'domain', label: 'Addresses', icon: <IGlobe /> },
+    { id: 'assistant', label: 'Assistant', icon: <IChat /> },
+    { id: 'video', label: 'Video uploads', icon: <IVideo /> },
+    { id: 'staff', label: 'Staff', icon: <IShield /> },
+    { id: 'audit', label: 'Audit log', icon: <IClock /> },
+  ] },
+];
+const SECTION_IDS = SECTIONS.flatMap((g) => g.items.map((i) => i.id));
 
 /**
  * Who collects for the platform itself: plan subscriptions, and any
@@ -87,12 +117,37 @@ export default function Platform({ session, onSignOut }) {
   const [auditLog, setAuditLog] = useState([]);
   const [renewals, setRenewals] = useState([]);
   const [visits, setVisits] = useState([]);
+  const [realMoney, setRealMoney] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [current, setCurrent] = useState('overview');
+
+  // The section in the band just under the header is the one being read.
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return undefined;
+    const els = SECTION_IDS.map((id) => document.getElementById(id)).filter(Boolean);
+    const io = new IntersectionObserver((entries) => {
+      entries.filter((e) => e.isIntersecting).forEach((e) => setCurrent(e.target.id));
+    }, { rootMargin: '-90px 0px -60% 0px' });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [loading]);
+
+  const jump = (id) => {
+    setMenuOpen(false);
+    setCurrent(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const load = useCallback(async () => {
-    const [dealers, vehicles, orders, bookings] = await Promise.all([
+    const [dealers, vehicles, orders, bookings, cash] = await Promise.all([
       listDealerships(), listVehicles(), listOrders(), listBookings(),
+      // A database without platform_money yet: null, and the old figures.
+      platformMoney().catch(() => null),
     ]);
+    setRealMoney(Boolean(cash));
+    const byDealer = new Map((cash || []).map((c) => [c.dealershipId, c]));
     setRows(dealers.map((d) => {
+      const m = byDealer.get(d.id);
       const mine = vehicles.filter((v) => v.dealershipId === d.id);
       const sales = orders.filter((o) => o.dealershipId === d.id);
       const rents = bookings.filter((b) => b.dealershipId === d.id);
@@ -101,8 +156,13 @@ export default function Platform({ session, onSignOut }) {
         listings: mine.length,
         live: mine.filter((v) => !isOut(v)).length,
         _vehicles: mine, // kept for downgradeConsequences() below, not shown anywhere
-        gmv: sales.reduce((s, o) => s + Number(o.amount || 0), 0)
+        // Money really received, test payments left out. Before platform_money
+        // existed it was the price of every order, paid or not.
+        gmv: m ? m.realPaid : sales.reduce((s, o) => s + Number(o.amount || 0), 0)
            + rents.reduce((s, b) => s + Number(b.total || 0), 0),
+        testPaid: m ? m.testPaid : 0,
+        realPlan: m ? m.realPlan : true,
+        isDemo: Boolean(d.isDemo || m?.isDemo),
         deals: sales.length + rents.length,
         pending: sales.filter((o) => o.status === 'pending').length
                + rents.filter((b) => b.status === 'pending').length,
@@ -312,12 +372,19 @@ export default function Platform({ session, onSignOut }) {
 
   if (loading) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Loading label="Loading the platform…" /></div>;
 
-  const active = rows.filter((d) => d.status === 'active');
-  const mrr = active.reduce((s, d) => s + planPrice(d.plan), 0);
+  // The real figures leave out the demo showrooms, and any plan or payment
+  // that was only ever test money. Until the first real dealership signs up
+  // the demos are all there is, so they stand in, labelled as such.
+  const demoOnly = rows.length > 0 && rows.every((d) => d.isDemo);
+  const real = demoOnly ? rows : rows.filter((d) => !d.isDemo);
+  const demos = demoOnly ? 0 : rows.length - real.length;
+  const active = real.filter((d) => d.status === 'active');
+  const mrr = active.filter((d) => d.planStatus === 'active' && d.realPlan).reduce((s, d) => s + planPrice(d.plan), 0);
+  const testTotal = real.reduce((s, d) => s + (d.testPaid || 0), 0);
 
   // Tenants price in their own currencies, so a single total would be adding
   // naira to pounds. Report the largest pot and say how many are left out.
-  const pots = rows.reduce((acc, d) => {
+  const pots = real.reduce((acc, d) => {
     const c = d.currency || 'USD';
     acc[c] = (acc[c] || 0) + d.gmv;
     return acc;
@@ -345,39 +412,76 @@ export default function Platform({ session, onSignOut }) {
     return { d, last, tries, stage };
   }).filter(Boolean);
   const renewedLately = renewals.filter((r) => r.outcome === 'paid' && Date.parse(r.attemptedAt) >= monthAgo).length;
-  const paid = payments.filter((p) => p.status === 'paid');
+  // Test payments (test mode, or a staging sandbox key) are never "collected".
+  const isTest = (p) => p.provider === 'simulated' || p.detail?.test_mode === true;
+  const paid = payments.filter((p) => p.status === 'paid' && !isTest(p));
+  const testPaidCount = payments.filter((p) => p.status === 'paid' && isTest(p)).length;
   const pending = payments.filter((p) => p.status === 'pending');
   const settled = paid.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
   return (
     <div className="dash">
+      {menuOpen && <div className="side-scrim" onClick={() => setMenuOpen(false)} />}
+      <aside className={`side${menuOpen ? ' open' : ''}`} aria-label="Console sections">
+        <div className="side-hd">
+          <Link to="/" className="mk-logo" style={{ fontSize: 15 }}>
+            <span className="mk-logo-mark" style={{ width: 25, height: 25 }}><IStore /></span>{brand()}
+          </Link>
+          <div className="side-plan" style={{ marginTop: 4, textTransform: 'none' }}>Staff console</div>
+        </div>
+        <nav className="side-nav">
+          {SECTIONS.map((g) => (
+            <div key={g.group}>
+              <div className="side-sec">{g.group}</div>
+              {g.items.map((s) => (
+                <button key={s.id} type="button" className={`side-link${current === s.id ? ' on' : ''}`}
+                  onClick={() => jump(s.id)} aria-current={current === s.id ? 'true' : undefined}>
+                  {s.icon}{s.label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="side-ft">
+          <button type="button" className="side-link" onClick={leave}><ILogout />Sign out</button>
+        </div>
+      </aside>
+
       <div className="dash-main">
         <header className="dash-top">
-          <Link to="/" className="mk-logo" style={{ fontSize: 15 }}>
+          <button type="button" className="mini side-toggle" onClick={() => setMenuOpen((v) => !v)} aria-label="Sections">
+            {menuOpen ? <IClose /> : <IMenu />}
+          </button>
+          <Link to="/" className="mk-logo plat-top-logo" style={{ fontSize: 15 }}>
             <span className="mk-logo-mark" style={{ width: 25, height: 25 }}><IStore /></span>{brand()}
           </Link>
           <span className="pill pill-violet">Staff console</span>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
             {session?.email && <span style={{ fontSize: 13, color: 'var(--muted)' }}>{session.email}</span>}
-            <button className="btn btn-quiet btn-sm" onClick={leave}><ILogout />Sign out</button>
           </div>
         </header>
 
-        <div className="dash-body">
-          <div className="stats">
-            <Stat label="Dealerships" value={rows.length} icon={<IStore />}
-              note={`${active.length} active · ${rows.length - active.length} suspended`} />
-            <Stat label="Monthly recurring" value={money(mrr, { currency: planCurrency() })} icon={<ICard />} note="From active subscriptions" />
-            <Stat label="Vehicles listed" value={rows.reduce((s, d) => s + d.listings, 0)} icon={<ICar />}
-              note={`${rows.reduce((s, d) => s + d.live, 0)} available now`} />
-            <Stat label="Volume transacted" value={compactMoney(topVolume, topCurrency)} icon={<IChart />}
-              note={`${rows.reduce((s, d) => s + d.deals, 0)} orders and bookings${otherPots ? ` · ${otherPots} other currenc${otherPots === 1 ? 'y' : 'ies'} not counted` : ''}`} />
+        <div className="dash-body plat-body">
+          <div className="stats" id="overview">
+            <Stat label="Dealerships" value={real.length} icon={<IStore />}
+              note={demoOnly
+                ? `All demo showrooms, no real dealership yet · ${active.length} active`
+                : `${active.length} active · ${real.length - active.length} suspended${demos ? ` · ${demos} demo not counted` : ''}`} />
+            <Stat label="Monthly recurring" value={money(mrr, { currency: planCurrency() })} icon={<ICard />}
+              note={realMoney ? 'Real, paid plans only. Test-mode and given plans left out' : 'From active subscriptions'} />
+            <Stat label="Vehicles listed" value={real.reduce((s, d) => s + d.listings, 0)} icon={<ICar />}
+              note={`${real.reduce((s, d) => s + d.live, 0)} available now`} />
+            <Stat label={realMoney ? 'Real money received' : 'Volume transacted'} value={compactMoney(topVolume, topCurrency)} icon={<IChart />}
+              note={`${real.reduce((s, d) => s + d.deals, 0)} orders and bookings${otherPots ? ` · ${otherPots} other currenc${otherPots === 1 ? 'y' : 'ies'} not counted` : ''}${realMoney && testTotal > 0 ? ' · test payments left out' : ''}`} />
           </div>
 
-          <Activity dealerships={rows} orders={deals.orders} bookings={deals.bookings} visits={visits} />
+          <div id="activity">
+            <Activity dealerships={rows} orders={deals.orders} bookings={deals.bookings} visits={visits}
+              live={provider !== 'simulated'} />
+          </div>
 
           {/* ── Renewals ──────────────────────────────────────────── */}
-          <div className="sec">
+          <div className="sec" id="renewals">
             <div className="sec-hd">
               <div>
                 <div className="sec-h">Renewals</div>
@@ -425,7 +529,7 @@ export default function Platform({ session, onSignOut }) {
             )}
           </div>
 
-          <div className="sec">
+          <div className="sec" id="tenants">
             <div className="sec-hd">
               <div>
                 <div className="sec-h">Tenants</div>
@@ -463,7 +567,10 @@ export default function Platform({ session, onSignOut }) {
                                 style={{ width: 32, height: 32, fontSize: 15, background: tint(d.accent, 0.12), color: d.accent, flexShrink: 0 }}
                               />
                               <div style={{ minWidth: 0 }}>
-                                <div style={{ fontWeight: 650 }}>{d.name}</div>
+                                <div style={{ fontWeight: 650 }}>
+                                  {d.name}
+                                  {d.isDemo && <span className="pill pill-grey" style={{ marginLeft: 6 }}>demo</span>}
+                                </div>
                                 {/* What it does rides under its address — one column fewer to fit. */}
                                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                                   /d/{d.slug} · {d.modes.sale && d.modes.rent ? 'Sales & rentals' : d.modes.rent ? 'Rentals' : 'Sales'}
@@ -478,6 +585,11 @@ export default function Platform({ session, onSignOut }) {
                           <td className="mono" data-label="Volume" style={{ fontWeight: 650 }}>
                             {compactMoney(d.gmv, d.currency)}
                             {d.pending ? <span className="pill pill-amber" style={{ marginLeft: 6 }}>{d.pending} pending</span> : null}
+                            {d.testPaid > 0 && (
+                              <div style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--muted)' }} title="Paid in test mode: no real money moved">
+                                + {compactMoney(d.testPaid, d.currency)} test
+                              </div>
+                            )}
                           </td>
                           <td data-label="Plan">
                             <select
@@ -509,7 +621,7 @@ export default function Platform({ session, onSignOut }) {
                               <button className="btn btn-ghost btn-sm" onClick={() => manage(d)} title="Work inside this dealership">
                                 Open<IArrow />
                               </button>
-                              <Link to={`/d/${d.slug}`} className="mini" title="Open storefront"><IExternal /></Link>
+                              <Link to={storeHref(d.slug)} className="mini" title="Open storefront"><IExternal /></Link>
                               <button className="mini danger" onClick={() => { setConfirmName(''); setConfirm(d); }} title="Remove tenant"><ITrash /></button>
                             </div>
                           </td>
@@ -522,10 +634,10 @@ export default function Platform({ session, onSignOut }) {
             )}
           </div>
 
-          <Accounts />
+          <div id="accounts"><Accounts /></div>
 
           {/* ── Payments ────────────────────────────────────────── */}
-          <div className="sec">
+          <div className="sec" id="payments">
             <div className="sec-hd">
               <div>
                 <div className="sec-h">Payments</div>
@@ -670,7 +782,7 @@ export default function Platform({ session, onSignOut }) {
 
               <div className="stats" style={{ marginTop: 18 }}>
                 <Stat label="Collected" value={compactMoney(settled)} icon={<ICard />}
-                  note={`${paid.length} settled payment${paid.length !== 1 ? 's' : ''}`} />
+                  note={`${paid.length} real payment${paid.length !== 1 ? 's' : ''}${testPaidCount ? ` · ${testPaidCount} test not counted` : ''}`} />
                 <Stat label="Awaiting settlement" value={String(pending.length)} icon={<IChart />}
                   note="Started but not confirmed" />
               </div>
@@ -706,10 +818,11 @@ export default function Platform({ session, onSignOut }) {
             </div>
           </div>
 
-          <Identity />
+          <div id="identity"><Identity /></div>
+          <Domains example={(real[0] || rows[0])?.slug} />
 
           {/* ── Storefront assistant ───────────────────────────── */}
-          <div className="sec">
+          <div className="sec" id="assistant">
             <div className="sec-hd">
               <div>
                 <div className="sec-h">Storefront assistant</div>
@@ -743,7 +856,7 @@ export default function Platform({ session, onSignOut }) {
           </div>
 
           {/* ── Video uploads ───────────────────────────────────── */}
-          <div className="sec">
+          <div className="sec" id="video">
             <div className="sec-hd">
               <div>
                 <div className="sec-h">Video uploads</div>
@@ -768,7 +881,7 @@ export default function Platform({ session, onSignOut }) {
           </div>
 
           {/* ── Platform staff ──────────────────────────────────── */}
-          <div className="sec">
+          <div className="sec" id="staff">
             <div className="sec-hd">
               <div>
                 <div className="sec-h">Platform staff</div>
@@ -816,7 +929,11 @@ export default function Platform({ session, onSignOut }) {
                             </span>
                             <div style={{ minWidth: 0 }}>
                               <div style={{ fontWeight: 620 }}>{a.email}</div>
-                              {session?.email === a.email && <div style={{ fontSize: 12, color: 'var(--muted)' }}>That is you</div>}
+                              {(a.isOwner || session?.email === a.email) && (
+                                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                                  {[a.isOwner && 'Owner', session?.email === a.email && 'That is you'].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -827,9 +944,13 @@ export default function Platform({ session, onSignOut }) {
                         </td>
                         <td data-label="Added" style={{ whiteSpace: 'nowrap', color: 'var(--muted)' }}>{date(a.createdAt)}</td>
                         <td className="wide">
-                          <button className="mini danger" title="Remove admin" onClick={() => setDropAdmin(a)}>
-                            <ITrash />
-                          </button>
+                          {/* The owner can't be removed by anyone, and nobody removes themselves:
+                              the database refuses both, so the button isn't offered. */}
+                          {!a.isOwner && session?.email !== a.email && (
+                            <button className="mini danger" title="Remove admin" onClick={() => setDropAdmin(a)}>
+                              <ITrash />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -848,7 +969,7 @@ export default function Platform({ session, onSignOut }) {
           </div>
 
           {/* ── Audit log ─────────────────────────────────────── */}
-          <div className="sec">
+          <div className="sec" id="audit">
             <div className="sec-hd">
               <div>
                 <div className="sec-h">Audit log</div>

@@ -4,6 +4,7 @@ import { planMoney, planPrice } from '../lib/planPricing';
 import { Modal, Spinner, toast } from '../components/Ui';
 import { slugify, tint, inkOn } from '../lib/format';
 import { navigate } from '../lib/router';
+import { storeLabel, addressParts } from '../lib/site';
 import Mark from '../components/Mark';
 
 const COLORS = ['#2451d6', '#0f8a5f', '#b4472c', '#6d28d9', '#0d9488', '#be185d'];
@@ -143,7 +144,7 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14, color: 'var(--ink-2)' }}>
           <p>
             We sent a confirmation link to <strong>{sent}</strong>. Open it, then sign in.
-            <strong> {form.name.trim()}</strong> will be waiting at <span className="mono">/d/{form.slug}</span>.
+            <strong> {form.name.trim()}</strong> will be waiting at <span className="mono">{storeLabel(form.slug)}</span>.
           </p>
           <p className="hint">No email? Check spam, or sign up again with a different address.</p>
           <button className="btn btn-primary btn-block" onClick={onClose}>Got it</button>
@@ -194,14 +195,15 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
 
           <div className="field">
             <label className="label">Your web address *</label>
-            <div className="url-row">
-              <span className="url-prefix">/d/</span>
+            <div className={`url-row${addressParts().after ? ' suffixed' : ''}`}>
+              {addressParts().before && <span className="url-prefix">{addressParts().before}</span>}
               <input className={`input${errors.slug ? ' bad' : ''}`} value={form.slug}
                 onChange={(e) => setForm((f) => ({ ...f, slug: slugify(e.target.value), slugTouched: true }))}
                 placeholder="northgate-motors" disabled={busy} />
+              {addressParts().after && <span className="url-prefix url-suffix">{addressParts().after}</span>}
             </div>
             {errors.slug ? <span className="err">{errors.slug}</span>
-              : <span className="hint">Customers will find you at /d/{form.slug || '…'}</span>}
+              : <span className="hint">Customers will find you at {storeLabel(form.slug)}</span>}
           </div>
 
           <div className="field">
@@ -311,7 +313,7 @@ export default function SignupModal({ plan = 'free', session, onClose }) {
               <Mark logo={form.logo} className="store-logo" style={{ width: 30, height: 30, fontSize: 15 }} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 680 }}>{form.name || 'Your dealership'}</div>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>/d/{form.slug || '…'}</div>
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>{storeLabel(form.slug)}</div>
               </div>
               <span className="pill pill-green" style={{ marginLeft: 'auto' }}><span className="pill-dot" />Ready</span>
             </div>

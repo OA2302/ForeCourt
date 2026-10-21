@@ -7,6 +7,7 @@ import {
   startPayment, paymentsMode, cancelMine,
 } from '../backend';
 import { Link, navigate } from '../lib/router';
+import { storeHref, mainHref } from '../lib/site';
 import { Loading, Empty, Spinner, Confirm, toast } from '../components/Ui';
 import { IStore, ILogout, IExternal, ICar, IHeart, ICard } from '../components/Icons';
 import { date, shortDate, distance } from '../lib/format';
@@ -99,7 +100,7 @@ function Deal({ kind, row, dealer, shot, late, owed, canPay, canCancel, onPay, o
         <p className="deal-story">{story(kind, row, dealer?.name, late)}</p>
 
         <div className="deal-facts">
-          {dealer && <Link to={`/d/${dealer.slug}`} className="link-quiet">{dealer.name}<IExternal /></Link>}
+          {dealer && <Link to={storeHref(dealer.slug)} className="link-quiet">{dealer.name}<IExternal /></Link>}
           {rent
             ? <span>{shortDate(row.from)} to {shortDate(row.to)}, {row.days} day{row.days !== 1 ? 's' : ''}</span>
             : <span>Asked {date(row.createdAt)}</span>}
@@ -283,7 +284,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
     return (
       <div className="auth-page">
         {brandDealer ? (
-          <Link to={`/d/${brandDealer.slug}`} className="mk-logo" style={{ marginBottom: 26 }}>
+          <Link to={storeHref(brandDealer.slug)} className="mk-logo" style={{ marginBottom: 26 }}>
             <span className="mk-logo-mark"><Mark dealership={brandDealer} /></span>
             {brandDealer.name}
           </Link>
@@ -334,7 +335,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
       <div className="dash-main">
         <header className="dash-top">
           {brandDealer ? (
-            <Link to={`/d/${brandDealer.slug}`} className="mk-logo" style={{ fontSize: 15, minWidth: 0 }}
+            <Link to={storeHref(brandDealer.slug)} className="mk-logo" style={{ fontSize: 15, minWidth: 0 }}
               title={`Back to ${brandDealer.name}`}>
               <span className="mk-logo-mark" style={{ width: 25, height: 25, flexShrink: 0 }}>
                 <Mark dealership={brandDealer} />
@@ -468,7 +469,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
                                   : v.dailyRate ? `${money(v.dailyRate, { currency: d?.currency })}/day` : ''}
                               </div>
                               <div style={{ display: 'flex', gap: 6, marginTop: 'auto', paddingTop: 10 }}>
-                                {d && <Link to={`/d/${d.slug}`} className="btn btn-ghost btn-sm grow">View</Link>}
+                                {d && <Link to={storeHref(d.slug)} className="btn btn-ghost btn-sm grow">View</Link>}
                                 <button className="mini danger" title="Remove" onClick={() => drop(v)}><IHeart filled /></button>
                               </div>
                             </div>
@@ -487,7 +488,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           <p style={{ display: 'flex', gap: 14, justifyContent: 'center', marginTop: 20 }}>
             <Link to="/terms" className="link-quiet" style={{ fontSize: 12 }}>Terms</Link>
             <Link to="/privacy" className="link-quiet" style={{ fontSize: 12 }}>Privacy</Link>
-            <Link to="/" className="powered"><IStore width={13} height={13} />Powered by {brand()}</Link>
+            <Link to={mainHref('/')} className="powered"><IStore width={13} height={13} />Powered by {brand()}</Link>
           </p>
         </div>
       </div>

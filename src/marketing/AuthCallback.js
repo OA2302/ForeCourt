@@ -4,6 +4,7 @@ import { completeAuthCallback, updatePassword, resendConfirmation } from '../bac
 import { Loading, Spinner, toast } from '../components/Ui';
 import { IStore, ICheck, IArrow } from '../components/Icons';
 import { navigate, Link } from '../lib/router';
+import { hostSlug } from '../lib/site';
 
 /**
  * Where every emailed link lands: confirm-your-address, password resets, and
@@ -36,7 +37,9 @@ export default function AuthCallback() {
         back = localStorage.getItem('forecourt.returnTo');
         localStorage.removeItem('forecourt.returnTo');
       } catch { /* private mode */ }
-      navigate(back && back.startsWith('/d/') ? back : '/account');
+      // On a storefront's own subdomain every page is that storefront's.
+      const store = back && (back.startsWith('/d/') || (hostSlug() && back.startsWith('/') && !back.startsWith('//')));
+      navigate(store ? back : '/account');
     }
     window.dispatchEvent(new Event('forecourt:session'));
   }, []);

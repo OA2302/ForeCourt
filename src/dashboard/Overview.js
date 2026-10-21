@@ -4,8 +4,9 @@ import { date, shortDate } from '../lib/format';
 import { moneyIn, compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import { Link } from '../lib/router';
+import { storeHref } from '../lib/site';
 import { Empty } from '../components/Ui';
-import { PLANS, listWhatsappTaps } from '../backend';
+import { PLANS, listWhatsappTaps, paymentsMode } from '../backend';
 import { overflowCount } from '../lib/plans';
 
 const Stat = ({ label, value, note, icon }) => (
@@ -24,11 +25,21 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
   const live = vehicles.filter((v) => !isOut(v));
   const plan = PLANS[dealership.plan] || PLANS.starter;
 
+  // Once payments are live, what was paid in test mode is not income: those
+  // orders stay in the order book, but not in these figures. While still
+  // testing, they count, or there would be nothing to see.
+  const [testing, setTesting] = useState(true);
+  useEffect(() => {
+    let on = true;
+    paymentsMode().then((m) => { if (on) setTesting(m.provider === 'simulated'); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
+  const counts = (r) => testing || r.paymentProvider !== 'simulated';
   const salesRevenue = orders
-    .filter((o) => ['confirmed', 'completed'].includes(o.status))
+    .filter((o) => ['confirmed', 'completed'].includes(o.status) && counts(o))
     .reduce((s, o) => s + Number(o.amount || 0), 0);
   const rentRevenue = bookings
-    .filter((b) => ['confirmed', 'active', 'returned'].includes(b.status))
+    .filter((b) => ['confirmed', 'active', 'returned'].includes(b.status) && counts(b))
     .reduce((s, b) => s + Number(b.total || 0), 0);
 
   const openOrders = orders.filter((o) => o.status === 'pending').length;
@@ -110,7 +121,7 @@ export default function Overview({ dealership, vehicles, orders, bookings, onGo 
             <div className="sec-h">Recent activity</div>
             <div className="sec-s">Orders and bookings from your storefront.</div>
           </div>
-          <Link to={`/d/${dealership.slug}`} className="btn btn-ghost btn-sm"><IExternal />View storefront</Link>
+          <Link to={storeHref(dealership.slug)} className="btn btn-ghost btn-sm"><IExternal />View storefront</Link>
         </div>
 
         {activity.length === 0 ? (

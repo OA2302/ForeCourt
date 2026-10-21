@@ -10,6 +10,7 @@ import PaymentSheet from '../components/PaymentSheet';
 import SuccessPanel from '../components/SuccessPanel';
 import { money } from '../lib/money';
 import { date } from '../lib/format';
+import { storeLabel } from '../lib/site';
 import { downgradeConsequences, moveDownBlocked, planRank } from '../lib/plans';
 import { planPrice, planMoney, planCurrency, yearlyMonths, yearlySaving } from '../lib/planPricing';
 import { isUpgrade, daysLeft, usableCredit } from '../lib/upgrade';
@@ -593,7 +594,7 @@ export default function Billing({ dealership, vehicles, reload }) {
           title="Cancel your subscription?"
           message={
             <>
-              <strong>/d/{dealership.slug} stops showing your cars.</strong> Customers will see a short notice
+              <strong>{storeLabel(dealership.slug)} stops showing your cars.</strong> Customers will see a short notice
               instead, and nobody can place an order or a booking until you come back.
               {card && <> Your card is not charged again.</>}
               <br /><br />

@@ -43,8 +43,43 @@ async function lookup(slug, id) {
 
 /** The platform's own name, as staff set it in the console. */
 async function brandName() {
-  const [s] = (await rest('platform_settings?id=eq.1&select=brand_name&limit=1')) || [];
-  return (s && s.brand_name) || 'Forecourt';
+  return (await settings()).brand;
+}
+
+/**
+ * The name, and where storefronts live: every column, so a database without
+ * the storefront-domain ones yet reads as "/d/ links".
+ */
+async function settings() {
+  const [s] = (await rest('platform_settings?id=eq.1&select=*&limit=1')) || [];
+  return {
+    brand: (s && s.brand_name) || 'Forecourt',
+    domain: String((s && s.store_domain) || '').toLowerCase(),
+    subdomains: Boolean(s && s.store_domain && s.store_subdomains),
+  };
+}
+
+// The same reserved list as src/lib/site.js and reserved_slug() in schema.sql.
+const RESERVED = new Set([
+  'www', 'app', 'api', 'admin', 'mail', 'email', 'smtp', 'ftp', 'dashboard', 'platform',
+  'account', 'auth', 'pay', 'static', 'assets', 'cdn', 'help', 'support', 'blog', 'status', 'docs', 'd', 'car',
+]);
+
+/** The storefront a host is for, when it is one of the platform's subdomains: hostSlug() in src/lib/site.js. */
+function hostSlug(host, domain) {
+  if (!domain) return null;
+  const h = String(host || '').toLowerCase().split(':')[0].replace(/\.$/, '');
+  if (!h.endsWith(`.${domain}`)) return null;
+  const label = h.slice(0, -(domain.length + 1));
+  if (!label || label.includes('.') || RESERVED.has(label)) return null;
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(label) ? label : null;
+}
+
+/** A storefront's address to share: storeUrl() in src/lib/site.js. */
+function storeUrl(s, origin, slug, carId) {
+  const tail = carId ? `/car/${carId}` : '';
+  if (s.subdomains && s.domain) return `https://${slug}.${s.domain}${tail}`;
+  return `${origin}/d/${encodeURIComponent(slug)}${tail}`;
 }
 
 const SYMBOL = { NGN: '₦', USD: '$', GBP: '£', EUR: '€', GHS: 'GH₵', KES: 'KSh ', ZAR: 'R', CAD: 'CA$', AED: 'AED ' };
@@ -80,4 +115,4 @@ function fingerprint(s) {
   return (h >>> 0).toString(36);
 }
 
-module.exports = { lookup, brandName, money, unit, imageCandidates, fingerprint, UUID };
+module.exports = { lookup, brandName, settings, hostSlug, storeUrl, money, unit, imageCandidates, fingerprint, UUID };

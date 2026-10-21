@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { hostSlug } from './site';
 
 /**
  * Minimal history router — no dependency, ~50 lines.
@@ -13,9 +14,23 @@ import { useState, useEffect, useCallback } from 'react';
  *   /account/orders    the same shopper's orders and rental bookings
  *   /auth/callback     where emailed confirm and reset links land
  *   /pay/return        where a hosted checkout sends the customer back
+ *
+ * On a storefront's own subdomain (slug.domain, once the console has turned
+ * that on), / is the storefront and /car/:id one of its cars; the rest of
+ * the paths mean what they mean anywhere.
  */
 
 let listeners = [];
+
+/** Whether a link leaves this address: another origin needs a real page load. */
+const elsewhere = (to) => /^https?:\/\//i.test(String(to || ''))
+  && !String(to).startsWith(`${window.location.origin}/`) && String(to) !== window.location.origin;
+
+/** navigate(), except that a link to another address loads it. */
+export function go(to) {
+  if (elsewhere(to)) window.location.assign(to);
+  else navigate(to);
+}
 
 export function navigate(to, { replace = false } = {}) {
   if (replace) window.history.replaceState({}, '', to);
@@ -43,6 +58,9 @@ export function useRoute() {
 
 export function parse(path) {
   const parts = path.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+  const own = hostSlug();
+  if (own && parts.length === 0) return { name: 'store', slug: own, car: null, path };
+  if (own && parts[0] === 'car') return { name: 'store', slug: own, car: parts[1] || null, path };
   if (parts.length === 0) return { name: 'marketing', path };
   // /d/:slug/car/:id opens one car: the link a WhatsApp message carries.
   if (parts[0] === 'd' && parts[1]) return { name: 'store', slug: parts[1], car: parts[2] === 'car' ? parts[3] || null : null, path };
@@ -62,6 +80,7 @@ export function parse(path) {
 export function Link({ to, children, className, style, onClick, ...rest }) {
   const handle = useCallback((e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // let the browser do it
+    if (elsewhere(to)) { if (onClick) onClick(e); return; }             // another address: a real link
     e.preventDefault();
     if (onClick) onClick(e);
     navigate(to);

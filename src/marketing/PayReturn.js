@@ -4,7 +4,8 @@ import { paymentReceipt, verifyPayment, paymentsMode } from '../backend';
 import { Loading, toast } from '../components/Ui';
 import { IStore, IClose, IClock, ICopy } from '../components/Icons';
 import { SuccessBody } from '../components/SuccessPanel';
-import { navigate, Link } from '../lib/router';
+import { navigate, go, Link } from '../lib/router';
+import { storeHref } from '../lib/site';
 import { money } from '../lib/money';
 
 const when = (iso) => (iso
@@ -63,6 +64,16 @@ function Reference({ value }) {
   );
 }
 
+/** The headline says what just happened, and congratulates a buyer on a car. */
+function headline(r) {
+  if (r.kind === 'plan') return 'Your plan is paid';
+  if (r.kind === 'booking') return r.intent === 'deposit' ? 'Your dates are held' : 'Your hire is confirmed';
+  if (r.intent === 'deposit') return r.item ? `The ${r.item} is reserved for you` : 'Your car is reserved for you';
+  const finished = r.totalPrice == null || r.paidSoFar == null || r.paidSoFar + 0.5 >= r.totalPrice;
+  if (!finished) return 'Payment received';
+  return r.item ? `Congratulations, the ${r.item} is yours` : 'Congratulations, your car is yours';
+}
+
 const NEXT = (r) => {
   if (r.kind === 'plan') return 'Your plan is active now. A receipt is on its way to your email.';
   if (r.intent === 'deposit') return 'The dealership has been told and will be in touch about the balance. A receipt is on its way to your email.';
@@ -119,7 +130,7 @@ export default function PayReturn() {
         {r.kind === 'plan' ? 'Go to Plan & billing' : 'View your orders'}
       </button>
       {r.kind !== 'plan' && r.dealershipSlug && (
-        <button type="button" className="btn btn-ghost btn-block" onClick={() => navigate(`/d/${r.dealershipSlug}`)}>
+        <button type="button" className="btn btn-ghost btn-block" onClick={() => go(storeHref(r.dealershipSlug))}>
           Back to {r.dealershipName}
         </button>
       )}
@@ -143,9 +154,10 @@ export default function PayReturn() {
         {state === 'paid' && (
           <>
             <SuccessBody
-              headline={r.kind === 'plan' ? 'Your plan is paid' : 'Payment received'}
+              headline={headline(r)}
               amount={money(r.amount, { currency: r.currency })}
               message={NEXT(r)}
+              note={r.successMessage ? { from: `From ${r.dealershipName || 'the dealership'}`, text: r.successMessage } : null}
             />
             <Details r={r} />
             <Reference value={r.reference} />

@@ -1458,13 +1458,16 @@ $$;
 -- only the dealership can read the payments table, so every one of them was
 -- told it could not be found. Status, amount, what it was for and who was
 -- paid; never the payer's email, the provider's keys or anything else of the
--- dealership's but its name.
+-- dealership's but its name and the message it wrote for its buyers.
+-- It gained success_message, and a function's columns can't change in place.
+drop function if exists public.payment_receipt(text);
 create or replace function public.payment_receipt(p_reference text)
 returns table (
   reference text, status text, kind text, amount numeric, currency text,
   created_at timestamptz, settled_at timestamptz, refunded_at timestamptz,
   method text, intent text, item text, plan text, term text, starts_on date, ends_on date,
-  dealership_name text, dealership_slug text, total_price numeric, paid_so_far numeric, test_mode boolean
+  dealership_name text, dealership_slug text, total_price numeric, paid_so_far numeric, test_mode boolean,
+  success_message text
 )
 language sql
 stable
@@ -1480,7 +1483,8 @@ as $$
          d.name, d.slug,
          coalesce(o.amount, b.total + coalesce(b.deposit_due, 0)),
          coalesce(o.amount_paid, b.amount_paid),
-         p.provider = 'simulated' or coalesce((p.detail->>'test_mode')::boolean, false)
+         p.provider = 'simulated' or coalesce((p.detail->>'test_mode')::boolean, false),
+         case when p.kind in ('order', 'booking') then nullif(trim(d.success_message), '') end
     from public.payments p
     left join public.dealerships d on d.id = p.dealership_id
     left join public.orders o   on p.kind = 'order'   and o.id = p.subject_id
@@ -1559,10 +1563,10 @@ declare
   candidate text;
   n         int := 1;
 begin
-  base := trim(both '-' from regexp_replace(lower(coalesce(p_slug, '')), '[^a-z0-9]+', '-', 'g'));
+  base := trim(both '-' from left(regexp_replace(lower(coalesce(p_slug, '')), '[^a-z0-9]+', '-', 'g'), 40));
   if base = '' then base := 'dealership'; end if;
   candidate := base;
-  while exists (select 1 from public.dealerships where slug = candidate) loop
+  while exists (select 1 from public.dealerships where slug = candidate) or public.reserved_slug(candidate) loop
     n := n + 1;
     candidate := base || '-' || n;
   end loop;
@@ -1721,10 +1725,31 @@ begin
   insert into public.memberships (user_id, dealership_id, role)
   values (target, null, 'platform')
   on conflict (user_id) do update set role = 'platform', dealership_id = null;
+  -- The very first admin becomes the owner.
+  insert into public.platform_owner (id, user_id) values (1, target)
+  on conflict (id) do update set user_id = excluded.user_id where public.platform_owner.user_id is null;
   perform public.log_action('admin.granted', addr);
   return 'granted';
 end;
 $$;
+
+-- The platform's owner: the one admin nobody can remove, themselves
+-- included, so adding a second admin can never cost the first their
+-- access. It is the first platform admin there was. It has a table of its
+-- own, readable by nobody but these functions, because the settings row is
+-- world-readable. To hand it on, run in the SQL editor:
+--   update public.platform_owner set user_id =
+--     (select id from auth.users where lower(email) = 'new.owner@example.com') where id = 1;
+create table if not exists public.platform_owner (
+  id      int primary key default 1 check (id = 1),
+  user_id uuid references auth.users(id) on delete set null
+);
+alter table public.platform_owner enable row level security;
+revoke all on public.platform_owner from anon, authenticated;
+insert into public.platform_owner (id, user_id)
+select 1, (select m.user_id from public.memberships m where m.role = 'platform'
+            order by m.created_at, m.user_id limit 1)
+on conflict (id) do update set user_id = excluded.user_id where public.platform_owner.user_id is null;
 
 create or replace function public.revoke_platform_admin(p_email text)
 returns text
@@ -1745,6 +1770,12 @@ begin
 
   select u.id into target from auth.users u where lower(u.email) = addr limit 1;
   if target is null then return 'revoked'; end if;
+  if target = (select o.user_id from public.platform_owner o where o.id = 1) then
+    raise exception 'That is the platform owner, and the owner can''t be removed' using errcode = '42501';
+  end if;
+  if target = auth.uid() then
+    raise exception 'You can''t remove yourself. Another admin can, if it needs doing' using errcode = '42501';
+  end if;
 
   select count(*) into admins from public.memberships where role = 'platform';
   if admins <= 1 and exists (select 1 from public.memberships where user_id = target and role = 'platform') then
@@ -1759,23 +1790,70 @@ $$;
 
 -- memberships holds no email (those live in auth.users), so the console reads
 -- the staff list through here rather than querying the auth schema directly.
+-- It gained is_owner, and a function's columns can't change in place.
+drop function if exists public.list_platform_admins();
 create or replace function public.list_platform_admins()
-returns table (user_id uuid, email text, pending boolean, created_at timestamptz)
+returns table (user_id uuid, email text, pending boolean, created_at timestamptz, is_owner boolean)
 language sql
 stable
 security definer
 set search_path = public
 as $$
-  select u.id, u.email::text, false, m.created_at
+  select u.id, u.email::text, false, m.created_at,
+         u.id is not distinct from (select o.user_id from public.platform_owner o where o.id = 1)
     from public.memberships m
     join auth.users u on u.id = m.user_id
    where m.role = 'platform' and public.is_platform_staff()
   union all
-  select null::uuid, i.email, true, i.created_at
+  select null::uuid, i.email, true, i.created_at, false
     from public.platform_admin_invites i
    where public.is_platform_staff()
    order by 3, 4;
 $$;
+
+-- Real money, per dealership, for the console's figures. "Real" is a payment
+-- settled through a live provider, or a bank transfer the dealer recorded;
+-- a test-mode payment (simulated, or a staging sandbox key) is counted on its
+-- own and never in the real figures, so turning payments on doesn't leave
+-- every test checkout looking like income. real_plan says whether the plan
+-- running now was paid for with real money. Demo showrooms are flagged for
+-- the console to leave out. Refunded payments count for nothing.
+create or replace function public.platform_money()
+returns table (dealership_id uuid, currency text, real_paid numeric, test_paid numeric, real_plan boolean, is_demo boolean)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select d.id, d.currency,
+         coalesce(sum(p.amount) filter (where p.kind in ('order', 'booking') and p.status = 'paid' and not p.test), 0),
+         coalesce(sum(p.amount) filter (where p.kind in ('order', 'booking') and p.status = 'paid' and p.test), 0),
+         exists (select 1 from public.payments pp
+                  where pp.reference = d.plan_reference and pp.status = 'paid'
+                    and pp.provider <> 'simulated' and not coalesce((pp.detail->>'test_mode')::boolean, false)),
+         coalesce(d.is_demo, false)
+    from public.dealerships d
+    left join lateral (
+      select pm.kind, pm.status, pm.amount,
+             (pm.provider = 'simulated' or coalesce((pm.detail->>'test_mode')::boolean, false)) as test
+        from public.payments pm where pm.dealership_id = d.id
+    ) p on true
+   where public.is_platform_staff()
+   group by d.id, d.currency, d.plan_reference, d.is_demo;
+$$;
+
+-- A customer who deletes their account. It is closed at once (it can't sign
+-- in again, and every session is signed out), and kept for 90 days before it
+-- is deleted for good, in case it is needed to look into fraud or a payment
+-- dispute. The account function closes it; the daily run deletes it once
+-- purge_after has passed. Orders and payments are the dealerships' business
+-- records and stay, no longer linked to anyone, as they always did.
+create table if not exists public.account_closures (
+  user_id     uuid primary key references auth.users(id) on delete cascade,
+  email       text,
+  closed_at   timestamptz not null default now(),
+  purge_after timestamptz not null default now() + interval '90 days'
+);
 
 -- Every account that has signed up, for platform staff only: what each one
 -- is on the platform and which dealership it belongs to or has used. A
@@ -1798,7 +1876,8 @@ as $$
          coalesce(nullif(cp.full_name, ''), u.raw_user_meta_data->>'full_name', ''),
          coalesce(cp.phone, ''),
          u.created_at, u.last_sign_in_at, u.email_confirmed_at is not null,
-         case when m.role = 'platform' then 'platform'
+         case when exists (select 1 from public.account_closures c where c.user_id = u.id) then 'closed'
+              when m.role = 'platform' then 'platform'
               when m.role = 'dealer' then 'dealer'
               when u.raw_user_meta_data ? 'pending_dealership' then 'dealer_pending'
               else 'customer' end,
@@ -2067,6 +2146,95 @@ create policy whatsapp_taps_read on public.whatsapp_taps
 -- uploads stay off until the platform turns them on (after moving to a paid
 -- plan); a YouTube or Vimeo link works either way and costs nothing.
 alter table public.platform_settings add column if not exists video_uploads boolean not null default false;
+
+-- ── Storefront addresses ──────────────────────────────────────────────────
+-- A storefront is /d/<slug> on the platform's address. Once the platform has
+-- a domain of its own, with a wildcard DNS record sending every subdomain to
+-- the app, storefronts can live at <slug>.<domain> instead: store_domain is
+-- that domain and store_subdomains the switch. The app, the emails and the
+-- link previews all build storefront links from these two, and an old /d/
+-- link forwards to the new address once the switch is on.
+alter table public.platform_settings
+  add column if not exists store_domain     text,
+  add column if not exists store_subdomains boolean not null default false;
+
+-- Addresses kept for the platform itself, which no dealership can take,
+-- because as subdomains they are the platform's own (www, app, mail...).
+-- src/lib/site.js keeps the same list.
+create or replace function public.reserved_slug(p_slug text)
+returns boolean
+language sql
+immutable
+as $$
+  select coalesce(p_slug, '') = any (array[
+    'www', 'app', 'api', 'admin', 'mail', 'email', 'smtp', 'ftp', 'dashboard', 'platform',
+    'account', 'auth', 'pay', 'static', 'assets', 'cdn', 'help', 'support', 'blog', 'status', 'docs', 'd', 'car']);
+$$;
+
+-- A dealership's address has to work as a subdomain: lowercase letters,
+-- numbers and dashes, not starting or ending with a dash, and not one of the
+-- reserved ones. Checked only when the address is set or changed, so a
+-- storefront that already has an unusual one keeps it.
+create or replace function public.check_slug()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE' and new.slug is not distinct from old.slug then return new; end if;
+  if new.slug is null or new.slug !~ '^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$' then
+    raise exception 'A web address is lowercase letters, numbers and dashes, and doesn''t start or end with a dash';
+  end if;
+  if public.reserved_slug(new.slug) then
+    raise exception '"%" is kept for the platform itself. Pick another web address', new.slug;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists dealerships_slug_ok on public.dealerships;
+create trigger dealerships_slug_ok
+  before insert or update of slug on public.dealerships
+  for each row execute function public.check_slug();
+
+-- Staff set the domain and the switch together. The switch can't be on
+-- without a domain, and the domain has to be one the platform could own:
+-- not a Vercel or Supabase address, whose subdomains aren't ours to point.
+create or replace function public.set_store_domain(p_domain text, p_subdomains boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  clean text := lower(btrim(coalesce(p_domain, '')));
+  use   boolean;
+begin
+  if not (public.is_platform_staff() or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only platform staff can change where storefronts live' using errcode = '42501';
+  end if;
+  clean := regexp_replace(clean, '^https?://', '');
+  clean := regexp_replace(clean, '/.*$', '');
+  clean := regexp_replace(clean, '^www\.', '');
+  clean := regexp_replace(clean, '\.$', '');
+  if clean = '' then clean := null; end if;
+  if clean is not null and (clean !~ '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$' or char_length(clean) > 200) then
+    raise exception 'That is not a domain name. It looks like forecourt.ng, without https:// or a path';
+  end if;
+  if clean ~ '(^|\.)(vercel\.app|supabase\.co|localhost)$' then
+    raise exception 'Use a domain you own. Vercel and Supabase addresses can''t have storefront subdomains';
+  end if;
+  if coalesce(p_subdomains, false) and clean is null then
+    raise exception 'Add the domain first, then turn subdomains on';
+  end if;
+  use := coalesce(p_subdomains, false) and clean is not null;
+  update public.platform_settings
+     set store_domain = clean, store_subdomains = use, updated_at = now()
+   where id = 1;
+  perform public.log_action('platform.store_domain', coalesce(clean, ''),
+    jsonb_build_object('domain', clean, 'subdomains', use));
+  return jsonb_build_object('domain', clean, 'subdomains', use);
+end;
+$$;
 
 -- ── Emails that were already sent ─────────────────────────────────────────
 -- The nightly sweep asks the same question every night, so "renews in 7 days"
@@ -3132,6 +3300,8 @@ revoke all on function public.grant_platform_admin(text)       from public, anon
 revoke all on function public.revoke_platform_admin(text)      from public, anon, authenticated;
 revoke all on function public.list_platform_admins()           from public, anon, authenticated;
 revoke all on function public.list_accounts()                  from public, anon, authenticated;
+revoke all on function public.platform_money()                 from public, anon, authenticated;
+revoke all on function public.set_store_domain(text, boolean)   from public, anon, authenticated;
 revoke all on function public.log_action(text, text, jsonb)    from public, anon, authenticated;
 revoke all on function public.list_audit_log(int)               from public, anon, authenticated;
 revoke all on function public.set_assistant_enabled(boolean)     from public, anon, authenticated;
@@ -3156,6 +3326,8 @@ grant execute on function public.revoke_platform_admin(text)  to authenticated;
 grant execute on function public.list_platform_admins()       to authenticated;
 -- Staff only: the function itself returns nothing to anyone else.
 grant execute on function public.list_accounts()              to authenticated;
+grant execute on function public.platform_money()             to authenticated;
+grant execute on function public.set_store_domain(text, boolean) to authenticated;
 -- log_action stays uncallable from outside; only staff read the log it fills.
 grant execute on function public.list_audit_log(int)          to authenticated;
 grant execute on function public.set_payments_provider(text)  to authenticated;
@@ -3227,6 +3399,8 @@ alter table public.assistant_chats         enable row level security;
 revoke all on public.assistant_chats from anon, authenticated;
 alter table public.rate_limits             enable row level security;
 revoke all on public.rate_limits from anon, authenticated;
+alter table public.account_closures        enable row level security;
+revoke all on public.account_closures from anon, authenticated;
 
 -- Staff can read what staff did. No insert/update/delete policy exists at
 -- all — log_action() is the only way a row gets written, and it runs as its

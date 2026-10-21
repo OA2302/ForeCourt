@@ -648,7 +648,28 @@ export async function platformBrand() {
     prices: set.planPrices || null,
     currency: set.planCurrency || null,
     yearlyMonths: set.yearlyMonths ?? null,
+    domain: set.storeDomain || '',
+    subdomains: Boolean(set.storeDomain && set.storeSubdomains),
   };
+}
+
+/** Mirrors set_store_domain() in schema.sql. */
+export async function setStoreDomain(domain, subdomains) {
+  await delay(160);
+  let clean = String(domain || '').trim().toLowerCase()
+    .replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '').replace(/\.$/, '');
+  if (clean && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(clean)) {
+    throw new Error('That is not a domain name. It looks like forecourt.ng, without https:// or a path');
+  }
+  if (/(^|\.)(vercel\.app|supabase\.co|localhost)$/.test(clean)) {
+    throw new Error('Use a domain you own. Vercel and Supabase addresses can\'t have storefront subdomains');
+  }
+  if (subdomains && !clean) throw new Error('Add the domain first, then turn subdomains on');
+  if (!clean) clean = '';
+  db().settings.storeDomain = clean;
+  db().settings.storeSubdomains = Boolean(subdomains && clean);
+  save();
+  return { domain: clean, subdomains: Boolean(subdomains && clean) };
 }
 
 export async function setPlanPricing({ prices, currency, yearlyMonths }) {
@@ -1398,6 +1419,17 @@ export async function getPayment(reference) {
   return p ? clone(p) : null;
 }
 
+/** Demo mode only ever has test money: every payment is simulated. */
+export async function platformMoney() {
+  await delay(40);
+  return db().dealerships.map((d) => ({
+    dealershipId: d.id, currency: d.currency || 'USD', realPaid: 0,
+    testPaid: db().payments.filter((p) => p.dealershipId === d.id && p.status === 'paid' && p.kind !== 'plan')
+      .reduce((s, p) => s + Number(p.amount || 0), 0),
+    realPlan: false, isDemo: Boolean(d.isDemo),
+  }));
+}
+
 /** Demo mode has no real sign-ups: the console's accounts list is the live database's. */
 export async function listAccounts() {
   await delay(60);
@@ -1421,6 +1453,7 @@ export async function paymentReceipt(reference) {
     totalPrice: row ? Number(p.kind === 'order' ? row.amount : Number(row.total || 0) + Number(row.depositDue || 0)) : null,
     paidSoFar: row ? Number(row.amountPaid || 0) : null,
     testMode: true,
+    successMessage: p.kind !== 'plan' ? (d?.successMessage || '') : '',
   };
 }
 

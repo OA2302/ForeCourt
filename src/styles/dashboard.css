@@ -138,6 +138,9 @@
   border-radius:var(--r-sm) 0 0 var(--r-sm);white-space:nowrap;
 }
 .url-row .input{border-radius:0 var(--r-sm) var(--r-sm) 0}
+/* With storefronts on subdomains the domain follows the name instead. */
+.url-row.suffixed .input{border-radius:var(--r-sm) 0 0 var(--r-sm);min-width:0}
+.url-suffix{border-right:1px solid var(--border);border-left:none;border-radius:0 var(--r-sm) var(--r-sm) 0}
 
 /* ── Plan cards ──────────────────────────────────────────────── */
 .plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
@@ -451,6 +454,12 @@
 .link-quiet svg{width:12px;height:12px}
 
 
+/* The staff console: a jump lands a section just under the sticky header.
+   The logo moves into the sidebar, so the header keeps it only on a phone. */
+.plat-body > [id]{scroll-margin-top:84px}
+.plat-top-logo{display:none}
+@media(max-width:900px){ .plat-top-logo{display:flex} }
+
 /* The sidebar's own scrim. The storefront's sits at 150, above .side's 120,
    which is what left the mobile menu greyed out and unclickable. */
 .side-scrim{
@@ -557,58 +566,79 @@
 .act-fig-v{font-size:23px;font-weight:740;letter-spacing:-0.035em;margin-top:4px;line-height:1.1}
 .act-fig-n{font-size:11.5px;color:var(--faint);margin-top:2px}
 
-/* One row of columns. Each column is the full hit target, so a 3px bar on a
-   quiet Tuesday is still easy to hover. */
-.act-chart{
-  position:relative;display:flex;align-items:flex-end;gap:3px;
-  height:180px;padding:18px 0 0;
-  border-bottom:1px solid var(--border);
+/* The plot. Gridlines sit on round numbers, recessive, with their values in
+   a gutter on the left; the baseline is the one line drawn a shade firmer. */
+.act-plot{position:relative;height:190px;margin:4px 0 32px;--gut:34px}
+.act-plot.small{height:120px;margin-bottom:28px}
+.act-grid{position:absolute;inset:0 0 0 var(--gut);pointer-events:none}
+.act-gl{position:absolute;left:0;right:0;height:0;border-top:1px solid var(--surface-3)}
+.act-gl.base{border-top-color:var(--border-strong)}
+.act-gl span{
+  position:absolute;right:calc(100% + 8px);top:-7px;
+  font-size:10.5px;line-height:1;color:var(--faint);font-variant-numeric:tabular-nums;
 }
+.act-cols{position:absolute;inset:0 0 0 var(--gut);display:flex}
+/* Each column is the whole hit target, so a thin bar is still easy to point at. */
 .act-col{
-  flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;
-  position:relative;cursor:default;border-radius:var(--r-xs) var(--r-xs) 0 0;
+  flex:1;min-width:0;position:relative;display:flex;align-items:flex-end;justify-content:center;
+  outline:none;cursor:default;
 }
-.act-col:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.act-col.on{background:var(--surface-2)}
-.act-stack{display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:2px}
-.act-bar{width:100%;border-radius:3px 3px 0 0;min-height:2px;transition:opacity .15s}
-/* The sale bar sits on the baseline, so only its top corners round. */
-.act-bar.sale{background:var(--chart-1);border-radius:0}
-.act-stack .act-bar.sale:first-child{border-radius:3px 3px 0 0}
-.act-bar.hire{background:var(--chart-2)}
-.act-bar.seen{background:var(--chart-3)}
+.act-col:focus-visible{box-shadow:inset 0 0 0 2px var(--accent);border-radius:var(--r-xs)}
+
+/* Thin bars: a little over half the column, never fatter than 22px. Hires
+   stack on orders with a 2px gap of card colour between them; only the top
+   of the stack is rounded, and the base stays square on the baseline. */
+.act-stack{
+  width:min(58%, 22px);height:100%;
+  display:flex;flex-direction:column-reverse;justify-content:flex-start;
+  transition:opacity .15s;
+}
+.act-seg{min-height:3px;box-sizing:border-box;flex-shrink:0}
+.act-seg.sale{background:var(--chart-1)}
+.act-seg.hire{background:var(--chart-2)}
+.act-seg.over{border-bottom:2px solid var(--surface);min-height:5px}
+.act-seg.top{border-radius:4px 4px 0 0}
+.act-cols.hovering .act-col:not(.on) .act-stack{opacity:.35}
+
+/* Visitors: a 2px line and a fading wash, drawn under the columns. Hovering
+   a day draws a hairline through it and a dot where the line crosses. */
+.act-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.act-line{fill:none;stroke:var(--chart-3);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.act-line.now{stroke-dasharray:3 4}
+.act-plot.line .act-col.on::before{
+  content:'';position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--border-strong);
+}
+.act-pt{
+  position:absolute;left:50%;width:10px;height:10px;border-radius:50%;
+  transform:translate(-50%, 50%);background:var(--chart-3);box-shadow:0 0 0 2px var(--surface);z-index:2;
+}
+
 /* The visitors chart sits under the orders one: its own scale, its own title. */
 .act-sub{margin-top:34px}
 .act-sub-h{font-size:13px;font-weight:650;margin-bottom:2px}
-.act-sub-s{font-size:12px;color:var(--muted);margin-bottom:6px}
-.act-chart.small{height:120px;margin-bottom:26px}
-.act-col.on .act-bar{opacity:.82}
+.act-sub-s{font-size:12px;color:var(--muted);margin-bottom:14px}
 .act-x{
   position:absolute;top:100%;left:50%;transform:translateX(-50%);
-  padding-top:7px;font-size:10.5px;color:var(--faint);white-space:nowrap;
-}
-/* The busiest bucket's count, with a line at the height it means -- a lone
-   number floating over the plot says nothing about what it measures. */
-.act-peak{
-  position:absolute;top:0;left:0;right:0;
-  font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums;
-  padding-bottom:3px;border-bottom:1px dashed var(--border);
+  padding-top:8px;font-size:10.5px;color:var(--faint);white-space:nowrap;
 }
 .act-tip{
-  position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);
-  display:flex;flex-direction:column;gap:3px;z-index:5;
+  position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);
+  display:flex;flex-direction:column;gap:3px;z-index:5;pointer-events:none;
   padding:8px 10px;border-radius:var(--r-sm);white-space:nowrap;
   background:var(--ink);color:#fff;font-size:11.5px;box-shadow:var(--sh-md);
 }
+.act-tip.l{left:0;transform:none}
+.act-tip.r{left:auto;right:0;transform:none}
 .act-tip strong{font-size:11px;opacity:.75;font-weight:600}
-.act-tip span{display:flex;align-items:center;gap:6px}
+.act-tip span{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
 .act-tip i,.act-legend i{width:8px;height:8px;border-radius:2px;display:inline-block;flex-shrink:0}
-.act-legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:30px;font-size:12px;color:var(--muted)}
+.act-legend{display:flex;gap:18px;flex-wrap:wrap;justify-content:flex-end;margin-bottom:12px;font-size:12px;color:var(--muted)}
 .act-legend span{display:flex;align-items:center;gap:7px}
 .act-empty{font-size:13.5px;color:var(--muted);padding:28px 0}
 @media(max-width:640px){
   .act-figures{gap:18px}
-  .act-chart{height:150px;gap:2px}
+  .act-plot{height:160px;--gut:28px}
+  .act-stack{width:min(64%, 16px)}
   .act-filters .select-box{min-width:0;flex:1}
   .act-range{width:100%;overflow-x:auto}
 }
@@ -728,3 +758,9 @@
   background:var(--amber-soft);border:1px solid var(--amber-line);color:var(--ink-2);
 }
 .od-note.od-warn strong{color:var(--amber)}
+
+/* ── Storefront addresses: the setup steps, folded away until wanted ── */
+.dom-steps{margin-top:20px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-2)}
+.dom-steps summary{cursor:pointer;padding:11px 14px;font-size:13px;font-weight:600}
+.dom-steps ol{margin:0;padding:0 16px 14px 34px;display:grid;gap:10px;font-size:13px;line-height:1.55;color:var(--ink-2)}
+.dom-steps .mono{font-size:12px;word-break:break-all}

@@ -303,7 +303,7 @@ export default function CheckoutModal({
       : testDrive ? 'Test drive booked in'
       : paid && rent && intent === 'full' ? 'Your hire is confirmed'
       : paid && rent ? 'Your dates are held'
-      : paid && intent === 'full' ? `The ${vehicle.name} is yours`
+      : paid && intent === 'full' ? `Congratulations, the ${vehicle.name} is yours`
       : paid ? `${vehicle.name} is reserved for you`
       : rent ? 'Your dates are requested'
       : finance ? 'Finance application sent'

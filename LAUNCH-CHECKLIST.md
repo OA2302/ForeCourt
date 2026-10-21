@@ -44,7 +44,7 @@ email arrive. Gmail lets you make as many as you like: `you+growth@gmail.com`,
 | --- | --- |
 | `RESEND_API_KEY` | From Resend. Sends every email except sign-in ones. |
 | `NOTIFY_FROM_EMAIL` | An address on a domain you verified in Resend, e.g. `Forecourt <hello@yourdomain.com>`. |
-| `SITE_URL` | `https://fore-court.vercel.app`, or your own domain once you have one. Emails link back to it, and a finished checkout may only send people back to this address, so change it the same day you move domains. **Required:** without it live checkout refuses to start. |
+| `SITE_URL` | `https://fore-court.vercel.app`, or your own domain once you have one. Emails link back to it, and a finished checkout may only send people back to this address (or, on your own domain, its subdomains), so change it the same day you move domains. **Required:** without it live checkout refuses to start. |
 | `NOTIFY_SWEEP_SECRET` | A **new** random string. Not the one pasted in chat earlier. |
 | `PAYMENT_KEYS_SECRET` | A long random string. Set it **before** pasting any payment key, and never change it: changing it locks every saved key. **Required:** without it no key can be saved. Keys saved before it was set still work, and move onto it when saved again. |
 | `PAYMENTS_TEST_KEYS` | **Never on the real site.** Only on a staging copy, set to `allow`, so test keys can take pretend payments. Without it, a test key (`sk_test_`, `FLWSECK_TEST`) is refused for saving, checkout, confirming and webhooks. |
@@ -214,6 +214,19 @@ when a renewal tries it.
       Mercedes, a Lamborghini). A make with no logo, such as Innoson, shows
       none and nothing breaks.
 
+- [ ] The sidebar jumps to each section and lights the one you're reading. On
+      a phone it opens from the menu button.
+- [ ] **Staff**: you're marked **Owner**, with no remove button. A second
+      admin you add can't remove you either.
+- [ ] Still in test mode, buy something: **Real money received** stays the
+      same, and the tenant row shows it as "+ … test". Demo showrooms are
+      labelled and left out of the top figures.
+- [ ] As a customer, **Close this account**. You're signed out and can't sign
+      back in; **Accounts** shows them as Closed. They're deleted for good 90
+      days later by the daily sweep.
+- [ ] Pay for a car in full: the receipt page says "Congratulations, the … is
+      yours", with the dealership's own message under it if they wrote one.
+
 ### 3i. WhatsApp on every car
 
 - [ ] On your phone, open a demo showroom and tap **Ask about this car** under
@@ -332,6 +345,32 @@ when a renewal tries it.
       Check Paystack shows both, the receipts arrive, and the order updates.
 - [ ] Next morning, check the first 07:00 UTC renewal run and the 08:00 UTC
       email sweep ran (the queries under **Moving time → did it run?**).
+
+## 6a. Your own domain, and storefronts on subdomains
+
+Only once you've bought a domain. Until then storefronts stay at `/d/<name>`.
+The console's **Addresses** section has these steps too.
+
+- [ ] Vercel → the project → Settings → Domains: add `yourdomain.ng` and
+      `*.yourdomain.ng`. A wildcard needs Vercel to run the DNS: at the place
+      you bought the domain, set the nameservers to `ns1.vercel-dns.com` and
+      `ns2.vercel-dns.com`, then add your email records (MX, Resend's) again
+      in Vercel's DNS.
+- [ ] Supabase → Authentication → URL Configuration: Site URL
+      `https://yourdomain.ng`; Redirect URLs `https://yourdomain.ng/**` and
+      `https://*.yourdomain.ng/**`.
+- [ ] Supabase → Edge Functions → Secrets: `SITE_URL` = `https://yourdomain.ng`.
+      Checkouts return only to that domain and its subdomains.
+- [ ] Console → **Addresses**: save the domain. Open
+      `https://<a-dealership>.yourdomain.ng`: it shows that storefront.
+- [ ] **Switch storefronts to subdomains**. Tenant links, emails and WhatsApp
+      messages now use `<name>.yourdomain.ng`. An old `/d/<name>` link on
+      `yourdomain.ng` forwards to it. `/dashboard` on a subdomain goes back to
+      `yourdomain.ng`.
+- [ ] Share a car's link in WhatsApp from the subdomain: the photo preview
+      still shows.
+- [ ] Buy something on a subdomain storefront with a Paystack test key: you
+      come back to the receipt on the same subdomain.
 
 ## 7. Phones
 

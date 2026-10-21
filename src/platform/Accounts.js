@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { listAccounts, LIVE } from '../backend';
 import { Link } from '../lib/router';
+import { storeHref } from '../lib/site';
 import { Empty, Spinner } from '../components/Ui';
 import { ISearch } from '../components/Icons';
 import { date } from '../lib/format';
@@ -18,6 +19,7 @@ const PILL = {
   dealer_pending: ['pill-amber', 'Dealer, not set up'],
   customer: ['pill-grey', 'Customer'],
   platform: ['pill-green', 'Staff'],
+  closed: ['pill-red', 'Closed'],
 };
 
 /** "2 orders, 1 hire, 3 saved", leaving out what is none. */
@@ -32,16 +34,17 @@ function Where({ a }) {
   if (a.role === 'dealer' || a.role === 'dealer_pending') {
     if (!a.dealershipName) return <span className="hint">No dealership yet</span>;
     return a.dealershipSlug
-      ? <Link to={`/d/${a.dealershipSlug}`}>{a.dealershipName}</Link>
+      ? <Link to={storeHref(a.dealershipSlug)}>{a.dealershipName}</Link>
       : <span>{a.dealershipName} <span className="hint">(waiting for email confirmation)</span></span>;
   }
   if (a.role === 'platform') return <span className="hint">The platform</span>;
+  if (a.role === 'closed') return <span className="hint">Closed by the customer. Deleted 90 days after closing.</span>;
   return (
     <div style={{ display: 'grid', gap: 3 }}>
       {a.signedUpAt && <div>Signed up at {a.signedUpAt}</div>}
       {a.used.map((u) => (
         <div key={u.slug} style={{ fontSize: 12.5 }}>
-          <Link to={`/d/${u.slug}`}>{u.name}</Link> <span className="hint">· {usage(u)}</span>
+          <Link to={storeHref(u.slug)}>{u.name}</Link> <span className="hint">· {usage(u)}</span>
         </div>
       ))}
       {!a.signedUpAt && !a.used.length && <span className="hint">Not used a dealership yet</span>}

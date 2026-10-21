@@ -48,10 +48,12 @@ const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: fal
 
 /** What the platform calls itself, and what it bills in. Read once per call. */
 async function platform() {
-  const { data } = await db.from('platform_settings')
-    .select('brand_name, plan_currency, plan_prices, yearly_months').eq('id', 1).maybeSingle();
+  // Every column, so a database without the storefront-domain ones yet still works.
+  const { data } = await db.from('platform_settings').select('*').eq('id', 1).maybeSingle();
   return {
     brand: data?.brand_name || 'Forecourt',
+    domain: String(data?.store_domain || ''),
+    subdomains: Boolean(data?.store_domain && data?.store_subdomains),
     currency: (data?.plan_currency || 'USD').toUpperCase(),
     prices: (data?.plan_prices ?? {}) as Record<string, number>,
     yearlyMonths: Number(data?.yearly_months) || 11,
@@ -107,7 +109,26 @@ async function loadSubject(kind: string, id: string) {
 }
 
 const ref = (id: string) => id.toUpperCase().slice(-8);
+
+/**
+ * A storefront's address, the way the platform hands them out now:
+ * <slug>.<domain> once the console has switched storefronts to subdomains,
+ * /d/<slug> on SITE_URL until then. Mirrors storeUrl() in src/lib/site.js.
+ */
+async function storefrontUrl(slug: string) {
+  const p = await platform();
+  if (p.subdomains && p.domain) return `https://${slug}.${p.domain}`;
+  return SITE ? `${SITE}/d/${slug}` : `/d/${slug}`;
+}
+
+// A customer signed in on a storefront's own subdomain is signed in there,
+// not on the platform's domain, so "your account" is that storefront's.
 const accountUrl = SITE ? `${SITE}/account/orders` : '';
+async function accountFor(dealership: any) {
+  const p = await platform();
+  if (p.subdomains && p.domain && dealership?.slug) return `https://${dealership.slug}.${p.domain}/account/orders`;
+  return accountUrl;
+}
 const dashboardUrl = (kind: string) => (SITE ? `${SITE}/dashboard/${kind === 'booking' ? 'rentals' : 'orders'}` : '');
 
 /** Sent once, ever, per dealership per kind per key. False if it already went. */
@@ -123,6 +144,7 @@ async function once(dealershipId: string, kind: string, key = '') {
 async function notifyPlaced(kind: string, row: any, dealership: any) {
   const rent = kind === 'booking';
   const noun = rent ? 'hire request' : 'enquiry';
+  const account = await accountFor(dealership);
 
   await send(
     row.customer_email,
@@ -130,7 +152,7 @@ async function notifyPlaced(kind: string, row: any, dealership: any) {
     layout(`${esc(dealership.name)} has your ${noun}`, [
       `Hi ${esc(row.customer_name || 'there')}, this confirms your ${noun} for the <strong>${esc(row.vehicle_name)}</strong>${rent ? ` from ${row.starts_on} to ${row.ends_on}` : ''}.`,
       `Reference <strong>${ref(row.id)}</strong>. ${esc(dealership.name)} will be in touch at the number or email you gave them.`,
-    ], accountUrl ? { label: 'View in your account', href: accountUrl } : undefined),
+    ], account ? { label: 'View in your account', href: account } : undefined),
   );
 
   if (dealership.email) {
@@ -151,6 +173,7 @@ async function orderReceipt(payment: any) {
   const loaded = await loadSubject(payment.kind, payment.subject_id);
   if (!loaded?.dealership) return;
   const { row, dealership } = loaded;
+  const account = await accountFor(dealership);
   const owed = payment.kind === 'booking' ? Number(row.total) : Number(row.amount);
   const paidSoFar = Number(row.amount_paid || 0);
   const left = Math.max(0, owed - paidSoFar);
@@ -167,7 +190,7 @@ async function orderReceipt(payment: any) {
         ? `That brings what you have paid to ${money(paidSoFar, payment.currency)}. The remaining ${money(left, payment.currency)} is arranged with ${esc(dealership.name)}.`
         : 'That settles it in full.',
       `Order reference ${ref(row.id)}, payment reference ${esc(payment.reference)}.`,
-    ], accountUrl ? { label: 'View in your account', href: accountUrl } : undefined),
+    ], account ? { label: 'View in your account', href: account } : undefined),
   );
 
   // A transfer the dealer recorded themselves needs no alert back to them.
@@ -184,13 +207,14 @@ async function orderReceipt(payment: any) {
 }
 
 async function notifyRefunded(kind: string, row: any, dealership: any, amount: number) {
+  const account = await accountFor(dealership);
   await send(
     row.customer_email,
     `Refund issued: ${row.vehicle_name}`,
     layout('Refund issued', [
       `${esc(dealership.name)} has refunded ${money(amount, row.currency)} for the <strong>${esc(row.vehicle_name)}</strong>, reference ${ref(row.id)}.`,
       'It should appear back on your card within a few business days, depending on your bank.',
-    ], accountUrl ? { label: 'View in your account', href: accountUrl } : undefined),
+    ], account ? { label: 'View in your account', href: account } : undefined),
   );
 }
 
@@ -233,7 +257,7 @@ async function lastTry(dealershipId: string, periodEnds: string) {
 
 async function welcome(d: any) {
   const p = await platform();
-  const storefront = SITE ? `${SITE}/d/${d.slug}` : `/d/${d.slug}`;
+  const storefront = await storefrontUrl(d.slug);
   const price = Number(p.prices[d.plan] || 0);
   // A paid plan picked at sign-up is closed to customers until it is paid for.
   const unpaid = price > 0 && d.plan_status === 'unpaid';
@@ -335,7 +359,7 @@ async function planRenewFailed(d: any) {
 }
 
 async function planOffline(d: any) {
-  const storefront = SITE ? `${SITE}/d/${d.slug}` : `/d/${d.slug}`;
+  const storefront = await storefrontUrl(d.slug);
   const card = await cardOf(d.id);
   await send(
     d.email,

@@ -21,6 +21,8 @@ t as (
     ('table: assistant_gaps',          'public.assistant_gaps',          'Questions the assistant could not answer are not recorded.'),
     ('table: assistant_chats',         'public.assistant_chats',         'Signed-in customers lose their assistant chat when they leave the page.'),
     ('table: rate_limits',             'public.rate_limits',             'The payments function cannot limit bank lookups or checkouts.'),
+    ('table: account_closures',        'public.account_closures',        'Customers cannot close their account.'),
+    ('table: platform_owner',          'public.platform_owner',          'Nothing stops the platform owner being removed as an admin.'),
     ('table: dealer_payouts',          'public.dealer_payouts',          'Dealerships cannot set up how they get paid.'),
     ('table: plan_cards',              'public.plan_cards',              'Plans cannot renew by themselves.'),
     ('table: plan_card_secrets',       'public.plan_card_secrets',       'A card cannot be kept for renewals.'),
@@ -39,6 +41,7 @@ c as (
     ('column: platform_settings.plan_prices',   'platform_settings', 'plan_prices',   'Plan prices are not editable; the console will error.'),
     ('column: platform_settings.plan_currency', 'platform_settings', 'plan_currency', 'Billing currency cannot be changed.'),
     ('column: platform_settings.yearly_months', 'platform_settings', 'yearly_months', 'The yearly discount has nowhere to live.'),
+    ('column: platform_settings.store_domain',  'platform_settings', 'store_domain',  'Storefronts cannot move to subdomains.'),
     ('column: platform_settings.brand_name',    'platform_settings', 'brand_name',    'Renaming the platform will fail.'),
     ('column: platform_settings.payment_options','platform_settings','payment_options','Dealerships see every payment option regardless.'),
     ('column: dealerships.plan_cancelled_at',   'dealerships',       'plan_cancelled_at', 'Cancelling cannot be limited to once a month.'),
@@ -94,7 +97,10 @@ f as (
     ('function: payment_receipt(text)',    'public.payment_receipt(text)',                     'The page buyers come back to after paying cannot show their payment.'),
     ('function: rate_hit(...)',            'public.rate_hit(text, int, int)',                  'Bank lookups and checkouts are not limited.'),
     ('function: is_service_call()',        'public.is_service_call()',                         'Plan renewals cannot open their payment.'),
-    ('function: list_accounts()',          'public.list_accounts()',                           'The console cannot list who has signed up.')
+    ('function: list_accounts()',          'public.list_accounts()',                           'The console cannot list who has signed up.'),
+    ('function: platform_money()',         'public.platform_money()',                          'The console counts test payments as real money.'),
+    ('function: set_store_domain()',       'public.set_store_domain(text, boolean)',           'The console cannot move storefronts to subdomains.'),
+    ('function: reserved_slug()',          'public.reserved_slug(text)',                       'A dealership could take www or app as its address.')
   ) as v(thing, sig, detail)
 ),
 results as (
@@ -152,6 +158,10 @@ results as (
                or has_function_privilege('anon', f, 'execute')
                or has_function_privilege('authenticated', f, 'execute')),
          'Anyone with the public key can run functions meant only for the server. Re-run schema.sql.'
+  union all
+  select 'the platform has an owner who cannot be removed',
+         coalesce((select user_id is not null from public.platform_owner where id = 1), false),
+         'No owner is set. Make yourself platform staff, then re-run schema.sql.'
   union all
   select 'starting or settling a payment needs a signed-in account',
          coalesce(not has_function_privilege('anon', to_regprocedure('public.start_payment(text, uuid, uuid, numeric, text, text, jsonb)'), 'execute')

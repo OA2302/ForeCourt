@@ -234,7 +234,9 @@ async function verifyStripeSignature(rawBody: string, header: string | null, sec
  * else. The address comes from the browser, so without this a checkout link
  * could be made that ends on any page at all once the card has gone through,
  * which is exactly where a fake "enter your card again" page would sit.
- * Local development addresses are allowed so the app can be tried locally.
+ * Subdomains of SITE_URL's own domain count as this site too, over https:
+ * once storefronts live at <slug>.<domain>, a checkout started on one comes
+ * back to it.
  */
 //
 // SITE_URL has to be set: without it the browser's own claim was trusted,
@@ -244,7 +246,15 @@ function safeReturn(raw: unknown, reference: string) {
   if (typeof raw !== 'string' || !raw) return fallback;
   try {
     const u = new URL(raw);
-    return u.origin === new URL(SITE_URL).origin ? u.toString() : fallback;
+    const site = new URL(SITE_URL);
+    if (u.origin === site.origin) return u.toString();
+    // forecourt.ng from https://www.forecourt.ng. A Vercel address is
+    // shared with every other Vercel project, so its subdomains are not ours.
+    const root = site.hostname.replace(/^www\./, '');
+    const ours = u.protocol === 'https:' && !u.port && !u.username && !u.password
+      && root.includes('.') && !/(^|\.)vercel\.app$/.test(root)
+      && u.hostname.endsWith(`.${root}`);
+    return ours ? u.toString() : fallback;
   } catch {
     return fallback;
   }
@@ -1069,11 +1079,14 @@ async function runRenewals() {
     });
     tally[outcome] = (tally[outcome] || 0) + 1;
   }
-  // The renewal emails come out of what was just written down.
+  // The renewal emails come out of what was just written down, and accounts
+  // closed 90 days ago are deleted, on the same daily run.
   if (SWEEP_SECRET) {
-    await fetch(`${SUPABASE_URL}/functions/v1/notify?sweep=${encodeURIComponent(SWEEP_SECRET)}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    }).catch(() => {});
+    for (const fn of ['notify', 'account']) {
+      await fetch(`${SUPABASE_URL}/functions/v1/${fn}?sweep=${encodeURIComponent(SWEEP_SECRET)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      }).catch(() => {});
+    }
   }
   return { tried: (due ?? []).length, ...tally, retryDays: RETRY_DAYS };
 }

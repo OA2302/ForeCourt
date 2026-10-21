@@ -1,9 +1,10 @@
 import { IWhatsApp } from '../components/Icons';
 import { carWhatsapp, whatsappLabel } from '../lib/social';
 import { recordWhatsappTap } from '../backend';
+import { storeUrl } from '../lib/site';
 
 /** The address of one car on its storefront, the link WhatsApp shows a photo for. */
-export const carLink = (dealership, vehicle) => `${window.location.origin}/d/${dealership.slug}/car/${vehicle.id}`;
+export const carLink = (dealership, vehicle) => storeUrl(dealership.slug, vehicle.id);
 
 /**
  * The WhatsApp line under a car ("Ask about this car", or the words the

@@ -70,6 +70,7 @@ export const setPaymentOptions   = (...a) => api.setPaymentOptions(...a);
 
 /** The platform's own name and legal pages — staff-written, read by everyone. */
 export const platformBrand       = (...a) => api.platformBrand(...a);
+export const setStoreDomain      = (...a) => api.setStoreDomain(...a);
 export const setBrandName        = (...a) => api.setBrandName(...a);
 export const setLegal            = (...a) => api.setLegal(...a);
 export const setPlanPricing      = (...a) => api.setPlanPricing(...a);
@@ -149,6 +150,7 @@ export const verifyPayment       = (...a) => api.verifyPayment(...a);
 export const getPayment          = (...a) => api.getPayment(...a);
 export const paymentReceipt      = (...a) => api.paymentReceipt(...a);
 export const listAccounts        = (...a) => api.listAccounts(...a);
+export const platformMoney       = (...a) => api.platformMoney(...a);
 export const listPayments        = (...a) => api.listPayments(...a);
 
 /** Platform staff — the admins who oversee every tenant. */

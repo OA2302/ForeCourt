@@ -10,9 +10,11 @@
  * there for dealerships trading in the UK and EU — but in the same plain
  * voice as the rest of the product, not in the voice of a template.
  *
- * Every [bracketed] placeholder has to be filled in before this can be
- * relied on, and it should be read by someone qualified to say whether it
- * holds up where you operate. It is a serious first draft, not advice.
+ * Filled in for the operator, Adenekan Okikioluwa Ilyass, an individual in Lagos trading
+ * as the platform until it is registered as a company. It should still be
+ * read by someone qualified to say whether it holds up. It is a serious
+ * draft, not advice. LEGAL_PLACEHOLDERS stays so a console edit that brings
+ * a [bracketed] gap back is still caught.
  */
 
 export const LEGAL_PLACEHOLDERS = [
@@ -25,7 +27,9 @@ export const missingPlaceholders = (text) =>
 
 export const defaultTerms = (name) => `# Terms of Service
 
-Last updated **[date]** · Effective for accounts on ${name} and every storefront it hosts.
+Last updated **21 October 2026** · Effective for accounts on ${name} and every storefront it hosts.
+
+${name} is run by **Adenekan Okikioluwa Ilyass**, an individual based in Lagos, Nigeria, trading as ${name}. ${name} is not yet a registered company. When it becomes one, these terms will name the company, which will take over running the service. Contact: **okikiadenekan3@gmail.com**.
 
 ${name} is a platform that lets independent vehicle dealerships run their own branded storefront, listing cars for sale, for hire, or both, and lets shoppers browse, enquire, reserve and pay across any of them from one account. These terms cover three different people who use it: a **dealership** running a storefront, a **customer** buying or hiring from one, and ${name}'s own **platform staff**. Which parts apply to you depends on which of those you are, and most of this page tells you.
 
@@ -35,6 +39,8 @@ ${name} provides the software: storefronts, inventory, checkout, payments infras
 
 A dealership is responsible for the accuracy of its own listings, for the condition and legal roadworthiness of its own vehicles, and for holding whatever licences or insurance its jurisdiction requires it to hold to sell or rent vehicles. ${name} does not inspect, warrant or take title to any vehicle passing through it. It does not act as a dealership's agent, and it does not promise that any sale or hire will go through.
 
+None of this takes away any responsibility ${name} has under the law, or for the parts of the service it provides itself: the software, the checkout and the handling of your data.
+
 ## 2. Dealership accounts
 
 Only a real vehicle business, or a person trading as one, may open a storefront, and what you tell us about who you are must be true. We may ask you to prove it at any time: your business registration (with the Corporate Affairs Commission, if you trade in Nigeria), a government ID for the person running the account, and your trading address. Until we have it, we may keep online payments switched off for your storefront, or pause it.
@@ -42,6 +48,8 @@ Only a real vehicle business, or a person trading as one, may open a storefront,
 Opening a storefront gives you your own address, branding, inventory and order book, kept separate from every other dealership by the database itself, not just by the interface. You are responsible for what you list, the prices and terms you set (deposits, finance, hire terms, cancellation windows), and for keeping your own login secure.
 
 When you list a vehicle, you are confirming that you own it or have the owner's permission to sell or hire it, that its papers are genuine, and that the listing is honest about it, including any accident or flood damage and any money still owed on it that you know about.
+
+You must keep your prices, mileage, availability and terms accurate, honour the orders and bookings you accept, deal with complaints fairly, and follow the consumer-protection, tax, vehicle-safety and data-protection laws that apply to you. You must not use ${name} for fraud, misleading listings, unlawful sales, payment abuse or misuse of a customer's information.
 
 A customer's name, email and phone number reach you so you can deal with their order or booking. Use them for that, and for nothing else the customer has not agreed to. Once they reach you, you are responsible for them under the Nigeria Data Protection Act 2023, or the data protection law where you trade.
 
@@ -65,7 +73,7 @@ Plans and pricing are shown at sign-up and in your dashboard's Plan & billing se
 
 One account works across every dealership on ${name}. You do not need a separate login for each storefront you buy or hire from. That account is yours: a dealership you have never dealt with cannot see it exists, and one you have ordered from sees only the order itself, not your activity anywhere else on the platform.
 
-You can delete your account at any time from Account settings. Doing so removes your profile and saved vehicles permanently. Orders and bookings you already placed are **not** deleted. The dealership keeps its own record of the sale, as any business is entitled to for its accounts and tax obligations, but the record is disconnected from your account and cannot be traced back to you through ${name} afterwards.
+You can close your account at any time from Account settings. It is closed straight away: you are signed out everywhere and cannot sign in again, and your saved vehicles are cleared. The rest of the account is kept for **90 days** and then deleted, so that it is still there if it is needed to look into fraud, a payment dispute or a request from the authorities. During those 90 days the same email address cannot be used to open a new account. Orders and bookings you already placed are **not** deleted. The dealership keeps its own record of the sale, as any business is entitled to for its accounts and tax obligations, and records of payments are kept as long as accounting and tax law requires.
 
 ## 5. Enquiries, reservations and orders
 
@@ -77,7 +85,9 @@ Card and bank transfer payments are processed by a licensed payment provider: Pa
 
 **Direct bank transfers.** Some payments are too large for a card or an online transfer; Paystack, for one, stops at 10,000,000 in a single payment. A dealership can take these by transfer straight to its own bank account. You are shown its account details on your own order, and only there. A direct transfer counts as paid once the dealership has seen it arrive and recorded it, not when you send it, and you are emailed when they do. Only send to the account shown on your order in ${name}. If anyone gives you different details, by phone, WhatsApp or email, do not pay, and contact the dealership on the number on its storefront. ${name} cannot recover a transfer sent to the wrong account.
 
-A refund, when one is due, is issued back through the same provider to the same card or account, and is started by the dealership from their dashboard. A direct transfer is refunded by the dealership from its own bank. ${name} keeps a record of every payment and refund attempt for reconciliation and dispute purposes, whether or not it succeeds.
+A payment counts as made only once ${name}'s server has checked with the payment provider that the money arrived, for the right amount and currency. A page saying "success", or a screenshot of one, is not proof of payment.
+
+A refund, when one is due, is issued back through the same provider to the same card or account, and is started by the dealership from their dashboard. Whether a refund is due, and how much, depends on the terms of that sale or hire, who it was with, what the provider can do, and the law. Nothing here removes a right to a refund or to cancel that the law gives you. A direct transfer is refunded by the dealership from its own bank. ${name} keeps a record of every payment and refund attempt for reconciliation and dispute purposes, whether or not it succeeds.
 
 Where the platform is still running in test mode, no real card is charged and no real money moves. The checkout looks and behaves the same, but nothing you enter reaches a bank.
 
@@ -89,7 +99,7 @@ ${name} can check that a dealership is a real business, but it does not inspect 
 - Ask for its papers and check they match the car: proof of ownership, the vehicle licence and, for an imported car, its customs papers. The chassis number (VIN) on the car should be the one on the papers.
 - Pay only through the checkout, or to the account shown on your order in ${name}. Never pay a person directly, or an account someone sends you in a message.
 
-If anything feels wrong, stop, and contact us at **[support email]** before you pay.
+If anything feels wrong, stop, and contact us at **okikiadenekan3@gmail.com** before you pay.
 
 ## 8. What you agree not to do
 
@@ -100,29 +110,37 @@ If anything feels wrong, stop, and contact us at **[support email]** before you 
 
 ## 9. When something goes wrong
 
-If you think a dealership or a customer is trying to defraud you, tell us at **[support email]** with the order reference. We can pause a storefront while we look into it, and we keep records of the orders and payments made on the platform, which may help you.
+If you think a dealership or a customer is trying to defraud you, tell us at **okikiadenekan3@gmail.com** with the order reference. We can pause a storefront while we look into it, and we keep records of the orders and payments made on the platform, which may help you.
 
-We do not act as judge between a dealership and a customer, and we cannot reverse a payment ourselves. A card payment can be disputed with your bank; a direct transfer has to be recovered from whoever received it. Where the law requires it, or to report a crime, we share what we hold with the police, the Economic and Financial Crimes Commission, a court, or another authority entitled to ask.
+We acknowledge every complaint sent to us, look into it, and tell you what we found and what we can do. We do not act as judge between a dealership and a customer, and we cannot reverse a payment ourselves. A card payment can be disputed with your bank; a direct transfer has to be recovered from whoever received it. Where the law requires it, or to report a crime, we share what we hold with the police, the Economic and Financial Crimes Commission, a court, or another authority entitled to ask.
 
-## 10. Liability
+## 10. Availability and security
 
-${name} is provided as infrastructure, as it is and as it is available. It relies on other services (hosting, payment providers, email), and we cannot promise it will never be interrupted. To the extent permitted by law, ${name} is not liable for the condition of a vehicle, the accuracy of a dealership's listing, a dealership's failure to honour a sale, or a customer's failure to complete one. Those disputes are between the dealership and the customer.
+We take reasonable care to keep ${name} secure and available, but it relies on other services (hosting, payment providers, email) and will sometimes be interrupted, for maintenance, a provider's fault, a network failure or something else outside our control. We may suspend an account or a storefront where it is reasonably necessary to look into suspected fraud, protect other users, deal with a security incident or comply with the law, and we will tell you when we can.
 
-${name}'s liability for a fault in the platform itself is limited to the fees you have paid ${name} in the twelve months before the claim arose, except where a limitation like this is not permitted by law. Nothing here removes a consumer's rights under the Federal Competition and Consumer Protection Act, or the equivalent law where you are.
+## 11. Your content
 
-A dealership agrees to cover ${name} for any claim, loss or cost that comes from its own listings, its vehicles, its dealings with customers, or its breaking these terms.
+What you put on ${name}, your listings, photos, descriptions and branding, stays yours. You give ${name} a licence to host, copy, display and process it as far as is needed to run the service, show it to shoppers and keep the platform secure, for as long as it is on ${name}. You must have the right to everything you upload. We may take down content we reasonably believe is unlawful or infringes someone's rights.
 
-## 11. Changes to these terms
+## 12. Liability
 
-We may update these terms as the platform changes. Material changes will be reflected here with an updated date; continuing to use ${name} after a change takes effect means you accept it.
+${name} is provided as infrastructure, as it is and as it is available. To the extent permitted by law, ${name} is not liable for the condition of a vehicle, the accuracy of a dealership's listing, a dealership's failure to honour a sale, or a customer's failure to complete one. Those disputes are between the dealership and the customer.
 
-## 12. Contact and governing law
+Nothing in these terms excludes or limits liability that the law does not allow to be excluded or limited, such as for fraud, for misrepresentation, for negligence causing death or injury, for breaking data-protection law, or under a consumer's mandatory rights, including under the Federal Competition and Consumer Protection Act. Subject to that, ${name}'s liability for a fault in the platform itself is limited to the fees you have paid ${name} in the twelve months before the claim arose.
 
-A complaint about a sale or a hire should go to the dealership first. If that does not settle it, or it is about ${name} itself, write to **[support email]**. Registered address: **[company name and address]**. These terms are governed by the laws of **[jurisdiction]**, and disputes are subject to its courts.`;
+As far as the law allows, a dealership is responsible for any claim, loss or reasonable cost that comes from its own listings, its vehicles, its failing to complete its sales or hires, its misuse of customers' data, or its breaking these terms, except where ${name}'s own acts or omissions caused it.
+
+## 13. Changes, and ending your use
+
+We may update these terms as the platform changes. A material change is announced in a reasonable way before it takes effect, applies from then on and not to anything already done, and is shown here with a new date. You can stop using ${name} at any time, and close a customer account or cancel a plan as these terms describe. Ending your use does not cancel a payment already owed, a refund already due, or anything that has to continue by law.
+
+## 14. Complaints, contact and governing law
+
+A complaint about a sale or a hire should go to the dealership first. If that does not settle it, or it is about ${name} itself, write to **okikiadenekan3@gmail.com**. ${name} is run by Adenekan Okikioluwa Ilyass, Lagos, Nigeria. These terms are governed by the laws of the **Federal Republic of Nigeria**, and disputes go to the courts of Lagos State, without taking away any mandatory right or choice of court that the law gives you. Nothing here stops you using your legal rights, or going to a regulator or a court.`;
 
 export const defaultPrivacy = (name) => `# Privacy Policy
 
-Last updated **[date]** · Effective for accounts on ${name} and every storefront it hosts.
+Last updated **21 October 2026** · Effective for accounts on ${name} and every storefront it hosts.
 
 This describes what ${name} collects, why, and who it is shared with: for a dealership running a storefront, a customer using one, and anyone just browsing. It is written to match what the platform actually stores, not a general template.
 
@@ -132,7 +150,7 @@ It is written to meet the Nigeria Data Protection Act 2023 and the NDPR, and to 
 
 Two different people are, for different things.
 
-**${name}** is the data controller for your account itself: your login, your profile, your saved vehicles, and the records of what you paid.
+**${name}**, run by Adenekan Okikioluwa Ilyass in Lagos, Nigeria (okikiadenekan3@gmail.com), is the data controller for your account itself: your login, your profile, your saved vehicles, and the records of what you paid.
 
 **The dealership you deal with** is the data controller for the order or booking you placed with them, and for anything they do with it afterwards: calling you, arranging a viewing, keeping their own sales records. ${name} is their data processor for that, and only handles it on their instructions.
 
@@ -175,9 +193,9 @@ Supabase and Groq run their services outside Nigeria, mostly in the United State
 
 ## 6. How long we keep it
 
-A customer profile and saved vehicles are kept until you delete your account, at which point they are removed permanently.
+A customer profile is kept until you close your account. Closing it signs you out everywhere and clears your saved vehicles and assistant conversations at once; the account itself is kept for 90 days, so it is there if it is needed to look into fraud, a payment dispute or a lawful request, and is then deleted for good.
 
-A dealership's record of a completed order is kept as their own business record even after the buyer's account is deleted, because the sale itself is the dealership's, not just data about you. It is no longer linked back to any account once that account is gone. A dealership's own account and listing data are kept while their storefront is active, and for a reasonable period after closure for accounting purposes.
+A dealership's record of a completed order is kept as their own business record even after the buyer's account is deleted, because the sale itself is the dealership's, not just data about you. It is no longer linked back to any account once that account is gone. Records of payments are kept for as long as accounting and tax law requires, usually six years. A dealership's own account and listing data are kept while their storefront is active, and for a reasonable period after closure for accounting purposes.
 
 A signed-in customer's chat assistant conversation with a dealership is deleted 90 days after its last message, sooner if they press "New conversation" or delete their account; a signed-out visitor's is never kept on our servers. Message counts are deleted within three days; feedback you chose to send stays with that dealership until they delete it, or until your account is deleted, when it is no longer linked to you. The scrambled marks used to count visitors are deleted after two days; the hourly counts are kept. A card kept for renewing a plan is deleted when it is taken off or the dealership moves to Free.
 
@@ -189,9 +207,9 @@ If there is ever a breach that puts your data at risk, we will tell the Nigeria 
 
 ## 8. Your rights
 
-You can see and correct your own name, phone and saved vehicles at any time from your account. You can delete your account entirely, yourself, from **Account settings → Delete account**, with no support ticket required.
+You can see and correct your own name, phone and saved vehicles at any time from your account. You can close your account yourself, from **Account settings → Close account**, with no support ticket required; it is deleted 90 days later, as section 6 explains.
 
-You also have the right to ask for a copy of what we hold on you, to have it corrected, to object to how we use it, and to ask us to stop. Write to **[support email]** and we will answer within 30 days.
+You also have the right to ask for a copy of what we hold on you, to have it corrected, to object to how we use it, and to ask us to stop. Write to **okikiadenekan3@gmail.com** and we will answer within 30 days.
 
 If you are in Nigeria and you are not satisfied with how we have handled a request, you can complain to the Nigeria Data Protection Commission. If you are in the UK or the EU, complain to your own supervisory authority.
 
@@ -209,4 +227,4 @@ If how we handle data changes meaningfully, this page will be updated with a new
 
 ## 12. Contact
 
-Questions, corrections, or a request to see or delete your data: **[support email]**. Registered address: **[company name and address]**.`;
+Questions, corrections, or a request to see or delete your data: **okikiadenekan3@gmail.com**. ${name} is run by Adenekan Okikioluwa Ilyass, Lagos, Nigeria.`;

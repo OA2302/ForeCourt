@@ -11,6 +11,16 @@
       "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|whatsapp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|Pinterest|redditbot).*" }],
       "destination": "/api/preview?slug=:slug"
     },
+    {
+      "source": "/car/:id",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|whatsapp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|Pinterest|redditbot).*" }],
+      "destination": "/api/preview?id=:id"
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|whatsapp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|Pinterest|redditbot).*" }],
+      "destination": "/api/preview?root=1"
+    },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

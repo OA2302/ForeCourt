@@ -5,6 +5,7 @@ import {
   myBookings, assistantEnabled, recordVisit,
 } from '../backend';
 import { Link } from '../lib/router';
+import { storeHref, mainHref, hostSlug } from '../lib/site';
 import { Loading, Empty, Modal, toast } from '../components/Ui';
 import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe, IUser, ICar, ISort, IPhone } from '../components/Icons';
 import Mark from '../components/Mark';
@@ -76,10 +77,12 @@ export default function Storefront({ slug, car = null, session, onSession }) {
     setDetail(v);
   }, [car, vehicles]);
 
-  // The address bar follows the open car, so copying it shares that car.
+  // The address bar follows the open car, so copying it shares that car. On
+  // the storefront's own subdomain that is /car/<id>; elsewhere, /d/<slug>/car/<id>.
   useEffect(() => {
     if (!dealership) return;
-    const want = detail ? `/d/${slug}/car/${detail.id}` : `/d/${slug}`;
+    const own = storeHref(slug, detail?.id || null);
+    const want = own.startsWith('/') ? own : `/d/${slug}${detail ? `/car/${detail.id}` : ''}`;
     if (window.location.pathname !== want) window.history.replaceState({}, '', want + window.location.search);
   }, [detail, dealership, slug]);
   const [checkout, setCheckout] = useState(null);
@@ -293,8 +296,8 @@ export default function Storefront({ slug, car = null, session, onSession }) {
         <Empty
           icon="🔍"
           title="No dealership at that address"
-          message={`Nothing is published at /d/${slug}. It may have been renamed or closed.`}
-          action={<Link to="/" className="btn btn-primary">Back to {brand()}</Link>}
+          message={`Nothing is published at ${hostSlug() ? window.location.host : `/d/${slug}`}. It may have been renamed or closed.`}
+          action={<Link to={mainHref('/')} className="btn btn-primary">Back to {brand()}</Link>}
         />
       </div>
     );
@@ -328,7 +331,7 @@ export default function Storefront({ slug, car = null, session, onSession }) {
               ? <Link to="/dashboard/billing" className="btn btn-primary">
                   {why === 'cancelled' ? 'Turn it back on' : why === 'unpaid' ? 'Pay for your plan' : 'Renew your plan'}
                 </Link>
-              : <Link to="/" className="btn btn-primary">Browse other dealerships</Link>
+              : <Link to={mainHref('/')} className="btn btn-primary">Browse other dealerships</Link>
           }
         />
       </div>
@@ -578,7 +581,7 @@ export default function Storefront({ slug, car = null, session, onSession }) {
             <nav className="store-foot-legal" aria-label="Legal">
               <Link to="/terms" className="link-quiet">Terms</Link>
               <Link to="/privacy" className="link-quiet">Privacy</Link>
-              <Link to="/" className="powered"><IStore width={13} height={13} />Powered by {brand()}</Link>
+              <Link to={mainHref('/')} className="powered"><IStore width={13} height={13} />Powered by {brand()}</Link>
             </nav>
           </div>
         </div>

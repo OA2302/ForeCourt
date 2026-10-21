@@ -39,7 +39,7 @@ export default function AccountSettings({ session, onDeleted }) {
   const remove = async () => {
     try {
       await deleteAccount();
-      toast('Account deleted', 'info');
+      toast('Account closed', 'info');
       onDeleted ? onDeleted() : navigate('/');
     } catch (err) {
       toast(err.message, 'error');
@@ -104,14 +104,14 @@ export default function AccountSettings({ session, onDeleted }) {
           <div className="sec-hd">
             <div>
               <div className="sec-h">Close this account</div>
-              <div className="sec-s">There is no way back from this one.</div>
+              <div className="sec-s">You can't sign in again once it is closed.</div>
             </div>
           </div>
           <div className="sec-bd danger-zone">
             <p className="hint">
-              Your profile and your saved cars go for good. Orders you have already placed stay with the
-              dealerships that took them, as their own business records, but nothing links them to you
-              afterwards.
+              Your account is closed straight away and your saved cars are cleared. The rest is kept for 90
+              days, in case it is needed to look into fraud or a payment dispute, then deleted. Orders you have
+              already placed stay with the dealerships that took them, as their own business records.
             </p>
             <button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>
               Delete account
@@ -122,9 +122,9 @@ export default function AccountSettings({ session, onDeleted }) {
 
       {confirmDelete && (
         <Confirm
-          title="Delete your account?"
-          message="Your profile and saved cars are removed for good. Past orders stay with the dealerships that made them, just no longer linked to you. This cannot be undone."
-          confirmLabel="Delete account"
+          title="Close your account?"
+          message="You are signed out everywhere and can't sign in again. Your saved cars are cleared now, and the rest of your account is deleted after 90 days. Past orders stay with the dealerships that took them."
+          confirmLabel="Close account"
           onConfirm={remove}
           onCancel={() => setConfirmDelete(false)}
         />

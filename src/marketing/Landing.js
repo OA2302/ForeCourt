@@ -3,6 +3,7 @@ import { brand } from '../lib/brand';
 import { planMoney, planPrice } from '../lib/planPricing';
 import { listDealerships, listVehicles, PLANS, LIVE, resetDemo } from '../backend';
 import { Link, navigate } from '../lib/router';
+import { storeHref } from '../lib/site';
 import {
   IStore, ICar, IKey, ICog, IChart, IGlobe, ICheck, IArrow, IShield, IExternal,
 } from '../components/Icons';
@@ -209,7 +210,7 @@ export default function Landing({ anchor, session }) {
                       {c.from > 0 && <>from <strong style={{ color: 'var(--ink)' }}>{money(c.from, { currency: d.currency })}</strong>{d.modes.rent && !d.modes.sale ? '/day' : ''}</>}
                     </span>
                     <Link
-                      to={`/d/${d.slug}`}
+                      to={storeHref(d.slug)}
                       className="btn btn-sm"
                       style={{ background: d.accent, color: inkOn(d.accent) }}
                     >
