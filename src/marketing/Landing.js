@@ -42,7 +42,7 @@ export default function Landing({ anchor, session }) {
   const [signIn, setSignIn] = useState(false);
 
   useEffect(() => {
-    document.title = `${brand()} — storefronts for car dealerships`;
+    document.title = `${brand()} — Storefronts for your dealership`;
     listDealerships().then(async (list) => {
       // Only storefronts a visitor can actually walk into: not suspended, and
       // not paused, cancelled or waiting on a first payment.
