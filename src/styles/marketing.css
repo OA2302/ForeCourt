@@ -10,7 +10,13 @@
   border-bottom:1px solid var(--border);
 }
 .mk-nav-in{height:100%;display:flex;align-items:center;gap:12px}
-.mk-logo{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:750;letter-spacing:-0.03em}
+/* The name beside the mark is set in Urbanist, the logo's own lettering,
+   in the logo's navy. */
+.mk-logo{
+  display:flex;align-items:center;gap:8px;font-family:'Urbanist',var(--font-sans,system-ui),sans-serif;
+  font-size:19px;font-weight:850;letter-spacing:0;color:#04152e;
+}
+.brand-mark{height:25px;width:auto;aspect-ratio:385/300;flex-shrink:0;display:block}
 .mk-logo-mark{
   width:28px;height:28px;border-radius:8px;display:grid;place-items:center;
   background:var(--accent);color:var(--accent-ink);

@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
+import BrandMark from '../components/BrandMark';
 import { brand } from '../lib/brand';
 import { completeAuthCallback, updatePassword, resendConfirmation } from '../backend';
 import { Loading, Spinner, toast } from '../components/Ui';
-import { IStore, ICheck, IArrow } from '../components/Icons';
+import { ICheck, IArrow } from '../components/Icons';
 import { navigate, Link } from '../lib/router';
 import { hostSlug } from '../lib/site';
 
@@ -95,7 +96,7 @@ export default function AuthCallback() {
   return (
     <div className="auth-page">
       <Link to="/" className="mk-logo" style={{ marginBottom: 26 }}>
-        <span className="mk-logo-mark"><IStore /></span>{brand()}
+        <BrandMark size={25} />{brand()}
       </Link>
 
       <div className="auth-card">

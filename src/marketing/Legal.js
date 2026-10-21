@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
+import BrandMark from '../components/BrandMark';
 import { brand } from '../lib/brand';
 import { platformBrand } from '../backend';
 import { Link } from '../lib/router';
-import { IStore } from '../components/Icons';
 import { defaultTerms, defaultPrivacy } from './legalText';
 
 /**
@@ -45,7 +45,7 @@ export default function Legal({ doc = 'terms' }) {
       <header className="mk-nav">
         <div className="wrap mk-nav-in">
           <Link to="/" className="mk-logo">
-            <span className="mk-logo-mark"><IStore /></span>{brand()}
+            <BrandMark size={25} />{brand()}
           </Link>
           <nav className="mk-nav-links">
             <Link to="/terms" className={`mk-nav-a${doc === 'terms' ? ' on' : ''}`}>Terms</Link>
@@ -63,7 +63,7 @@ export default function Legal({ doc = 'terms' }) {
       <footer className="mk-foot">
         <div className="wrap mk-foot-in">
           <div className="mk-logo" style={{ fontSize: 14 }}>
-            <span className="mk-logo-mark" style={{ width: 24, height: 24 }}><IStore /></span>{brand()}
+            <BrandMark size={21} />{brand()}
           </div>
           <div>
             <Link to="/terms" className="link-quiet">Terms</Link>

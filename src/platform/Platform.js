@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import BrandMark from '../components/BrandMark';
 import { brand } from '../lib/brand';
 import {
   listDealerships, listVehicles, listOrders, listBookings,
@@ -425,7 +426,7 @@ export default function Platform({ session, onSignOut }) {
       <aside className={`side${menuOpen ? ' open' : ''}`} aria-label="Console sections">
         <div className="side-hd">
           <Link to="/" className="mk-logo" style={{ fontSize: 15 }}>
-            <span className="mk-logo-mark" style={{ width: 25, height: 25 }}><IStore /></span>{brand()}
+            <BrandMark size={22} />{brand()}
           </Link>
           <div className="side-plan" style={{ marginTop: 4, textTransform: 'none' }}>Staff console</div>
         </div>
@@ -453,7 +454,7 @@ export default function Platform({ session, onSignOut }) {
             {menuOpen ? <IClose /> : <IMenu />}
           </button>
           <Link to="/" className="mk-logo plat-top-logo" style={{ fontSize: 15 }}>
-            <span className="mk-logo-mark" style={{ width: 25, height: 25 }}><IStore /></span>{brand()}
+            <BrandMark size={22} />{brand()}
           </Link>
           <span className="pill pill-violet">Staff console</span>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>

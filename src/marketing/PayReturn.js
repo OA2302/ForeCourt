@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import BrandMark from '../components/BrandMark';
 import { brand } from '../lib/brand';
 import { paymentReceipt, verifyPayment, paymentsMode } from '../backend';
 import { Loading, toast } from '../components/Ui';
-import { IStore, IClose, IClock, ICopy } from '../components/Icons';
+import { IClose, IClock, ICopy } from '../components/Icons';
 import { SuccessBody } from '../components/SuccessPanel';
 import { navigate, go, Link } from '../lib/router';
 import { storeHref } from '../lib/site';
@@ -141,7 +142,7 @@ export default function PayReturn() {
   return (
     <div className="auth-page">
       <Link to="/" className="mk-logo" style={{ marginBottom: 26 }}>
-        <span className="mk-logo-mark"><IStore /></span>{brand()}
+        <BrandMark size={25} />{brand()}
       </Link>
 
       <div className="auth-card" style={{ textAlign: 'center' }}>

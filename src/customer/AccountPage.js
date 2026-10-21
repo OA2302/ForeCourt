@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { cardSrcSet, cardUrl } from '../lib/image';
+import BrandMark from '../components/BrandMark';
 import { brand } from '../lib/brand';
 import {
   myOrders, myBookings, listSavedVehicles, getVehicle, listDealerships, getDealership,
@@ -9,7 +10,7 @@ import {
 import { Link, navigate } from '../lib/router';
 import { storeHref, mainHref } from '../lib/site';
 import { Loading, Empty, Spinner, Confirm, toast } from '../components/Ui';
-import { IStore, ILogout, IExternal, ICar, IHeart, ICard } from '../components/Icons';
+import { ILogout, IExternal, ICar, IHeart, ICard } from '../components/Icons';
 import { date, shortDate, distance } from '../lib/format';
 import { money } from '../lib/money';
 import useBrand, { useSiteIdentity } from '../storefront/useBrand';
@@ -290,7 +291,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           </Link>
         ) : (
           <div className="mk-logo" style={{ marginBottom: 26 }}>
-            <span className="mk-logo-mark"><IStore /></span>{brand()}
+            <BrandMark size={25} />{brand()}
           </div>
         )}
         <div className="auth-card">
@@ -346,7 +347,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
             </Link>
           ) : (
             <div className="mk-logo" style={{ fontSize: 15, minWidth: 0 }}>
-              <span className="mk-logo-mark" style={{ width: 25, height: 25, flexShrink: 0 }}><IStore /></span>
+              <BrandMark size={22} />
               <span>{brand()}</span>
             </div>
           )}
@@ -488,7 +489,7 @@ export default function AccountPage({ session, tab = 'profile', onSignOut }) {
           <p style={{ display: 'flex', gap: 14, justifyContent: 'center', marginTop: 20 }}>
             <Link to="/terms" className="link-quiet" style={{ fontSize: 12 }}>Terms</Link>
             <Link to="/privacy" className="link-quiet" style={{ fontSize: 12 }}>Privacy</Link>
-            <Link to={mainHref('/')} className="powered"><IStore width={13} height={13} />Powered by {brand()}</Link>
+            <Link to={mainHref('/')} className="powered"><BrandMark size={12} />Powered by {brand()}</Link>
           </p>
         </div>
       </div>

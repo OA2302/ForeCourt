@@ -24,6 +24,8 @@ const vertex = {
   slug: 'vertex-performance-garage',
   email: 'owner@vertex-performance.forecourt-seed.com',
   update: {
+    // A badge of its own (public/showrooms), not an emoji.
+    logo: '/showrooms/vertex-performance-garage.svg',
     is_demo: true,
     // Starter sells and takes deposits, but has no hire and no finance
     // calculator, so the copy cannot promise either.
@@ -43,6 +45,8 @@ const skyline = {
   slug: 'skyline-fleet-rentals',
   email: 'owner@skyline-fleet-rentals.forecourt-seed.com',
   update: {
+    // A badge of its own (public/showrooms), not an emoji.
+    logo: '/showrooms/skyline-fleet-rentals.svg',
     is_demo: true,
     sells: true,
     tagline: 'Premium and electric hire by the day — and our ex-fleet cars, for sale.',
@@ -66,6 +70,8 @@ const marina = {
   slug: 'marina-auto-traders',
   email: 'owner@marina-auto-traders.forecourt-seed.com',
   update: {
+    // A badge of its own (public/showrooms), not an emoji.
+    logo: '/showrooms/marina-auto-traders.svg',
     is_demo: true,
     // Free is an enquiry storefront: no hire, nothing taken online, and only
     // the first five cars show. The rest stay in the dashboard.
@@ -91,9 +97,11 @@ const marlowe = {
     slug: 'marlowe-finch-supercars', name: 'Marlowe & Finch Supercars',
     tagline: 'Supercars bought, sold and hired from Chelsea since 2009.',
     city: 'London, UK', email: 'sales@marlowefinch.example', phone: '+44 20 7946 0713',
-    logo: '🏁', accent: '#1f4e3d', sells: true, rents: true, plan: 'scale',
+    logo: '/showrooms/marlowe-finch-supercars.svg', accent: '#1f4e3d', sells: true, rents: true, plan: 'scale',
   },
   update: {
+    // A badge of its own (public/showrooms), not an emoji.
+    logo: '/showrooms/marlowe-finch-supercars.svg',
     is_demo: true,
     currency: 'GBP',
     hero_eyebrow: 'Supercars · Chelsea, London',
@@ -129,9 +137,11 @@ const eko = {
     slug: 'eko-crown-motors', name: 'Eko Crown Motors',
     tagline: 'Luxury SUVs and supercars in Lekki — to own, or to arrive in.',
     city: 'Lagos, Nigeria', email: 'sales@ekocrownmotors.example', phone: '+234 813 499 0495',
-    logo: '👑', accent: '#8a6d1d', sells: true, rents: true, plan: 'scale',
+    logo: '/showrooms/eko-crown-motors.svg', accent: '#8a6d1d', sells: true, rents: true, plan: 'scale',
   },
   update: {
+    // A badge of its own (public/showrooms), not an emoji.
+    logo: '/showrooms/eko-crown-motors.svg',
     is_demo: true,
     currency: 'NGN',
     hero_eyebrow: 'Luxury cars · Lekki, Lagos',

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import BrandMark from '../components/BrandMark';
 import { brand } from '../lib/brand';
 import { planMoney, planPrice } from '../lib/planPricing';
 import { listDealerships, listVehicles, PLANS, LIVE, resetDemo } from '../backend';
@@ -30,9 +31,13 @@ const STEPS = [
   { h: 'Share your link', p: 'Put the link on WhatsApp or Instagram. Orders and bookings come straight to your dashboard.' },
 ];
 
+/** Cars a storefront needs on show before the landing page lists it. */
+const MIN_ON_SHOW = 2;
+
 export default function Landing({ anchor, session }) {
   const [stores, setStores] = useState([]);
   const [counts, setCounts] = useState({});
+  const [counted, setCounted] = useState(false);
   const [signup, setSignup] = useState(null);
   const [signIn, setSignIn] = useState(false);
 
@@ -55,6 +60,7 @@ export default function Landing({ anchor, session }) {
           return acc;
         }, {})
       );
+      setCounted(true);
     });
   }, []);
 
@@ -62,7 +68,11 @@ export default function Landing({ anchor, session }) {
     if (anchor) document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' });
   }, [anchor]);
 
-  const trading = stores.filter((d) => !d.isDemo).length;
+  // A storefront with fewer than two cars on show isn't much to look round,
+  // and makes the platform look empty rather than busy. It stays off the
+  // showcase, and out of the "trading" count, until it has two.
+  const showcase = stores.filter((d) => (counts[d.id]?.live || 0) >= MIN_ON_SHOW);
+  const trading = showcase.filter((d) => !d.isDemo).length;
 
   return (
     <div className="mk">
@@ -77,7 +87,7 @@ export default function Landing({ anchor, session }) {
       <header className="mk-nav">
         <div className="wrap mk-nav-in">
           <Link to="/" className="mk-logo">
-            <span className="mk-logo-mark"><IStore /></span>{brand()}
+            <BrandMark size={25} />{brand()}
           </Link>
           <nav className="mk-nav-links">
             <a className="mk-nav-a" href="#features">Features</a>
@@ -166,6 +176,7 @@ export default function Landing({ anchor, session }) {
       </section>
 
       {/* ── Live storefronts ────────────────────────────────── */}
+      {!(counted && showcase.length === 0) && (
       <section className="mk-sec alt" id="dealers">
         <div className="wrap">
           <div className="mk-sec-hd">
@@ -173,12 +184,12 @@ export default function Landing({ anchor, session }) {
             <h2 className="sec-title" style={{ marginTop: 8 }}>Open one and look around</h2>
             <p className="sec-sub">
               Every one is powered by {brand()}, but looks like the dealership’s own site.
-              {stores.some((d) => d.isDemo) && ' The ones marked Demo are ours. There’s one for each plan, so you can see what each level looks like.'}
+              {showcase.some((d) => d.isDemo) && ' The ones marked Demo are ours. There’s one for each plan, so you can see what each level looks like.'}
             </p>
           </div>
 
           <div className="store-cards">
-            {stores.map((d) => {
+            {showcase.map((d) => {
               const c = counts[d.id] || { live: 0, from: 0 };
               return (
                 <div className="store-card" key={d.id}>
@@ -223,6 +234,7 @@ export default function Landing({ anchor, session }) {
           </div>
         </div>
       </section>
+      )}
 
       {/* ── Pricing ─────────────────────────────────────────── */}
       <section className="mk-sec" id="pricing">
@@ -285,7 +297,7 @@ export default function Landing({ anchor, session }) {
       <footer className="mk-foot">
         <div className="wrap mk-foot-in">
           <div className="mk-logo" style={{ fontSize: 14 }}>
-            <span className="mk-logo-mark" style={{ width: 24, height: 24 }}><IStore /></span>{brand()}
+            <BrandMark size={21} />{brand()}
           </div>
           <div>© {new Date().getFullYear()} {brand()}{!LIVE && ' · Demo mode'}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>

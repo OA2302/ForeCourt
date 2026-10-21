@@ -7,8 +7,9 @@ import {
 import { Link } from '../lib/router';
 import { storeHref, mainHref, hostSlug } from '../lib/site';
 import { Loading, Empty, Modal, toast } from '../components/Ui';
-import { ISearch, IHeart, IStore, ICheck, ICal, IGlobe, IUser, ICar, ISort, IPhone } from '../components/Icons';
+import { ISearch, IHeart, ICheck, ICal, IGlobe, IUser, ICar, ISort, IPhone } from '../components/Icons';
 import Mark from '../components/Mark';
+import BrandMark from '../components/BrandMark';
 import { compactMoney } from '../lib/money';
 import { isOut } from '../components/Availability';
 import useBrand, { useSiteIdentity } from './useBrand';
@@ -581,7 +582,7 @@ export default function Storefront({ slug, car = null, session, onSession }) {
             <nav className="store-foot-legal" aria-label="Legal">
               <Link to="/terms" className="link-quiet">Terms</Link>
               <Link to="/privacy" className="link-quiet">Privacy</Link>
-              <Link to={mainHref('/')} className="powered"><IStore width={13} height={13} />Powered by {brand()}</Link>
+              <Link to={mainHref('/')} className="powered"><BrandMark size={12} />Powered by {brand()}</Link>
             </nav>
           </div>
         </div>

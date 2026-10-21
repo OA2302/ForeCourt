@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 385 300" width="385" height="300">
+  <defs>
+    <linearGradient id="w-top" gradientUnits="userSpaceOnUse" x1="70" y1="0" x2="365" y2="0">
+      <stop offset="0" stop-color="#062a63"/><stop offset=".55" stop-color="#0a67c8"/><stop offset="1" stop-color="#16c2ff"/>
+    </linearGradient>
+    <linearGradient id="w-low" gradientUnits="userSpaceOnUse" x1="317" y1="142" x2="0" y2="300">
+      <stop offset="0" stop-color="#0a9bff"/><stop offset=".5" stop-color="#1a63ff"/><stop offset="1" stop-color="#3127f2"/>
+    </linearGradient>
+    <mask id="w-glass" maskUnits="userSpaceOnUse" x="0" y="0" width="395" height="300">
+      <rect width="395" height="300" fill="#fff"/><path d="M206.39 92.00 C217.58 85.00 229.89 82.00 247.79 81.50 C266.82 81.00 280.25 83.00 291.44 89.00 L294.79 92.00 Z" fill="#000"/>
+    </mask>
+  </defs>
+  <path d="M40 0 L213 0 Q225 0 225 12 L225 54 Q225 66 213 66 L84 66 C42 66 2 80 -38 120 C-40 70 -16 18 18 4 Q28 0 40 0 Z" transform="matrix(1 0 -0.53171 1 159.51 0)" fill="url(#w-top)"/>
+  <g mask="url(#w-glass)" fill="#ffffff">
+    <path d="M0.00 105.00 Q0.00 100.00 5.00 100.00 L242.00 100.00 Q250.00 100.00 250.00 108.00 L250.00 127.00 Q250.00 135.00 242.00 135.00 L5.00 135.00 Q0.00 135.00 0.00 130.00 Z" transform="matrix(1 0 -0.53171 1 159.51 0)"/>
+    <path d="M168.34 101.00 C175.06 96.00 184.01 94.00 195.20 92.00 C208.63 83.00 224.29 78.00 246.68 77.00 C269.06 76.00 284.72 78.00 295.91 83.00 C304.87 88.00 311.58 91.00 322.77 93.00 C336.20 95.00 347.39 97.00 356.34 101.00 Z"/>
+  </g>
+  <path d="M0.00 149.00 Q0.00 143.00 6.00 143.00 L227.00 143.00 Q236.00 143.00 236.00 152.00 L236.00 178.00 Q236.00 187.00 227.00 187.00 L176.50 187.00 Q120.00 187.00 120.00 243.50 L120.00 291.00 Q120.00 300.00 111.00 300.00 L6.00 300.00 Q0.00 300.00 0.00 294.00 Z" transform="matrix(1 0 -0.53171 1 159.51 0)" fill="url(#w-low)"/>
+</svg>

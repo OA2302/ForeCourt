@@ -91,6 +91,17 @@ function db() {
   if (!Array.isArray(cache.waTaps)) cache.waTaps = [];
   if (!cache.assistantChats) cache.assistantChats = {};
   if (!Array.isArray(cache.visits)) cache.visits = demoVisits(cache.dealerships || []);
+  // The seed showrooms had emoji for logos before they had real ones. A store
+  // saved back then picks the logos up, unless the demo changed them since.
+  const SEED_LOGOS = {
+    dl_northgate: ['🏁', '/showrooms/northgate-motors.svg'],
+    dl_verde: ['🌿', '/showrooms/verde-rentals.svg'],
+    dl_apex: ['⚡', '/showrooms/apex-performance.svg'],
+  };
+  (cache.dealerships || []).forEach((d) => {
+    const s = SEED_LOGOS[d.id];
+    if (s && d.logo === s[0]) d.logo = s[1];
+  });
   // Demo is local and free, so the assistant is simply on — the kill switch
   // exists for the real, per-message AI bill.
   if (!cache.settings) cache.settings = { assistantEnabled: true };
