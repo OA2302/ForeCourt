@@ -794,12 +794,22 @@ async function checkKeys(provider: string, secretKey: string, webhookSecret: str
   }
 
   // One harmless read with the key proves it's real and live for this provider.
+  let refusal = '';
   const ok = provider === 'paystack'
     ? await fetch('https://api.paystack.co/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json()).then((b) => Boolean(b?.status)).catch(() => false)
     : provider === 'flutterwave'
-      ? await fetch('https://api.flutterwave.com/v3/subaccounts?page=1', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json()).then((b) => b?.status === 'success').catch(() => false)
+      ? await fetch('https://api.flutterwave.com/v3/subaccounts?page=1', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json())
+        .then((b) => {
+          if (b?.status === 'success') return true;
+          // Flutterwave says why: a wrong key, an IP whitelist, live mode not
+          // yet approved. Its own words beat a guess.
+          refusal = typeof b?.message === 'string' ? b.message.slice(0, 160) : '';
+          return false;
+        }).catch(() => false)
       : await fetch('https://api.stripe.com/v1/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.ok).catch(() => false);
-  if (!ok) throw new Error(`${PROVIDER_NAME[provider]} didn't accept that key — copy it again from your dashboard.`);
+  if (!ok) {
+    throw new Error(`${PROVIDER_NAME[provider]} didn't accept that key${refusal ? ` (it said: "${refusal}")` : ''}. Copy it again from your dashboard.`);
+  }
   noTestKey(provider, key);
 
   return {
