@@ -798,9 +798,14 @@ async function checkKeys(provider: string, secretKey: string, webhookSecret: str
   const ok = provider === 'paystack'
     ? await fetch('https://api.paystack.co/balance', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json()).then((b) => Boolean(b?.status)).catch(() => false)
     : provider === 'flutterwave'
-      ? await fetch('https://api.flutterwave.com/v3/subaccounts?page=1', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json())
+      // The list of banks: every account can read it, and only a real key
+      // gets it. (It used to ask for the account's subaccounts, and an
+      // account with none is answered "Subaccounts not found", an error.)
+      ? await fetch('https://api.flutterwave.com/v3/banks/NG', { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json())
         .then((b) => {
           if (b?.status === 'success') return true;
+          // The key got in; there was just nothing to list.
+          if (/not found/i.test(String(b?.message || ''))) return true;
           // Flutterwave says why: a wrong key, an IP whitelist, live mode not
           // yet approved. Its own words beat a guess.
           refusal = typeof b?.message === 'string' ? b.message.slice(0, 160) : '';
