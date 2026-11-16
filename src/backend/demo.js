@@ -1259,6 +1259,19 @@ export async function checkoutUrl() {
   throw new Error('Demo mode has no hosted checkout. Payments are simulated in the app.');
 }
 
+// Live-only: the payment sheet runs its own test-mode screens in demo mode,
+// so these are never reached there. They say so if they ever are.
+export async function inlineCheckout() {
+  throw new Error('Demo mode has no card popup. Payments are simulated in the app.');
+}
+export async function startTransfer() {
+  throw new Error('Demo mode has no real transfer account. Payments are simulated in the app.');
+}
+export async function paymentState(reference) {
+  const p = await getPayment(reference);
+  return { status: p?.status || 'pending', reference };
+}
+
 /** Test mode takes either, the way Paystack would for a naira payment. */
 export async function paymentMethods() {
   await delay(60);

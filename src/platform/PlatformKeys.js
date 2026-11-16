@@ -3,7 +3,7 @@ import { listPlatformKeys, savePlatformKeys, clearPlatformKeys, LIVE } from '../
 import { brand } from '../lib/brand';
 import { toast, Spinner, Confirm } from '../components/Ui';
 import { IShield, IKey } from '../components/Icons';
-import { keyProblem, needsWebhookSecret, PROVIDER_NAMES } from '../lib/payouts';
+import { keyProblem, publicKeyProblem, needsWebhookSecret, PROVIDER_NAMES } from '../lib/payouts';
 import { date } from '../lib/format';
 
 const WHERE = {
@@ -76,6 +76,11 @@ export default function PlatformKeys({ provider: collectingThrough }) {
                 {k.source && needsWebhookSecret(k.provider) && !k.hasWebhook && (
                   <span style={{ color: 'var(--amber)' }}> · no webhook secret, so payments won’t settle on their own</span>
                 )}
+                {k.source && k.provider === 'flutterwave' && (
+                  k.hasPublicKey
+                    ? <> · cards open in a popup on the page</>
+                    : <span style={{ color: 'var(--amber)' }}> · no public key, so cards go to Flutterwave’s own page</span>
+                )}
               </div>
             </div>
             <button type="button" className="btn btn-ghost btn-sm"
@@ -131,17 +136,18 @@ export default function PlatformKeys({ provider: collectingThrough }) {
 function KeyForm({ provider, onSaved, onCancel }) {
   const [secretKey, setSecretKey] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
+  const [publicKey, setPublicKey] = useState('');
   const [busy, setBusy] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
-    const problem = keyProblem(provider, secretKey, webhookSecret);
+    const problem = keyProblem(provider, secretKey, webhookSecret) || publicKeyProblem(provider, publicKey, secretKey);
     if (problem) { toast(problem, 'error'); return; }
     setBusy(true);
     try {
-      const rows = await savePlatformKeys({ provider, secretKey: secretKey.trim(), webhookSecret: webhookSecret.trim() });
+      const rows = await savePlatformKeys({ provider, secretKey: secretKey.trim(), webhookSecret: webhookSecret.trim(), publicKey: publicKey.trim() });
       // Gone from this page the moment it is accepted.
-      setSecretKey(''); setWebhookSecret('');
+      setSecretKey(''); setWebhookSecret(''); setPublicKey('');
       onSaved(rows);
     } catch (err) { toast(err.message, 'error'); setBusy(false); }
   };
@@ -163,6 +169,18 @@ function KeyForm({ provider, onSaved, onCancel }) {
             placeholder={HOOK[provider].placeholder} value={webhookSecret}
             onChange={(e) => setWebhookSecret(e.target.value)} disabled={busy} />
           <span className="hint">From {HOOK[provider].where}. Without it a payment never settles by itself.</span>
+        </div>
+      )}
+
+      {provider === 'flutterwave' && (
+        <div className="field">
+          <label className="label" htmlFor="pk-pub">Public key (optional)</label>
+          <input id="pk-pub" className="input mono" autoComplete="off" spellCheck={false}
+            placeholder="FLWPUBK-…" value={publicKey} onChange={(e) => setPublicKey(e.target.value)} disabled={busy} />
+          <span className="hint">
+            From {WHERE[provider].key}. With it, buyers pay by card in a Flutterwave window over the page instead of
+            being sent to Flutterwave’s site. It’s meant to be public, so it isn’t locked away like the secret key.
+          </span>
         </div>
       )}
 

@@ -780,17 +780,17 @@ body.has-assistant .store-foot-bar{padding-bottom:92px}
 /* ── Payment sheet ───────────────────────────────────────────── */
 .pay-test{
   display:flex;gap:9px;align-items:flex-start;margin-bottom:14px;
-  padding:11px 13px;border-radius:var(--r-sm);font-size:12.5px;line-height:1.55;
+  padding:11px 13px;border-radius:var(--r-sm);font-size:13.5px;line-height:1.55;
   background:var(--amber-soft);border:1px solid var(--amber-line);color:var(--amber);
 }
 .pay-test svg{width:15px;height:15px;flex-shrink:0;margin-top:1px}
 /* What is owed, stated once at the top of every step. */
 .pay-owed{
-  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;
   padding:12px 14px;margin-bottom:14px;border-radius:var(--r-sm);
   background:var(--surface-2);border:1px solid var(--border);
 }
-.pay-owed span{font-size:12.5px;color:var(--muted)}
+.pay-owed span{font-size:13px;color:var(--muted)}
 .pay-owed strong{font-size:20px;font-weight:760;letter-spacing:-0.025em}
 .pay-lede{font-size:13.5px;line-height:1.6;color:var(--ink-2);margin:0 0 12px}
 
@@ -809,8 +809,13 @@ body.has-assistant .store-foot-bar{padding-bottom:92px}
 }
 .pay-way-ic svg{width:17px;height:17px}
 .pay-way-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
-.pay-way-txt strong{font-size:14px;font-weight:680}
-.pay-way-txt span{font-size:12.5px;line-height:1.5;color:var(--muted)}
+.pay-way-txt strong{font-size:14px;font-weight:680;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pay-way-txt span{font-size:13px;line-height:1.5;color:var(--muted)}
+/* "Fastest": the way that never leaves the page. */
+.pay-tag{
+  font-style:normal;font-size:11px;font-weight:700;letter-spacing:0.02em;text-transform:uppercase;
+  padding:2px 7px;border-radius:999px;color:var(--green);background:var(--green-soft);border:1px solid var(--green-line);
+}
 
 /* Where a transfer goes: every value on its own line, copyable. */
 .xfer{border:1px solid var(--border);border-radius:var(--r-sm);padding:4px 14px;background:var(--surface)}
@@ -819,12 +824,17 @@ body.has-assistant .store-foot-bar{padding-bottom:92px}
   border-top:1px solid var(--border);font-size:13.5px;
 }
 .xfer-row:first-child{border-top:none}
-.xfer-row > span{color:var(--muted);min-width:118px;font-size:12.5px}
+.xfer-row > span{color:var(--muted);min-width:118px;font-size:13px}
 .xfer-row > strong{font-weight:650;flex:1;min-width:0;overflow-wrap:anywhere}
-.xfer-row .mini{flex-shrink:0}
+/* Copy buttons big enough for a thumb: 40px square, the icon unchanged. */
+.xfer-row .mini{flex-shrink:0;width:40px;height:40px}
+/* The number people type into their banking app, large enough to read off a phone. */
+.xfer-big{font-size:18px;letter-spacing:0.04em}
+.xfer-dead{opacity:.55}
+.xfer-dead .xfer-big{text-decoration:line-through}
 .xfer-check{
   display:flex;gap:7px;align-items:flex-start;margin:0;padding:10px 0 12px;
-  border-top:1px solid var(--border);font-size:12.5px;line-height:1.55;color:var(--amber);
+  border-top:1px solid var(--border);font-size:13.5px;line-height:1.55;color:var(--amber);
 }
 .xfer-check.ok{color:var(--green)}
 .xfer-check svg{width:14px;height:14px;flex-shrink:0;margin-top:2px}
@@ -832,7 +842,7 @@ body.has-assistant .store-foot-bar{padding-bottom:92px}
 /* A plain warning or explanation inside the sheet. */
 .pay-note{
   display:flex;gap:9px;align-items:flex-start;margin-top:14px;
-  padding:11px 13px;border-radius:var(--r-sm);font-size:12.5px;line-height:1.55;
+  padding:11px 13px;border-radius:var(--r-sm);font-size:13.5px;line-height:1.55;
   background:var(--surface-2);border:1px solid var(--border);color:var(--ink-2);
 }
 .pay-note svg{width:15px;height:15px;flex-shrink:0;margin-top:1px;color:var(--muted)}
@@ -846,7 +856,32 @@ body.has-assistant .store-foot-bar{padding-bottom:92px}
 .pay-renew > span{display:flex;flex-direction:column;gap:3px}
 .pay-renew strong{font-size:13.5px;font-weight:680}
 .pay-renew > span > span{font-size:12.5px;line-height:1.5;color:var(--ink-2)}
-@media(max-width:480px){.xfer-row > span{min-width:96px}}
+/* Narrow phones: the label sits above its value, so a long account name
+   or bank never wraps in the middle of a word. */
+@media(max-width:400px){
+  .xfer-row{flex-wrap:wrap;gap:4px 10px}
+  .xfer-row > span{min-width:0;flex-basis:100%}
+}
+
+/* A problem with the payment: red, roomy, and with a way to try again. */
+.pay-error{
+  display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:14px;
+  padding:11px 13px;border-radius:var(--r-sm);font-size:13.5px;line-height:1.5;font-weight:500;
+  background:var(--red-soft);border:1px solid var(--red-line);color:var(--red);
+}
+/* Waiting for a transfer, or confirmed. */
+.xfer-wait{
+  display:flex;gap:10px;align-items:flex-start;margin-top:14px;
+  padding:12px 13px;border-radius:var(--r-sm);font-size:13.5px;line-height:1.55;
+  background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--ink);
+}
+.xfer-wait .spinner{flex-shrink:0;margin-top:2px}
+.xfer-wait.ok{background:var(--green-soft);border-color:var(--green-line);color:var(--green);font-weight:600}
+.xfer-wait.ok svg{width:16px;height:16px;flex-shrink:0;margin-top:2px}
+.xfer-time{display:block;margin-top:4px;color:var(--ink-2)}
+.link-btn{background:none;border:none;padding:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer}
+/* For screen readers only: a status said once, not shown twice. */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 .card-visual{
   border-radius:var(--r);padding:18px 20px;margin-bottom:14px;color:#fff;

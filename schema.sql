@@ -1996,6 +1996,14 @@ create table if not exists public.dealer_payouts (
   live            boolean,
   updated_at      timestamptz not null default now()
 );
+-- Flutterwave was added as a dealer's own-keys option after this table was
+-- made, and the check never learned it: saving Flutterwave keys failed here.
+alter table public.dealer_payouts drop constraint if exists dealer_payouts_method_check;
+alter table public.dealer_payouts add constraint dealer_payouts_method_check
+  check (method in ('bank', 'paystack', 'stripe', 'flutterwave'));
+-- Flutterwave's public key (FLWPUBK-…), for taking cards in its popup over
+-- Forecourt instead of on its own page. Public by design, so not sealed.
+alter table public.dealer_payouts add column if not exists public_key text;
 alter table public.dealer_payouts enable row level security;
 drop policy if exists dealer_payouts_read on public.dealer_payouts;
 create policy dealer_payouts_read on public.dealer_payouts
@@ -2438,6 +2446,8 @@ create table if not exists public.platform_payment_keys (
   has_webhook  boolean not null default false,
   updated_at   timestamptz not null default now()
 );
+-- The platform's Flutterwave public key, for the card popup (see dealer_payouts).
+alter table public.platform_payment_keys add column if not exists public_key text;
 alter table public.platform_payment_keys enable row level security;
 drop policy if exists platform_keys_read on public.platform_payment_keys;
 create policy platform_keys_read on public.platform_payment_keys

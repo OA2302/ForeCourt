@@ -771,6 +771,8 @@ const toPayout = (r) => r && ({
   method: r.method, bankName: r.bank_name || '', bankCode: r.bank_code || '',
   accountLast4: r.account_last4 || '', accountName: r.account_name || '',
   keyHint: r.key_hint || '', live: r.live, updatedAt: r.updated_at,
+  // Only whether one is set: the page says if cards open in Flutterwave's popup.
+  hasPublicKey: Boolean(r.public_key),
 });
 
 export async function getPayout(dealershipId) {
@@ -801,8 +803,8 @@ export async function payIntoBank({ dealershipId, bankCode, accountNumber }) {
   return toPayout((await invokePayments({ action: 'payout_bank', dealershipId, bankCode, accountNumber })).payout);
 }
 
-export async function saveOwnPaymentKeys({ dealershipId, provider, secretKey, webhookSecret }) {
-  return toPayout((await invokePayments({ action: 'payout_keys', dealershipId, provider, secretKey, webhookSecret })).payout);
+export async function saveOwnPaymentKeys({ dealershipId, provider, secretKey, webhookSecret, publicKey = '' }) {
+  return toPayout((await invokePayments({ action: 'payout_keys', dealershipId, provider, secretKey, webhookSecret, publicKey })).payout);
 }
 
 export async function clearPayout(dealershipId) {
@@ -818,8 +820,8 @@ export async function clearPayout(dealershipId) {
 export const listPlatformKeys = async () =>
   (await invokePayments({ action: 'platform_keys' })).keys || [];
 
-export const savePlatformKeys = async ({ provider, secretKey, webhookSecret }) =>
-  (await invokePayments({ action: 'platform_keys_save', provider, secretKey, webhookSecret })).keys || [];
+export const savePlatformKeys = async ({ provider, secretKey, webhookSecret, publicKey = '' }) =>
+  (await invokePayments({ action: 'platform_keys_save', provider, secretKey, webhookSecret, publicKey })).keys || [];
 
 export const clearPlatformKeys = async (provider) =>
   (await invokePayments({ action: 'platform_keys_clear', provider })).keys || [];
@@ -971,6 +973,31 @@ export async function checkoutUrl(payment, returnUrl, method = 'card', saveCard 
 /** Which ways this payment can be made, decided by the account it would go into. */
 export async function paymentMethods(reference) {
   return invokePayments({ action: 'methods', reference });
+}
+
+/**
+ * A card on Flutterwave's popup over Forecourt: the popup's settings. When the
+ * account has no popup set up the server answers with its hosted page instead,
+ * returned as { url } so the sheet can still send the buyer there.
+ */
+export async function inlineCheckout(payment, saveCard = false) {
+  const data = await invokePayments({
+    action: 'checkout', reference: payment.reference, method: 'card', saveCard, inline: true,
+    returnUrl: `${window.location.origin}/pay/return?reference=${payment.reference}`,
+  });
+  if (data?.inline) return { inline: data.inline };
+  if (data?.url) return { url: data.url };
+  throw new Error('The payment provider did not answer. Try again in a moment.');
+}
+
+/** A one-time account to transfer into, shown on Forecourt: { account } or { status: 'paid' }. */
+export async function startTransfer(reference, fresh = false) {
+  return invokePayments({ action: 'transfer_start', reference, fresh });
+}
+
+/** Paid yet? From the database only, cheap enough to ask every few seconds. */
+export async function paymentState(reference) {
+  return invokePayments({ action: 'status', reference });
 }
 
 /**

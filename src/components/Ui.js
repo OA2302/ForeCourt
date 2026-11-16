@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useId } from 'react';
 import { IClose } from './Icons';
 
 /* ── Toast ───────────────────────────────────────────────────────────────── */
@@ -27,24 +27,58 @@ export function ToastHost() {
 }
 
 /* ── Modal ───────────────────────────────────────────────────────────────── */
-export function Modal({ title, subtitle, onClose, children, footer, wide }) {
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * `onClose` may be left out while something can't be interrupted (a payment
+ * being made): then there is no close button, and Escape and the backdrop do
+ * nothing, rather than calling a function that isn't there. `closeOnBackdrop`
+ * false keeps a stray tap outside from closing a screen someone is waiting on.
+ */
+export function Modal({ title, subtitle, onClose, children, footer, wide, closeOnBackdrop = true }) {
+  const titleId = useId();
+  const box = useRef(null);
+
+  // Focus moves into the dialog when it opens and back where it was after.
   useEffect(() => {
-    const h = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', h);
+    const before = document.activeElement;
+    box.current?.focus({ preventScroll: true });
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { window.removeEventListener('keydown', h); document.body.style.overflow = prev; };
+    return () => {
+      document.body.style.overflow = prev;
+      if (before && typeof before.focus === 'function' && document.contains(before)) before.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useEffect(() => {
+    const h = (e) => {
+      if (e.key === 'Escape' && onClose) { onClose(); return; }
+      // Tab stays inside the dialog.
+      if (e.key !== 'Tab' || !box.current) return;
+      const items = [...box.current.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+      if (!items.length) { e.preventDefault(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
   }, [onClose]);
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal" style={wide ? { maxWidth: 720 } : undefined} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+    <div className="overlay" onClick={onClose && closeOnBackdrop ? onClose : undefined}>
+      <div
+        ref={box} tabIndex={-1} className="modal" style={wide ? { maxWidth: 720 } : undefined}
+        onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby={titleId}
+      >
         <div className="modal-hd">
           <div>
-            <div className="modal-title">{title}</div>
+            <div className="modal-title" id={titleId}>{title}</div>
             {subtitle && <div className="modal-sub">{subtitle}</div>}
           </div>
-          <button className="x-btn" onClick={onClose} aria-label="Close"><IClose /></button>
+          {onClose && <button type="button" className="x-btn" onClick={onClose} aria-label="Close"><IClose /></button>}
         </div>
         <div className="modal-bd">{children}</div>
         {footer && <div className="modal-ft">{footer}</div>}

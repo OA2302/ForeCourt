@@ -129,6 +129,9 @@ export const refundPayment       = (...a) => api.refundPayment(...a);
 export const notify              = (...a) => api.notify(...a);
 export const checkoutUrl         = (...a) => api.checkoutUrl(...a);
 export const paymentMethods      = (...a) => api.paymentMethods(...a);
+export const inlineCheckout      = (...a) => api.inlineCheckout(...a);
+export const startTransfer       = (...a) => api.startTransfer(...a);
+export const paymentState        = (...a) => api.paymentState(...a);
 
 // Renewing a plan by itself, and moving down.
 export const planCard            = (...a) => api.planCard(...a);

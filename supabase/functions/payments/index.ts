@@ -37,6 +37,11 @@
  *   { action: "transfer_account", dealershipId, bankCode?, bankName?, accountNumber,
  *     accountName?, enabled } → where a dealership takes direct bank transfers
  *   { action: "transfer_account_clear", dealershipId } → stop taking them
+ *   { action: "checkout", …, inline: true }       → Flutterwave card: the settings for its
+ *                                                   popup instead of a URL, when a public key is set
+ *   { action: "transfer_start", reference, fresh? } → Flutterwave: a one-time account to
+ *                                                   transfer into, shown in Forecourt (no redirect)
+ *   { action: "status", reference }               → paid yet? (reads the database only)
  *   { action: "verify", reference }               → settle from the provider's word
  *   { action: "refund", reference }               → refund a settled payment
  *   { action: "payout_banks" }                    → banks a dealer can be paid into
@@ -72,6 +77,9 @@ const STRIPE_KEY = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
 // register the endpoint in the Stripe dashboard — not the API key above.
 const STRIPE_WEBHOOK_SECRET = Deno.env.get('STRIPE_WEBHOOK_SECRET') ?? '';
 const FLUTTERWAVE_KEY = Deno.env.get('FLUTTERWAVE_SECRET_KEY') ?? '';
+// Public, and only used to open Flutterwave's card popup over Forecourt.
+// Without it a card payment still works, on Flutterwave's own page.
+const FLUTTERWAVE_PUBLIC_KEY = Deno.env.get('FLUTTERWAVE_PUBLIC_KEY') ?? '';
 // Flutterwave does not sign its webhooks. It sends back, verbatim, whatever
 // string you typed into its dashboard, in a verif-hash header — so this is a
 // shared password compared in constant time, not a signature.
@@ -309,6 +317,7 @@ type Route = {
   key: string;
   collectedBy: 'platform' | 'dealer';
   subaccount?: string;
+  publicKey?: string;   // Flutterwave's, for the card popup; public by design
 };
 
 const PROVIDER_NAME: Record<string, string> = { paystack: 'Paystack', stripe: 'Stripe', flutterwave: 'Flutterwave' };
@@ -344,7 +353,14 @@ async function platformRoute(provider: string): Promise<Route> {
   const { secret } = await platformKeys(provider);
   if (!secret) throw new Error(`The ${PROVIDER_NAME[provider] ?? provider} key isn't set up yet — add it in the platform console under Payments.`);
   noTestKey(provider, secret);
-  return { provider: provider as Provider, key: secret, collectedBy: 'platform' };
+  return { provider: provider as Provider, key: secret, collectedBy: 'platform', publicKey: await platformPublicKey(provider) };
+}
+
+/** The platform's public key for a provider, if one was given: the console's, else the env variable. */
+async function platformPublicKey(provider: string) {
+  if (provider !== 'flutterwave') return '';
+  const { data } = await db.from('platform_payment_keys').select('public_key').eq('provider', provider).maybeSingle();
+  return String(data?.public_key || FLUTTERWAVE_PUBLIC_KEY || '');
 }
 
 /** Decided fresh for every checkout, from what the dealership has set up — never from the browser. */
@@ -355,7 +371,7 @@ async function routeFor(payment: Record<string, any>, platformProvider: string):
     const keys = await dealerKeys(payment.dealership_id);
     if (keys) {
       noTestKey(payout.method, keys.secret);
-      return { provider: payout.method, key: keys.secret, collectedBy: 'dealer' };
+      return { provider: payout.method, key: keys.secret, collectedBy: 'dealer', publicKey: String(payout.public_key || '') };
     }
   }
   if (payout?.method === 'bank' && payout.subaccount_code) {
@@ -436,7 +452,7 @@ const matches = (payment: Record<string, any>, c: Confirmed) =>
 const VERIFY: Record<Provider, (payment: Record<string, any>, key: string) => Promise<Confirmed>> = {
   paystack: (p, key) => paystackVerify(p.reference, key),
   stripe: stripeVerify,
-  flutterwave: (p, key) => flutterwaveVerify(p.reference, key),
+  flutterwave: (p, key) => flutterwaveVerify(p, key),
 };
 
 async function confirm(payment: Record<string, any>, route: Route) {
@@ -470,7 +486,7 @@ async function refund(payment: Record<string, any>, route: Route) {
 
   try {
     if (route.provider === 'paystack') await paystackRefund(payment.reference, route.key);
-    else if (route.provider === 'flutterwave') await flutterwaveRefund(payment.reference, route.key);
+    else if (route.provider === 'flutterwave') await flutterwaveRefund(payment, route.key);
     else await stripeRefund(payment, route.key);
   } catch (err) {
     const message = (err as Error).message;
@@ -677,9 +693,29 @@ async function flutterwaveTransaction(reference: string, key: string) {
   return body?.status === 'success' ? body.data : null;
 }
 
-async function flutterwaveVerify(reference: string, key: string): Promise<Confirmed> {
-  const d = await flutterwaveTransaction(reference, key);
-  if (d?.status !== 'successful') return null;
+/**
+ * Every reference a payment may have been made under at Flutterwave: its own
+ * (card, hosted page) and one per one-time transfer account, since each new
+ * account needs a reference Flutterwave hasn't seen before.
+ */
+const flutterwaveRefsOf = (payment: Record<string, any>): string[] =>
+  [payment.reference, ...((payment.detail?.transfer_refs as string[] | undefined) ?? [])];
+
+/** A transfer account's reference back to its payment's: FC-…-BT2 → FC-…. */
+const baseReference = (ref: string) => String(ref).replace(/-BT\d{1,2}$/, '');
+
+/** The successful Flutterwave transaction behind a payment, under any of its references. */
+async function flutterwavePaid(payment: Record<string, any>, key: string) {
+  for (const ref of flutterwaveRefsOf(payment)) {
+    const d = await flutterwaveTransaction(ref, key);
+    if (d?.status === 'successful') return d;
+  }
+  return null;
+}
+
+async function flutterwaveVerify(payment: Record<string, any>, key: string): Promise<Confirmed> {
+  const d = await flutterwavePaid(payment, key);
+  if (!d) return null;
   const c = d.card;
   const [mm, yy] = String(c?.expiry || '').split('/');
   const card: SavedCard | null = d.payment_type === 'card' && c?.token
@@ -689,13 +725,91 @@ async function flutterwaveVerify(reference: string, key: string): Promise<Confir
       expMonth: Number(mm) || null, expYear: yy ? 2000 + (Number(yy) % 100) : null,
     }
     : null;
-  return { id: String(d.id ?? reference), amount: minor(Number(d.amount)), currency: String(d.currency), card };
+  return { id: String(d.id ?? payment.reference), amount: minor(Number(d.amount)), currency: String(d.currency), card };
 }
 
-async function flutterwaveRefund(reference: string, key: string) {
-  const d = await flutterwaveTransaction(reference, key);
+async function flutterwaveRefund(payment: Record<string, any>, key: string) {
+  const d = await flutterwavePaid(payment, key);
   if (!d?.id) throw new Error('Could not find the original Flutterwave payment to refund');
   await flutterwave(key, `/transactions/${d.id}/refund`, { method: 'POST', body: JSON.stringify({ amount: Number(d.amount) }) });
+}
+
+// ── Flutterwave: everything on Forecourt's own page ─────────────────────────
+/** How long a one-time transfer account stays open. */
+const TRANSFER_SECONDS = 3600;
+/** New accounts for one payment, after earlier ones ran out. */
+const MAX_TRANSFER_ACCOUNTS = 5;
+
+/**
+ * When the account stops taking money, as an ISO time. Flutterwave's
+ * `account_expiration` has come back as a timestamp, a date string and "N/A",
+ * so anything that isn't a sensible time in the next two days falls back to
+ * what was asked for.
+ */
+function expiryOf(raw: unknown) {
+  const now = Date.now();
+  const asked = now + TRANSFER_SECONDS * 1000;
+  let t = NaN;
+  if (typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw))) {
+    const n = Number(raw);
+    t = n < 1e12 ? n * 1000 : n;
+  } else if (typeof raw === 'string') {
+    t = Date.parse(raw);
+  }
+  const ok = Number.isFinite(t) && t > now + 60_000 && t < now + 48 * 3600_000;
+  return new Date(ok ? Math.min(t, asked) : asked).toISOString();
+}
+
+/**
+ * A one-time account for this payment, from Flutterwave's bank-transfer
+ * charge. The buyer sees it on Forecourt's own sheet and sends from their
+ * banking app; Flutterwave's webhook (or the sheet asking) confirms it. The
+ * reply has carried the account under `meta.authorization`, at the top level
+ * or under `data`, so both are read.
+ */
+async function flutterwaveTransferAccount(payment: Record<string, any>, key: string, txRef: string) {
+  const res = await fetch('https://api.flutterwave.com/v3/charges?type=bank_transfer', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      tx_ref: txRef,
+      amount: Number(payment.amount),
+      currency: 'NGN',
+      email: payment.email || 'customer@forecourt.app',
+      is_permanent: false,
+      bank_transfer_options: { expires: TRANSFER_SECONDS },
+      meta: { kind: payment.kind, dealership_id: payment.dealership_id, reference: payment.reference },
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (body.status !== 'success') throw new Error(body.message || `Flutterwave refused (${res.status})`);
+  const a = body.meta?.authorization ?? body.data?.meta?.authorization ?? {};
+  if (!a.transfer_account) throw new Error("Flutterwave didn't send an account number. Try again in a moment, or pay by card.");
+  return {
+    txRef,
+    bank: String(a.transfer_bank || ''),
+    accountNumber: String(a.transfer_account),
+    amount: Number(a.transfer_amount ?? payment.amount),
+    note: String(a.transfer_note || '').slice(0, 300),
+    expiresAt: expiryOf(a.account_expiration),
+  };
+}
+
+/** What the card popup needs. Nothing here is secret: the public key is made to be in a browser. */
+function flutterwaveInline(payment: Record<string, any>, route: Route) {
+  return {
+    public_key: route.publicKey,
+    tx_ref: payment.reference,
+    amount: Number(payment.amount),
+    currency: String(payment.currency).toUpperCase(),
+    payment_options: 'card',
+    customer: { email: payment.email || 'customer@forecourt.app' },
+    meta: { kind: payment.kind, dealership_id: payment.dealership_id },
+    customizations: {
+      title: payment.kind === 'plan' ? 'Forecourt subscription' : (payment.detail?.vehicle ?? 'Forecourt payment'),
+      description: `Reference ${payment.reference}`,
+    },
+  };
 }
 
 // ── Setting up how a dealer is paid ─────────────────────────────────────────
@@ -772,9 +886,20 @@ async function payIntoBank(dealershipId: string, bankCode: string, accountNumber
  * and that the provider itself accepts it. Shared, so a key the platform
  * pastes is held to exactly the standard a dealership's is.
  */
-async function checkKeys(provider: string, secretKey: string, webhookSecret: string) {
+async function checkKeys(provider: string, secretKey: string, webhookSecret: string, publicKey = '') {
   const key = String(secretKey || '').trim();
   const whsec = String(webhookSecret || '').trim();
+  const pub = String(publicKey || '').trim();
+  // Flutterwave's public key is optional: with it, cards are taken in a popup
+  // over Forecourt; without it, on Flutterwave's own page. It must be the
+  // same mode as the secret key, or the popup would charge a different account.
+  if (pub) {
+    if (provider !== 'flutterwave') throw new Error('Only Flutterwave uses a public key here.');
+    if (!/^FLWPUBK(_TEST)?-[A-Za-z0-9-]+$/i.test(pub)) throw new Error("That doesn't look like a Flutterwave public key — it starts with FLWPUBK-.");
+    if (/^FLWPUBK_TEST/i.test(pub) !== /^FLWSECK_TEST/i.test(key)) {
+      throw new Error('The public key and the secret key must both be live, or both be test keys.');
+    }
+  }
   if (!KEYED_PROVIDERS.includes(provider as Provider)) throw new Error('Choose Paystack, Stripe or Flutterwave.');
   if (/^pk_/.test(key)) throw new Error("That's your public key — paste the secret key, the one starting sk_.");
   if (/^FLWPUBK/i.test(key)) throw new Error("That's your public key — paste the secret key, the one starting FLWSECK.");
@@ -820,6 +945,7 @@ async function checkKeys(provider: string, secretKey: string, webhookSecret: str
   return {
     key,
     whsec,
+    pub,
     hint: key.slice(-4),
     live: provider === 'flutterwave' ? !/^FLWSECK_TEST/i.test(key) : key.includes('_live_'),
   };
@@ -830,8 +956,8 @@ async function checkKeys(provider: string, secretKey: string, webhookSecret: str
  * promise that it is never readable again — the only difference is that this
  * one collects for the platform rather than for one dealership.
  */
-async function savePlatformKeys(provider: string, secretKey: string, webhookSecret: string) {
-  const { key, whsec, hint, live } = await checkKeys(provider, secretKey, webhookSecret);
+async function savePlatformKeys(provider: string, secretKey: string, webhookSecret: string, publicKey = '') {
+  const { key, whsec, pub, hint, live } = await checkKeys(provider, secretKey, webhookSecret, publicKey);
 
   const { error: secretErr } = await db.from('platform_payment_secrets').upsert({
     provider, secret_key: await seal(key), webhook_secret: whsec ? await seal(whsec) : null,
@@ -839,7 +965,7 @@ async function savePlatformKeys(provider: string, secretKey: string, webhookSecr
   });
   if (secretErr) throw new Error(secretErr.message);
 
-  const row = { provider, key_hint: hint, live, has_webhook: Boolean(whsec), updated_at: new Date().toISOString() };
+  const row = { provider, key_hint: hint, live, has_webhook: Boolean(whsec), public_key: pub || null, updated_at: new Date().toISOString() };
   const { error } = await db.from('platform_payment_keys').upsert(row);
   if (error) throw new Error(error.message);
   return row;
@@ -861,22 +987,28 @@ async function platformKeyStatus() {
   const saved = new Map((data || []).map((r) => [r.provider, r]));
   return PLATFORM_PROVIDERS.map((provider) => {
     const row = saved.get(provider);
-    if (row) return { provider, source: 'console', hint: row.key_hint, live: row.live, hasWebhook: row.has_webhook, updatedAt: row.updated_at };
+    if (row) {
+      return {
+        provider, source: 'console', hint: row.key_hint, live: row.live, hasWebhook: row.has_webhook,
+        hasPublicKey: Boolean(row.public_key || (provider === 'flutterwave' && FLUTTERWAVE_PUBLIC_KEY)), updatedAt: row.updated_at,
+      };
+    }
     const envKey = ENV_KEYS[provider];
     if (envKey) {
       return {
         provider, source: 'env', hint: envKey.slice(-4),
         live: provider === 'flutterwave' ? !/^FLWSECK_TEST/i.test(envKey) : envKey.includes('_live_'),
-        hasWebhook: Boolean(ENV_HOOKS[provider]), updatedAt: null,
+        hasWebhook: Boolean(ENV_HOOKS[provider]),
+        hasPublicKey: provider === 'flutterwave' && Boolean(FLUTTERWAVE_PUBLIC_KEY), updatedAt: null,
       };
     }
-    return { provider, source: null, hint: null, live: null, hasWebhook: false, updatedAt: null };
+    return { provider, source: null, hint: null, live: null, hasWebhook: false, hasPublicKey: false, updatedAt: null };
   });
 }
 
 /** A dealer's own keys — checked with the provider before anything is kept, then sealed. */
-async function useOwnKeys(dealershipId: string, provider: string, secretKey: string, webhookSecret: string) {
-  const { key, whsec, hint, live } = await checkKeys(provider, secretKey, webhookSecret);
+async function useOwnKeys(dealershipId: string, provider: string, secretKey: string, webhookSecret: string, publicKey = '') {
+  const { key, whsec, pub, hint, live } = await checkKeys(provider, secretKey, webhookSecret, publicKey);
 
   const { error: secretErr } = await db.from('dealer_payment_secrets').upsert({
     dealership_id: dealershipId, secret_key: await seal(key), webhook_secret: whsec ? await seal(whsec) : null,
@@ -885,7 +1017,7 @@ async function useOwnKeys(dealershipId: string, provider: string, secretKey: str
   if (secretErr) throw new Error(secretErr.message);
   const row = {
     dealership_id: dealershipId, method: provider, subaccount_code: null, bank_code: null, bank_name: null,
-    account_last4: null, account_name: null, key_hint: hint, live,
+    account_last4: null, account_name: null, key_hint: hint, live, public_key: pub || null,
     updated_at: new Date().toISOString(),
   };
   const { error } = await db.from('dealer_payouts').upsert(row);
@@ -942,7 +1074,15 @@ function methodsFor(route: Route, payment: Record<string, any>) {
   const transfer = route.provider === 'paystack'
     ? ['NGN', 'GHS'].includes(currency) && amount >= PAYSTACK_TRANSFER_MIN && amount <= PAYSTACK_MAX
     : route.provider === 'flutterwave' ? currency === 'NGN' : false;
-  return { card, transfer, provider: route.provider, max: route.provider === 'paystack' ? PAYSTACK_MAX : null };
+  return {
+    card, transfer, provider: route.provider, max: route.provider === 'paystack' ? PAYSTACK_MAX : null,
+    // What can happen on Forecourt's own page, with no redirect: a Flutterwave
+    // transfer always, a Flutterwave card when there is a public key for its popup.
+    inline: {
+      transfer: transfer && route.provider === 'flutterwave',
+      card: card && route.provider === 'flutterwave' && Boolean(route.publicKey),
+    },
+  };
 }
 
 // ── Cards kept for renewing ─────────────────────────────────────────────────
@@ -1204,11 +1344,14 @@ Deno.serve(async (req) => {
       }
       if (!verified) return json({ error: 'Signature check failed' }, 401);
 
-      const reference =
+      const rawReference =
         payload?.data?.reference                                  // Paystack
         ?? payload?.data?.tx_ref                                  // Flutterwave
         ?? payload?.data?.object?.client_reference_id             // Stripe
         ?? payload?.data?.object?.metadata?.reference;
+      // A Flutterwave transfer account carries its own reference (FC-…-BT1);
+      // the payment it belongs to is the part before that.
+      const reference = rawReference ? baseReference(String(rawReference)) : rawReference;
       const succeeded =
         payload?.event === 'charge.success'
         || payload?.type === 'checkout.session.completed'
@@ -1258,7 +1401,7 @@ Deno.serve(async (req) => {
       if (action === 'platform_keys') return json({ keys: await platformKeyStatus() });
       if (action === 'platform_keys_save') {
         if (!PLATFORM_PROVIDERS.includes(payload.provider)) return json({ error: 'The platform bills through Paystack or Flutterwave.' }, 400);
-        await savePlatformKeys(String(payload.provider || ''), payload.secretKey, payload.webhookSecret);
+        await savePlatformKeys(String(payload.provider || ''), payload.secretKey, payload.webhookSecret, payload.publicKey);
         return json({ keys: await platformKeyStatus() });
       }
       await clearPlatformKeys(String(payload.provider || ''));
@@ -1292,7 +1435,7 @@ Deno.serve(async (req) => {
         return json({ payout: await payIntoBank(dealershipId, String(payload.bankCode || ''), String(payload.accountNumber || '')) });
       }
       if (action === 'payout_keys') {
-        return json({ payout: await useOwnKeys(dealershipId, String(payload.provider || ''), payload.secretKey, payload.webhookSecret) });
+        return json({ payout: await useOwnKeys(dealershipId, String(payload.provider || ''), payload.secretKey, payload.webhookSecret, payload.publicKey) });
       }
       await clearPayout(dealershipId);
       return json({ payout: null });
@@ -1313,6 +1456,65 @@ Deno.serve(async (req) => {
       if (!(await underLimit(`methods:ip:${ip}`, 3600, 600))) return SLOW_DOWN('requests');
       const payment = await loadPayment(reference);
       return json(methodsFor(await routeFor(payment, settings.provider), payment));
+    }
+
+    // Paid yet? Read from the database only, so the transfer screen can ask
+    // every few seconds without spending a call to the provider each time.
+    if (action === 'status') {
+      if (!(await underLimit(`status:ip:${ip}`, 3600, 3000)) || !(await underLimit(`status:ref:${reference}`, 3600, 1500))) {
+        return SLOW_DOWN('checks');
+      }
+      const payment = await loadPayment(reference);
+      return json({ status: payment.status, reference });
+    }
+
+    // A one-time account to transfer into, shown on Forecourt's own sheet.
+    // Asked again for the same payment, it hands back the account already
+    // made while it is still open, so closing and reopening the sheet shows
+    // the same number. A fresh one is made only once the last has run out.
+    if (action === 'transfer_start') {
+      if (!(await underLimit(`transfer:ip:${ip}`, 3600, 60)) || !(await underLimit(`transfer:ref:${reference}`, 3600, 15))) {
+        return SLOW_DOWN('transfer accounts');
+      }
+      const payment = await loadPayment(reference);
+      if (payment.status === 'paid') return json({ status: 'paid', reference });
+      if (payment.status !== 'pending') return json({ error: 'That payment can no longer be made. Start again from the car.' }, 409);
+      const owing = await stillOwing(payment);
+      if (owing !== null && (owing <= 0.5 || Number(payment.amount) > owing + 0.5)) {
+        await db.from('payments').update({ status: 'failed' }).eq('id', payment.id).eq('status', 'pending');
+        return json({ error: 'This has already been paid. Check your orders before paying again.' }, 409);
+      }
+      const route = await routeFor(payment, settings.provider);
+      if (!methodsFor(route, payment).inline.transfer) {
+        return json({ error: 'A transfer on this page is not available for this payment. Pay by card instead.' }, 400);
+      }
+
+      const existing = payment.detail?.transfer;
+      const stillOpen = existing?.accountNumber && Date.parse(existing.expiresAt) > Date.now() + 30_000;
+      if (stillOpen && Number(existing.amount) >= Number(payment.amount)) return json({ account: existing });
+
+      // Money may have reached an earlier account just as it closed.
+      if (existing) {
+        const c = await confirm(payment, route);
+        if (c) {
+          await settle(reference, c.id, null);
+          return json({ status: 'paid', reference });
+        }
+      }
+      const refs: string[] = payment.detail?.transfer_refs ?? [];
+      if (refs.length >= MAX_TRANSFER_ACCOUNTS) {
+        return json({ error: 'Too many account numbers for one payment. Close this and start the payment again.' }, 429);
+      }
+      const txRef = `${reference}-BT${refs.length + 1}`;
+      const account = await flutterwaveTransferAccount(payment, route.key, txRef);
+      await db.from('payments').update({
+        provider: route.provider, collected_by: route.collectedBy,
+        detail: {
+          ...(payment.detail ?? {}), method: 'transfer', transfer: account, transfer_refs: [...refs, txRef],
+          ...(isTestKey(route.provider, route.key) ? { test_mode: true } : {}),
+        },
+      }).eq('id', payment.id);
+      return json({ account });
     }
 
     if (action === 'checkout') {
@@ -1345,6 +1547,24 @@ Deno.serve(async (req) => {
         }, 400);
       }
 
+      // Keeping the card is the dealer's choice, made on the payment screen,
+      // and only means anything for a plan paid by card.
+      const keepIt = payment.kind === 'plan' && method === 'card' && payload.saveCard === true;
+
+      // A Flutterwave card in its popup over Forecourt: the settings, not a URL.
+      // The browser's word that it went through is never trusted; the sheet
+      // asks "verify" afterwards, and the webhook settles it either way.
+      if (method === 'card' && payload.inline === true && can.inline.card) {
+        await db.from('payments').update({
+          provider: route.provider, collected_by: route.collectedBy,
+          detail: {
+            ...(payment.detail ?? {}), method, save_card: keepIt, card_popup: true,
+            ...(isTestKey(route.provider, route.key) ? { test_mode: true } : {}),
+          },
+        }).eq('id', payment.id);
+        return json({ inline: flutterwaveInline(payment, route), provider: route.provider });
+      }
+
       const back = safeReturn(returnUrl, reference);
       let url: string;
       let sessions = stripeSessionsOf(payment);
@@ -1363,13 +1583,10 @@ Deno.serve(async (req) => {
         return json({ error: err.message }, 409);
       }
 
-      // Keeping the card is the dealer's choice, made on the payment screen,
-      // and only means anything for a plan paid by card.
-      const saveCard = payment.kind === 'plan' && method === 'card' && payload.saveCard === true;
       await db.from('payments').update({
         provider: route.provider, collected_by: route.collectedBy,
         detail: {
-          ...(payment.detail ?? {}), method, save_card: saveCard,
+          ...(payment.detail ?? {}), method, save_card: keepIt,
           ...(route.provider === 'stripe' ? { stripe_sessions: sessions } : {}),
           // Only reachable on a staging copy that allows sandbox keys.
           ...(isTestKey(route.provider, route.key) ? { test_mode: true } : {}),
@@ -1379,7 +1596,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'verify') {
-      if (!(await underLimit(`verify:ip:${ip}`, 3600, 600)) || !(await underLimit(`verify:ref:${reference}`, 3600, 60))) {
+      // Per payment: the transfer screen asks once a minute for up to an hour,
+      // on top of the return page and the card popup.
+      if (!(await underLimit(`verify:ip:${ip}`, 3600, 600)) || !(await underLimit(`verify:ref:${reference}`, 3600, 120))) {
         return SLOW_DOWN('checks');
       }
       const payment = await loadPayment(reference);

@@ -51,6 +51,24 @@ export function keyProblem(provider, secretKey, webhookSecret) {
   return null;
 }
 
+/**
+ * What's wrong with an optional Flutterwave public key, or null. With one,
+ * cards are taken in Flutterwave's popup over Forecourt instead of on its own
+ * page. It has to match the secret key's mode, or the popup would charge a
+ * different account from the one that checks the payment.
+ */
+export function publicKeyProblem(provider, publicKey, secretKey = '') {
+  const pub = String(publicKey || '').trim();
+  if (!pub || provider !== 'flutterwave') return null;
+  if (/^FLWSECK/i.test(pub)) return "That's your secret key. The public key starts with FLWPUBK.";
+  if (!/^FLWPUBK(_TEST)?-[A-Za-z0-9-]+$/i.test(pub)) return 'A Flutterwave public key starts with FLWPUBK-. Copy it again from your dashboard.';
+  const sec = String(secretKey || '').trim();
+  if (sec && /^FLWPUBK_TEST/i.test(pub) !== /^FLWSECK_TEST/i.test(sec)) {
+    return 'The public key and the secret key must both be live keys, or both test keys.';
+  }
+  return null;
+}
+
 /** True when this provider needs a second secret for its webhook to be trusted. */
 export const needsWebhookSecret = (provider) => provider === 'stripe' || provider === 'flutterwave';
 

@@ -6,7 +6,7 @@ import {
 } from '../backend';
 import { ICheck, IShield, IBank } from '../components/Icons';
 import { toast, Spinner, Confirm } from '../components/Ui';
-import { canPayIntoBank, keyProblem, payoutSummary, needsWebhookSecret, PROVIDER_NAMES, ALL_PAYMENT_OPTIONS } from '../lib/payouts';
+import { canPayIntoBank, keyProblem, publicKeyProblem, payoutSummary, needsWebhookSecret, PROVIDER_NAMES, ALL_PAYMENT_OPTIONS } from '../lib/payouts';
 import { planFor } from '../lib/plans';
 import { date } from '../lib/format';
 
@@ -133,6 +133,13 @@ export default function Payouts({ dealership }) {
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontWeight: 650 }}>{payout.method === 'bank' ? 'Paid straight into your bank' : 'Paid into your own account'}</div>
                   <div className="hint" style={{ fontSize: 13 }}>{payoutSummary(payout)}</div>
+                  {payout.method === 'flutterwave' && (
+                    <div className="hint">
+                      {payout.hasPublicKey
+                        ? 'Buyers pay by card in a Flutterwave window on your storefront.'
+                        : 'No public key yet, so card payments go to Flutterwave’s own page. Press Change to add it.'}
+                    </div>
+                  )}
                   {payout.updatedAt && <div className="hint">Since {date(payout.updatedAt)}</div>}
                 </div>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setChoosing(payout.method === 'bank' ? 'bank' : 'keys')}>Change</button>
@@ -309,17 +316,21 @@ function KeysForm({ dealership, providers, current, onSaved }) {
   const [provider, setProvider] = useState(current || providers[0]);
   const [secretKey, setSecretKey] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
+  const [publicKey, setPublicKey] = useState('');
   const [busy, setBusy] = useState(false);
 
   const save = async (e) => {
     e.preventDefault();
-    const problem = keyProblem(provider, secretKey, webhookSecret);
+    const problem = keyProblem(provider, secretKey, webhookSecret) || publicKeyProblem(provider, publicKey, secretKey);
     if (problem) { toast(problem, 'error'); return; }
     setBusy(true);
     try {
-      const p = await saveOwnPaymentKeys({ dealershipId: dealership.id, provider, secretKey: secretKey.trim(), webhookSecret: webhookSecret.trim() });
+      const p = await saveOwnPaymentKeys({
+        dealershipId: dealership.id, provider, secretKey: secretKey.trim(), webhookSecret: webhookSecret.trim(),
+        publicKey: provider === 'flutterwave' ? publicKey.trim() : '',
+      });
       // Gone from this page the moment it's accepted — never shown again.
-      setSecretKey(''); setWebhookSecret('');
+      setSecretKey(''); setWebhookSecret(''); setPublicKey('');
       onSaved(p);
     } catch (err) { toast(err.message, 'error'); }
     setBusy(false);
@@ -358,6 +369,18 @@ function KeysForm({ dealership, providers, current, onSaved }) {
             placeholder={WHERE_HOOK[provider].placeholder} value={webhookSecret}
             onChange={(e) => setWebhookSecret(e.target.value)} disabled={busy} />
           <span className="hint">{WHERE_HOOK[provider].hint}</span>
+        </div>
+      )}
+
+      {provider === 'flutterwave' && (
+        <div className="field">
+          <label className="label" htmlFor="po-pub">Public key (optional)</label>
+          <input id="po-pub" className="input mono" autoComplete="off" spellCheck={false}
+            placeholder="FLWPUBK-…" value={publicKey} onChange={(e) => setPublicKey(e.target.value)} disabled={busy} />
+          <span className="hint">
+            On the same page as your secret key. With it, buyers pay by card in a Flutterwave window on your
+            storefront instead of being sent to Flutterwave’s site.
+          </span>
         </div>
       )}
 
