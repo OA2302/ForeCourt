@@ -6,7 +6,7 @@ import {
   inlineCheckout, startTransfer, paymentState, verifyPayment, getPayment,
 } from '../backend';
 import { money } from '../lib/money';
-import { brand } from '../lib/brand';
+import { brand as platformName } from '../lib/brand';
 import { openFlutterwaveCard } from '../lib/flutterwaveInline';
 
 const PROVIDER_NAME = { paystack: 'Paystack', flutterwave: 'Flutterwave', stripe: 'Stripe', simulated: 'test mode' };
@@ -430,7 +430,7 @@ export default function PaymentSheet({
             </p>
             <div className="pay-note" style={{ marginTop: 0, marginBottom: 12 }}>
               <IShield />
-              <span>{brand()} never sees your card number or your code.</span>
+              <span>{platformName()} never sees your card number or your code.</span>
             </div>
             {renewable && <RenewChoice on={saveCard} onChange={setSaveCard} disabled={busy} />}
           </>
