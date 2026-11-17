@@ -304,14 +304,14 @@ export default function PaymentSheet({
         <div className="pay-ways" role="group" aria-label="How do you want to pay?">
           {methods.transfer && option('transfer', <IBank />, 'Bank transfer',
             live && inline.transfer
-              ? 'You stay on this page. Send to the account number we show you, from your banking app, and it confirms by itself.'
+              ? 'You stay on this page. We show you an account number to send to from your banking app, and check for your payment.'
               : 'Pay into a one-time account number from your banking app. Confirmed automatically, usually within a minute.',
-            live && inline.transfer ? 'Fastest' : null)}
+            live && inline.transfer ? 'No redirect' : null)}
           {methods.card && option('card', <ICard />, 'Card',
             renewable ? 'Your plan can then renew itself on it.'
               : !live ? 'Test mode: no card is charged.'
-                : inline.card ? 'In a secure Flutterwave window over this page. Your bank sends you a one-time code.'
-                  : `On ${providerName}'s secure page. Your bank sends you a one-time code.`)}
+                : inline.card ? 'In a secure Flutterwave window over this page.'
+                  : `On ${providerName}'s secure page.`)}
           {account && option('direct', <IBank />, `Transfer to ${direct.dealerName}`,
             `From your bank straight to theirs, for any amount. ${direct.dealerName} confirms it when it arrives.`)}
         </div>
@@ -414,23 +414,23 @@ export default function PaymentSheet({
           <div className="pay-note" role="status">
             <IShield />
             <span>
-              Your bank hasn't confirmed it to us yet. That can take a few minutes. You don't need to pay again:
-              as soon as it's through we email your receipt, and it shows in your account.
+              We haven't had confirmation from your bank yet. Please don't pay again yet. If the payment went
+              through, it will show in your account and we'll email your receipt. If you're unsure, keep your bank's
+              message and contact us with the reference {payment.reference}.
             </span>
           </div>
         ) : (
           <>
             <p className="pay-lede">
-              <strong>Your bank will ask for a one-time code.</strong> After you enter your card, your bank sends a code to
-              your phone and asks for it on its own screen. That is your bank checking it's really you, and every online card
-              payment in Nigeria needs it.{' '}
               {inline.card
-                ? 'It all happens in a secure Flutterwave window over this page, and you come straight back here when it’s done.'
-                : `It happens on ${providerName}'s secure page, and you come back here when it’s done.`}
+                ? 'You enter your card in a secure Flutterwave window over this page.'
+                : `You enter your card on ${providerName}'s secure page, then come back here.`}{' '}
+              Your bank may ask you to confirm the payment, for example with a code sent to your phone. That is the bank's
+              own check.
             </p>
             <div className="pay-note" style={{ marginTop: 0, marginBottom: 12 }}>
               <IShield />
-              <span>{platformName()} never sees your card number or your code.</span>
+              <span>{platformName()} never sees your card number or any code.</span>
             </div>
             {renewable && <RenewChoice on={saveCard} onChange={setSaveCard} disabled={busy} />}
           </>
@@ -694,16 +694,20 @@ function TransferHere({ payment, owed, title, renewable, canGoBack, onBack, canC
     open(false);
   }, [open]);
 
-  // The countdown, and the account running out.
-  const left = account ? Date.parse(account.expiresAt) - now : 0;
+  // The countdown, and the account running out: only when Flutterwave itself
+  // said when the account closes. If it didn't, we show no clock rather than
+  // guess one, since a wrong clock could make someone send money too late or
+  // think it's too late when it isn't.
+  const hasExpiry = Boolean(account?.expiresAt);
+  const left = hasExpiry ? Date.parse(account.expiresAt) - now : 0;
   useEffect(() => {
-    if (!account) return undefined;
+    if (!hasExpiry) return undefined;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [account]);
+  }, [hasExpiry]);
   useEffect(() => {
-    if (state === 'waiting' && account && left <= 0) setState('expired');
-  }, [state, account, left]);
+    if (state === 'waiting' && hasExpiry && left <= 0) setState('expired');
+  }, [state, hasExpiry, left]);
 
   // Listening for the money, while there is an account to send to.
   useEffect(() => {
@@ -723,7 +727,7 @@ function TransferHere({ payment, owed, title, renewable, canGoBack, onBack, canC
     return () => { stop = true; clearInterval(t); };
   }, [account, state, reference, finish]);
 
-  const minutesLeft = Math.ceil(left / 60000);
+  const minutesLeft = Math.max(0, Math.ceil(left / 60000));
   const footer = state === 'failed' ? (
     <>
       {canGoBack && <button type="button" className="btn btn-ghost" onClick={onBack}>Pay another way</button>}
@@ -748,7 +752,7 @@ function TransferHere({ payment, owed, title, renewable, canGoBack, onBack, canC
   return (
     <Modal
       title={title ? `${title}: bank transfer` : 'Pay by bank transfer'}
-      subtitle="Send it from your banking app. This page confirms it by itself."
+      subtitle="Send it from your banking app. This page checks for your payment."
       onClose={state === 'paid' ? undefined : onCancel}
       closeOnBackdrop={false}
       footer={footer}
@@ -789,8 +793,7 @@ function TransferHere({ payment, owed, title, renewable, canGoBack, onBack, canC
               {state === 'waiting' && <CopyButton text={plainAmount(account.amount || payment.amount)} what="Amount" />}
             </div>
             <p className="xfer-check">
-              Your banking app shows the account name before you send. It is the business name registered with our
-              payment partner, Flutterwave. Only ever send to the account number on this screen.
+              Your banking app shows the account name before you send. Only send to the account number on this screen.
             </p>
           </div>
 
@@ -799,22 +802,25 @@ function TransferHere({ payment, owed, title, renewable, canGoBack, onBack, canC
               <div className="xfer-wait" aria-hidden="true">
                 <Spinner size={16} />
                 <span>
-                  Waiting for your transfer. No need to tell us when you've sent it.
-                  <span className="xfer-time"> This account works for this payment only and closes in <strong className="mono">{clock(left)}</strong>.</span>
+                  Waiting for your transfer.
+                  {hasExpiry
+                    ? <span className="xfer-time"> This account number is for this payment only and closes in <strong className="mono">{clock(left)}</strong>.</span>
+                    : <span className="xfer-time"> This account number is for this payment only. Send it soon after you get it.</span>}
                 </span>
               </div>
               <div className="sr-only" aria-live="polite">
-                Waiting for your transfer. The account closes in about {minutesLeft} minute{minutesLeft === 1 ? '' : 's'}.
+                Waiting for your transfer.
+                {hasExpiry ? ` The account closes in about ${minutesLeft} minute${minutesLeft === 1 ? '' : 's'}.` : ''}
               </div>
               <p className="hint" style={{ marginTop: 10 }}>
-                Send exactly {owed} in one transfer: a different amount can't be matched to this payment by itself.
-                If you've already sent it, you can close this. We email your receipt when it lands.
+                Send exactly {owed}. If you've already sent it, you can close this: your payment shows in your account
+                once it is confirmed, and we email your receipt. If it doesn't, contact us with the reference {payment.reference}.
                 {renewable && ' A transfer cannot renew your plan by itself; we email you a week before it runs out.'}
               </p>
             </>
           ) : (
             <PayError
-              message="This account number has closed. Don't send money to it. If you already sent it, wait: it will be confirmed here and by email."
+              message={`This account number has closed. Don't send money to it. If you already sent money, keep your bank's receipt and contact us with the reference ${payment.reference}.`}
             />
           )}
           {account.note && state === 'waiting' && <p className="hint">{account.note}</p>}

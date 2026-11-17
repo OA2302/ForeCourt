@@ -741,14 +741,14 @@ const TRANSFER_SECONDS = 3600;
 const MAX_TRANSFER_ACCOUNTS = 5;
 
 /**
- * When the account stops taking money, as an ISO time. Flutterwave's
- * `account_expiration` has come back as a timestamp, a date string and "N/A",
- * so anything that isn't a sensible time in the next two days falls back to
- * what was asked for.
+ * When the account stops taking money, as an ISO time, or null when Flutterwave
+ * didn't say. Its `account_expiration` has come back as a timestamp, a date
+ * string and "N/A", so anything that isn't a sensible time in the next two days
+ * is treated as unknown. Unknown means no countdown is shown: guessing one
+ * could tell someone an open account was closed, or a closed one was open.
  */
-function expiryOf(raw: unknown) {
+function expiryOf(raw: unknown): string | null {
   const now = Date.now();
-  const asked = now + TRANSFER_SECONDS * 1000;
   let t = NaN;
   if (typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw))) {
     const n = Number(raw);
@@ -757,7 +757,7 @@ function expiryOf(raw: unknown) {
     t = Date.parse(raw);
   }
   const ok = Number.isFinite(t) && t > now + 60_000 && t < now + 48 * 3600_000;
-  return new Date(ok ? Math.min(t, asked) : asked).toISOString();
+  return ok ? new Date(t).toISOString() : null;
 }
 
 /**
@@ -792,6 +792,7 @@ async function flutterwaveTransferAccount(payment: Record<string, any>, key: str
     amount: Number(a.transfer_amount ?? payment.amount),
     note: String(a.transfer_note || '').slice(0, 300),
     expiresAt: expiryOf(a.account_expiration),
+    createdAt: new Date().toISOString(),
   };
 }
 
@@ -1490,7 +1491,11 @@ Deno.serve(async (req) => {
       }
 
       const existing = payment.detail?.transfer;
-      const stillOpen = existing?.accountNumber && Date.parse(existing.expiresAt) > Date.now() + 30_000;
+      // Open while Flutterwave's own expiry is ahead; with none given, reused
+      // for half an hour, then replaced by a new one.
+      const age = existing?.createdAt ? Date.now() - Date.parse(existing.createdAt) : Infinity;
+      const stillOpen = existing?.accountNumber
+        && (existing.expiresAt ? Date.parse(existing.expiresAt) > Date.now() + 30_000 : age < 30 * 60_000);
       if (stillOpen && Number(existing.amount) >= Number(payment.amount)) return json({ account: existing });
 
       // Money may have reached an earlier account just as it closed.
