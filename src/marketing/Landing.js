@@ -241,8 +241,8 @@ export default function Landing({ anchor, session }) {
         <div className="wrap">
           <div className="mk-sec-hd">
             <div className="eyebrow">Pricing</div>
-            <h2 className="sec-title" style={{ marginTop: 8 }}>Pay for the size of your lot</h2>
-            <p className="sec-sub">Every plan includes the storefront, the dashboard and unlimited orders. Start free, and upgrade whenever you need more.</p>
+            <h2 className="sec-title" style={{ marginTop: 8 }}>Pay for how many cars you list</h2>
+            <p className="sec-sub">Every plan comes with the storefront, the dashboard and unlimited orders. Start free and move up when your stand grows.</p>
           </div>
 
           <div className="price-grid">

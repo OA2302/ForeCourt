@@ -24,6 +24,7 @@ import CheckoutModal from './CheckoutModal';
 import Assistant from './Assistant';
 import Pager, { usePaged } from '../components/Pager';
 import useMediaQuery from '../lib/useMediaQuery';
+import { conditionsFor, shortCondition } from '../lib/conditions';
 
 // `short` is what fits a phone's filter bar, a third of the width.
 const SORTS = [
@@ -49,6 +50,7 @@ export default function Storefront({ slug, car = null, session, onSession }) {
   const [mode, setMode] = useState('sale');
   const [q, setQ] = useState('');
   const [body, setBody] = useState('');
+  const [cond, setCond] = useState('');
   const [sort, setSort] = useState('featured');
   const [favs, setFavs] = useState(() => new Set());
   const [held, setHeld] = useState({});
@@ -251,6 +253,17 @@ export default function Storefront({ slug, car = null, session, onSession }) {
     [vehicles, inMode]
   );
 
+  // Conditions only filter what is for sale, and only when the stock has more
+  // than one of them: a chip row with a single chip is just a label.
+  const conditions = useMemo(() => {
+    if (mode === 'rent') return [];
+    const have = new Set(vehicles.filter(inMode).map((v) => v.condition).filter(Boolean));
+    const known = conditionsFor(dealership?.currency).filter((c) => have.has(c));
+    const rest = [...have].filter((c) => !known.includes(c)).sort();
+    const all = [...known, ...rest];
+    return all.length > 1 ? all : [];
+  }, [vehicles, inMode, mode, dealership]);
+
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
     let rows = vehicles.filter(inMode).filter((v) => {
@@ -259,8 +272,9 @@ export default function Storefront({ slug, car = null, session, onSession }) {
         || v.brand.toLowerCase().includes(term)
         || v.bodyType.toLowerCase().includes(term);
       const hitsBody = !body || v.bodyType === body;
+      const hitsCond = !cond || mode === 'rent' || v.condition === cond;
       const hitsFav = !showFavsOnly || favs.has(v.id);
-      return hitsSearch && hitsBody && hitsFav;
+      return hitsSearch && hitsBody && hitsCond && hitsFav;
     });
 
     const priceOf = (v) => Number(mode === 'rent' ? v.dailyRate : v.price) || 0;
@@ -275,10 +289,10 @@ export default function Storefront({ slug, car = null, session, onSession }) {
 
     // Whatever the sort, anything unavailable sinks to the bottom.
     return rows.sort((a, b) => Number(isOut(a, held[a.id], mode)) - Number(isOut(b, held[b.id], mode)));
-  }, [vehicles, inMode, q, body, sort, showFavsOnly, favs, mode, held]);
+  }, [vehicles, inMode, q, body, cond, sort, showFavsOnly, favs, mode, held]);
 
   // A change to any of these makes it a different list, so paging starts over.
-  const paged = usePaged(shown, `${mode}|${q}|${body}|${sort}|${showFavsOnly}`);
+  const paged = usePaged(shown, `${mode}|${q}|${body}|${cond}|${sort}|${showFavsOnly}`);
 
   const priceRange = useMemo(() => {
     const live = vehicles.filter(inMode).filter((v) => !isOut(v, held[v.id], mode));
@@ -444,8 +458,8 @@ export default function Storefront({ slug, car = null, session, onSession }) {
 
           {both && (
             <div className="mode-switch" style={{ marginTop: 26 }}>
-              <button className={`mode-btn${mode === 'sale' ? ' on' : ''}`} onClick={() => { setMode('sale'); setBody(''); }}>Buy</button>
-              <button className={`mode-btn${mode === 'rent' ? ' on' : ''}`} onClick={() => { setMode('rent'); setBody(''); }}>Rent</button>
+              <button className={`mode-btn${mode === 'sale' ? ' on' : ''}`} onClick={() => { setMode('sale'); setBody(''); setCond(''); }}>Buy</button>
+              <button className={`mode-btn${mode === 'rent' ? ' on' : ''}`} onClick={() => { setMode('rent'); setBody(''); setCond(''); }}>Rent</button>
             </div>
           )}
         </div>
@@ -473,6 +487,16 @@ export default function Storefront({ slug, car = null, session, onSession }) {
             </select>
           </div>
         </div>
+        {conditions.length > 0 && (
+          <div className="wrap cond-chips" role="group" aria-label="Condition">
+            <button className={`cond-chip${!cond ? ' on' : ''}`} aria-pressed={!cond} onClick={() => setCond('')}>All</button>
+            {conditions.map((c) => (
+              <button key={c} className={`cond-chip${cond === c ? ' on' : ''}`} aria-pressed={cond === c} onClick={() => setCond(cond === c ? '' : c)}>
+                {phone ? shortCondition(c) : c}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ── Grid ────────────────────────────────────────────── */}
@@ -483,9 +507,9 @@ export default function Storefront({ slug, car = null, session, onSession }) {
             title={showFavsOnly ? 'Nothing saved yet' : 'No matches'}
             message={showFavsOnly
               ? 'Tap the heart on a vehicle to keep it here.'
-              : 'Try a different search, or clear the body-type filter.'}
-            action={(q || body || showFavsOnly) && (
-              <button className="btn btn-ghost" onClick={() => { setQ(''); setBody(''); setShowFavsOnly(false); }}>
+              : 'Try a different search, or clear the filters.'}
+            action={(q || body || cond || showFavsOnly) && (
+              <button className="btn btn-ghost" onClick={() => { setQ(''); setBody(''); setCond(''); setShowFavsOnly(false); }}>
                 Clear filters
               </button>
             )}
