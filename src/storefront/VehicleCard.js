@@ -8,6 +8,7 @@ import { financeQuote, depositDue, saleActions } from '../lib/pricing';
 import WhatsAppLink from './WhatsAppLink';
 import { imagesFor, stockFor } from '../lib/offer';
 import { makeOf } from '../lib/makes';
+import { shortCondition } from '../lib/conditions';
 
 export default function VehicleCard({
   vehicle, dealership, mode, held = 0, mine = false, isOwner, isFav, onFav, onOpen, onAct,
@@ -94,6 +95,9 @@ export default function VehicleCard({
 
         <div className="v-pillrow">
           <Availability vehicle={vehicle} mode={mode} held={held} mine={mine} />
+          {!rent && vehicle.condition && (
+            <span className="pill pill-grey">{shortCondition(vehicle.condition)}</span>
+          )}
           {rent && vehicle.weeklyRate > 0 && (
             <span className="pill pill-grey">{money(vehicle.weeklyRate)} a week</span>
           )}

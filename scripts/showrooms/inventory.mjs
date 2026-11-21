@@ -317,14 +317,14 @@ marina.cars = [
     about: 'Compact SUV with Corolla running costs. Foreign used, one owner, still on original tyres.',
     feats: ['Apple CarPlay', 'Toyota Safety Sense', 'Reverse camera', 'Push-button start', 'Alloy wheels'] },
   { name: 'Honda Accord Sport', brand: 'Honda', year: 2021, body: 'Saloon', seats: 5, engine: '1.5L turbo, 192 hp', colour: 'Platinum White', miles: 36400, owners: 1, cond: 'Used', price: 36000000, warranty: 6, q: 'Honda Accord 2018', must: 'Accord',
-    about: 'A clean 2021 Accord Sport — comfortable, economical and easy to sell on. Foreign used with a full inspection report.',
+    about: 'A clean 2021 Accord Sport, bought new in Lagos and driven by one owner since. Nigerian used, with every service stamped by the dealer. Comfortable, cheap to run and easy to sell on.',
     feats: ['Turbo engine', 'Apple CarPlay', 'Honda Sensing', 'Dual-zone climate', 'Sport alloys'] },
   { name: 'Lexus ES 350', brand: 'Lexus', year: 2022, body: 'Saloon', seats: 5, engine: '3.5L V6, 302 hp', colour: 'Caviar', miles: 24800, owners: 1, cond: 'Used', price: 64000000, warranty: 6, daily: 130000, dep: 150000, q: 'Lexus ES 350', must: 'ES',
     about: 'The quiet executive saloon — V6, Mark Levinson sound and a ride that ignores potholes. Foreign used, one owner.',
     hire: 'An executive saloon with a driver — for board meetings, visitors and the airport.',
     feats: ['Mark Levinson sound', 'Ventilated seats', 'Head-up display', 'Lexus Safety System+', 'Sunroof'] },
   { name: 'Mercedes-Benz C 300', brand: 'Mercedes-Benz', year: 2020, body: 'Saloon', seats: 5, engine: '2.0L turbo, 255 hp', colour: 'Polar White', miles: 41900, owners: 2, cond: 'Used', price: 39500000, warranty: 6, q: 'Mercedes-Benz C-Class W205', must: 'W205|W 205|C-Klasse|C-Class',
-    about: 'C 300 with the AMG Line pack and panoramic roof. Foreign used, full service before listing, customs papers verified.',
+    about: 'C 300 with the AMG Line pack and panoramic roof. Nigerian used: two owners in Abuja, papers complete, and a full service before listing.',
     feats: ['AMG Line', 'Panoramic roof', 'Burmester sound', 'Ambient lighting', 'Parking assist'] },
   { name: 'Toyota Venza Limited', brand: 'Toyota', year: 2021, body: 'SUV', fuel: 'Hybrid', seats: 5, engine: '2.5L hybrid, all-wheel drive', colour: 'Coastal Cloud Blue', miles: 33100, owners: 1, cond: 'Used', price: 54000000, warranty: 6, q: 'Toyota Venza 2021', must: 'Venza',
     about: 'The hybrid Venza with the Star Gaze roof that turns frosted at a touch. Foreign used, one owner.',
@@ -625,4 +625,19 @@ export const PASSWORD = 'Forecourt-Seed-2025!';
 export const roundFor = (currency) => (n) => {
   const step = currency === 'NGN' ? 10000 : currency === 'GBP' ? 5 : 10;
   return Math.round(n / step) * step;
+};
+
+/**
+ * The condition a buyer sees. Naira showrooms use the three words Nigerian
+ * buyers sort by (src/lib/conditions.js keeps the same list for the app):
+ * brand new, foreign used (Tokunbo) or Nigerian used. A car whose write-up
+ * says it was driven here counts as Nigerian used; every other used car on a
+ * Lagos stand came in from abroad.
+ */
+export const conditionFor = (car, currency) => {
+  if (currency !== 'NGN') return car.cond;
+  if (car.cond === 'New') return 'Brand new';
+  return /nigerian[- ]used|locally used/i.test(`${car.about || ''} ${car.hire || ''}`)
+    ? 'Nigerian used'
+    : 'Foreign used (Tokunbo)';
 };

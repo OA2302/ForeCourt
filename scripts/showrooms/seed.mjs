@@ -16,7 +16,7 @@ import { createClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SHOWROOMS, REVIEWED, PASSWORD, roundFor } from './inventory.mjs';
+import { SHOWROOMS, REVIEWED, PASSWORD, roundFor, conditionFor } from './inventory.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PHOTOS = JSON.parse(readFileSync(join(HERE, 'photos.json'), 'utf8'));
@@ -99,7 +99,7 @@ function row(s, car, dealershipId, currency, images, credit) {
     rent_stock: forRent ? fleet : null,
     mileage: car.miles, fuel_type: car.fuel || 'Petrol', transmission: car.trans || 'Automatic', seats: car.seats,
     doors: ['Sports', 'Coupe', 'Convertible'].includes(car.body) ? 2 : car.body === 'Van' ? null : 4,
-    engine: car.engine, colour: car.colour, owners: car.owners ?? null, condition: car.cond,
+    engine: car.engine, colour: car.colour, owners: car.owners ?? null, condition: conditionFor(car, currency),
     service_history: car.cond === 'New' ? 'Delivery mileage only' : 'Full service history',
     warranty_months: forSale ? (car.warranty ?? null) : null,
     finance_available: forSale,

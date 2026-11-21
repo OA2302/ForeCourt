@@ -9,6 +9,7 @@ import { money, symbolFor } from '../lib/money';
 import { rentalQuote, financeQuote } from '../lib/pricing';
 import { planFor } from '../lib/plans';
 import { distanceUnit } from '../lib/format';
+import { conditionOptions, defaultConditionFor } from '../lib/conditions';
 
 // The names Nigerian buyers search by, then the older British ones, kept
 // so cars already listed under them still match their own type.
@@ -17,7 +18,6 @@ const BODY = ['Sedan', 'SUV', 'Crossover', 'Hatchback', 'Pickup', 'Bus', 'Van', 
   'Sports', 'Muscle', 'Truck', 'Compact', 'Saloon', 'Estate'];
 const FUEL = ['Petrol', 'Diesel', 'Hybrid', 'Electric', 'Plug-in Hybrid'];
 const TRANS = ['Automatic', 'Manual', 'CVT', 'Semi-Automatic'];
-const CONDITION = ['Used', 'Nearly new', 'New', 'Certified pre-owned'];
 
 const blank = {
   name: '', brand: '', year: '', bodyType: 'Saloon', condition: 'Used',
@@ -66,6 +66,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
   const [form, setForm] = useState(() => {
     const seeded = {
       ...blank,
+      condition: defaultConditionFor(currency),
       ...initial,
       price: initial?.price ?? '',
       wasPrice: initial?.wasPrice ?? '',
@@ -270,7 +271,7 @@ export default function VehicleForm({ initial, dealership, modes, onSave, onCanc
               <div className="field">
                 <label className="label">Condition</label>
                 <select className="input" value={form.condition} onChange={(e) => set('condition', e.target.value)} disabled={saving}>
-                  {CONDITION.map((c) => <option key={c}>{c}</option>)}
+                  {conditionOptions(currency, form.condition).map((c) => <option key={c}>{c}</option>)}
                 </select>
               </div>
 
