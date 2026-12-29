@@ -3,7 +3,29 @@ import { IClose } from './Icons';
 
 /* ── Toast ───────────────────────────────────────────────────────────────── */
 let push = () => {};
-export const toast = (message, kind = 'info') => push({ id: Date.now() + Math.random(), message, kind });
+
+/** Keep customer-facing errors useful without exposing raw database internals. */
+export function friendlyError(value, fallback = 'Something went wrong. Please try again.') {
+  const raw = typeof value === 'string' ? value : value?.message;
+  const message = String(raw || '').trim();
+  const lower = message.toLowerCase();
+  if (!message) return fallback;
+  if (/failed to fetch|fetch failed|networkerror|network request failed|load failed/.test(lower)) return 'Connection problem. Check your internet, then check the payment status before trying again.';
+  if (/timeout|timed out|aborterror/.test(lower)) return 'The request took too long. Check the current status before trying again.';
+  if (/jwt expired|invalid jwt|session.*expired|refresh token/.test(lower)) return 'Your session has expired. Sign in again and retry.';
+  if (/row.level security|permission denied|not allowed|insufficient privilege|violates.*policy/.test(lower)) return 'You do not have permission to do that. Check that you are signed in to the correct dealership account.';
+  if (/pgrst\d+|postgrest|postgres|sqlstate|duplicate key|\b23505\b/.test(lower)) {
+    return /duplicate key|\b23505\b/.test(lower) ? 'This action may already have been processed. Refresh and check before trying again.' : 'We could not save that information. Please try again, and contact support if it continues.';
+  }
+  if (/edge function returned a non.2xx|functionshttperror|functionsfetcherror|functionsrelayerror/.test(lower)) return 'The service could not complete that request. Check its status before retrying.';
+  return message;
+}
+
+export const toast = (message, kind = 'info') => push({
+  id: Date.now() + Math.random(),
+  message: kind === 'error' ? friendlyError(message) : String(message ?? ''),
+  kind,
+});
 
 export function ToastHost() {
   const [items, setItems] = useState([]);
@@ -18,7 +40,7 @@ export function ToastHost() {
   return (
     <div className="toasts">
       {items.map((t) => (
-        <div key={t.id} className={`toast toast-${t.kind}`} role="status">
+        <div key={t.id} className={`toast toast-${t.kind}`} role={t.kind === "error" ? "alert" : "status"} aria-live={t.kind === "error" ? "assertive" : "polite"}>
           <span>{t.message}</span>
         </div>
       ))}
